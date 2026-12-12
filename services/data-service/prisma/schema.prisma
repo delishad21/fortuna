@@ -648,6 +648,15 @@ model Transaction {
   // Answering one applies it and removes it (see transactions/entry-questions.ts).
   questions         Json      @default("[]")
   currency          String   @default("SGD")
+  /// A foreign purchase: what was charged in the other currency. amountIn/amountOut
+  /// stay in the local currency (SGD), known, estimated or missing (sgdAmountStatus).
+  originalCurrency  String?  @map("original_currency")
+  originalAmount    Decimal? @map("original_amount") @db.Decimal(14, 2)
+  /// known | estimated | missing: whether amountIn/amountOut holds the real local amount
+  /// (see transactions/foreign-amounts.ts). Missing leaves both amounts empty.
+  sgdAmountStatus   String   @default("known") @map("sgd_amount_status")
+  /// Where the local amount came from: message | user | app | statement | estimate.
+  sgdAmountSource   String?  @map("sgd_amount_source")
   metadata          Json? // extra fields from parsing
   linkage           Json? // Transaction linkage data for internal/reimbursement
   importBatchId     String?  @map("import_batch_id")
@@ -684,6 +693,7 @@ model Transaction {
   @@index([userId, categoryId])
   @@index([userId, entrySource])
   @@index([userId, reviewStatus])
+  @@index([userId, sgdAmountStatus])
   @@index([accountId])
   @@index([cardId])
   @@index([imageId])

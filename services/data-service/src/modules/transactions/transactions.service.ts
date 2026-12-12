@@ -1,3 +1,4 @@
+import { knownAmountPatch, refreshEstimates, type SgdAmountSource } from "./foreign-amounts";
 import { TransactionRepository, transactionDisplayInclude } from "./transactions.repository";
 import {
   DuplicateDetector,
@@ -1602,6 +1603,8 @@ export class TransactionService {
     id: string,
     userId: string,
     data: Partial<ImportTransactionInput>,
+    /** Who gave a new amount of a foreign purchase (default the user); it becomes known. */
+    options: { sgdAmountSource?: SgdAmountSource; callerSetsSgdAmount?: boolean } = {},
   ) {
     return runInTransaction(async (db) => {
       await lockEnds(db, userId, [transactionKey(id)]);
@@ -1664,6 +1667,19 @@ export class TransactionService {
       }
 
       await TransactionRepository.update(id, userId, next);
+
+      // A new amount on a foreign purchase is its real local amount now.
+      const newAmount = Number(data.amountOut ?? 0) || Number(data.amountIn ?? 0);
+      if (existing.originalCurrency && newAmount > 0 && !options.callerSetsSgdAmount) {
+        const previous = Number(existing.amountOut ?? 0) || Number(existing.amountIn ?? 0);
+        if (existing.sgdAmountStatus !== "known" || Math.round(previous * 100) !== Math.round(newAmount * 100)) {
+          await db.transaction.update({
+            where: { id },
+            data: knownAmountPatch(existing, options.sgdAmountSource ?? "user"),
+          });
+          await refreshEstimates(userId, existing.originalCurrency);
+        }
+      }
 
       const ref = { transactionId: id };
       if (existingType === "reimbursement" && nextType !== "reimbursement")

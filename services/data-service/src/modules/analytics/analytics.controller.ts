@@ -376,6 +376,9 @@ type CardTransaction = AnalyticsTransaction & {
   reviewReasons?: string[];
   reconciled?: boolean;
   createdAt?: Date;
+  originalCurrency?: string | null;
+  originalAmount?: unknown;
+  sgdAmountStatus?: string;
 };
 
 /** A serialized transaction plus what the apps' transaction cards need. */
@@ -396,6 +399,10 @@ const serializeForCard = (tx: CardTransaction) => ({
   linkage: tx.linkage ?? null,
   originalAmountIn: tx.amountIn === null || tx.amountIn === undefined ? null : Number(tx.amountIn),
   originalAmountOut: tx.amountOut === null || tx.amountOut === undefined ? null : Number(tx.amountOut),
+  /** A foreign purchase: its own currency and amount (not the reimbursement-adjusted originalAmountIn/Out above). */
+  originalCurrency: tx.originalCurrency ?? null,
+  originalAmount: tx.originalAmount === null || tx.originalAmount === undefined ? null : Number(tx.originalAmount),
+  sgdAmountStatus: tx.sgdAmountStatus ?? "known",
 });
 
 /** No category, or the placeholder category literally named "Uncategorized". */
@@ -742,7 +749,7 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
 
     const today = resolveToday(req.query.today);
     const monthStart = dayDate(`${today.slice(0, 7)}-01`);
-    const [workflow, monthToDate, recent, toReview, autoCreatedAccounts, uncategorizedCount, unreconciled, openDrafts, transactionCount] =
+    const [workflow, monthToDate, recent, toReview, autoCreatedAccounts, uncategorizedCount, unreconciled, openDrafts, transactionCount, sgdAmounts] =
       await Promise.all([
         resolveWorkflowMode(userId),
         loadMonthToDate(userId, today),
@@ -767,7 +774,14 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
         }),
         listOpenStatementDrafts(userId),
         prisma.transaction.count({ where: { userId } }),
+        // Foreign purchases whose SGD amount isn't known: missing ones count as nothing in the totals.
+        prisma.transaction.groupBy({
+          by: ["sgdAmountStatus"],
+          where: { userId, sgdAmountStatus: { in: ["estimated", "missing"] } },
+          _count: { _all: true },
+        }),
       ]);
+    const sgdCount = (status: string) => sgdAmounts.find((group) => group.sgdAmountStatus === status)?._count._all ?? 0;
 
     const unreconciledByMonth = new Map<string, number>();
     for (const tx of unreconciled) {
@@ -798,6 +812,8 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
             .map(([month, count]) => ({ month, count })),
         },
         stagedImports: openDrafts.length,
+        /** Foreign purchases with no SGD amount yet (left out of the totals) and with an estimated one. */
+        sgdAmounts: { missing: sgdCount("missing"), estimated: sgdCount("estimated") },
       },
       hasTransactions: transactionCount > 0,
     });

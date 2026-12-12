@@ -25,6 +25,7 @@ import {
 } from "../reimbursements/links.service";
 import { transactionKey } from "../reimbursements/links.core";
 import { TripRepository } from "../trips/trips.repository";
+import { knownAmountPatch, refreshEstimates, rowOriginal } from "../transactions/foreign-amounts";
 import {
   buildReconcilePlan,
   matchingWindow,
@@ -89,6 +90,9 @@ const entrySelect = {
   imageId: true,
   metadata: true,
   reconciled: true,
+  originalCurrency: true,
+  originalAmount: true,
+  sgdAmountStatus: true,
   card: { select: { last4: true } },
   account: { select: { name: true } },
 } satisfies Prisma.TransactionSelect;
@@ -110,6 +114,9 @@ function toEntry(row: Prisma.TransactionGetPayload<{ select: typeof entrySelect 
     reviewStatus: row.reviewStatus,
     imageId: row.imageId,
     metadata: row.metadata,
+    originalCurrency: row.originalCurrency,
+    originalAmount: amount(row.originalAmount),
+    sgdAmountStatus: row.sgdAmountStatus,
     available: !row.reconciled,
   };
 }
@@ -141,6 +148,7 @@ export async function reconcileRows(db: Db, userId: string, draft: DraftLike): P
       currency: payload.currency ? String(payload.currency) : null,
       cardLast4: rowCardLast4(payload),
       metadata: payload.metadata,
+      ...rowOriginal(payload),
     };
   });
 }
@@ -367,12 +375,28 @@ export async function applyReconcilePlan(
   const current = ids.length
     ? await db.transaction.findMany({
         where: { userId, id: { in: ids } },
-        select: { id: true, reconciled: true, accountId: true, amountIn: true, amountOut: true, currency: true, metadata: true, balance: true },
+        select: {
+          id: true,
+          reconciled: true,
+          accountId: true,
+          amountIn: true,
+          amountOut: true,
+          currency: true,
+          metadata: true,
+          balance: true,
+          originalCurrency: true,
+          originalAmount: true,
+          sgdAmountStatus: true,
+          sgdAmountSource: true,
+          questions: true,
+          reviewReasons: true,
+        },
       })
     : [];
   const byId = new Map(current.map((row) => [row.id, row]));
   const now = new Date();
   const amountChanged: string[] = [];
+  const foreignCurrencies = new Set<string>();
 
   for (const match of plan.matched) {
     if (match.errors.length) throw new ReconcileError(match.errors[0]);
@@ -414,9 +438,18 @@ export async function applyReconcilePlan(
         : {}),
     };
     const accountId = input.accountOf(match.rowId);
+    // A foreign purchase's SGD amount is the statement's now, whatever it was
+    // (an estimate, missing, or what the user gave); the old one stays in metadata.
+    const original = rowOriginal(payload);
+    const foreign = entry.originalCurrency
+      ? knownAmountPatch(entry, "statement", now, metadata, (statementOut ?? 0) || (statementIn ?? 0))
+      : original.originalCurrency
+        ? { originalCurrency: original.originalCurrency, originalAmount: original.originalAmount, sgdAmountSource: "statement" as const }
+        : null;
     await db.transaction.update({
       where: { id: entry.id },
       data: {
+        ...(foreign ?? {}),
         reconciled: true,
         reconciledAt: now,
         importBatchId: input.batchId,
@@ -428,10 +461,11 @@ export async function applyReconcilePlan(
         ...(accountId && accountId !== entry.accountId
           ? { accountId, accountIdentifier: String(payload.accountIdentifier || "").trim() || undefined }
           : {}),
-        metadata: metadata as Prisma.InputJsonValue,
+        ...(foreign && "metadata" in foreign ? {} : { metadata: metadata as Prisma.InputJsonValue }),
       },
     });
     if (!sameAmount) amountChanged.push(entry.id);
+    if (entry.originalCurrency) foreignCurrencies.add(entry.originalCurrency);
   }
   if (amountChanged.length) {
     // The statement amount must still cover what links already allocate.
@@ -439,6 +473,8 @@ export async function applyReconcilePlan(
     await syncTransactionCaches(db, userId, amountChanged);
     await TripRepository.syncBankTransactionAmountsTx(db, userId, amountChanged);
   }
+  // The statement's amounts give the entries still estimated in those currencies a better rate.
+  for (const currency of foreignCurrencies) await refreshEstimates(userId, currency, now);
 
   const toDelete: string[] = [];
   let moved = 0;

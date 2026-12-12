@@ -74,6 +74,15 @@ const EntryFields = {
   amountIn: Money.nullish(),
   amountOut: Money.nullish(),
   currency: z.string().trim().regex(/^[A-Za-z]{3}$/, "currency must be a three-letter code").nullish(),
+  /**
+   * A purchase in another currency: what was charged there. amountIn/amountOut
+   * stay the local (SGD) amount, and are left out when the message doesn't
+   * give it: Fortuna then estimates it (or marks it missing) and asks for it.
+   */
+  originalCurrency: z.string().trim().regex(/^[A-Za-z]{3}$/, "originalCurrency must be a three-letter code").nullish(),
+  originalAmount: Money.nullish(),
+  /** Money in or out, for an entry sent without amountIn/amountOut (default out). */
+  direction: z.enum(["in", "out"]).nullish(),
   suggestedCategory: z.string().trim().min(1).max(120).nullish(),
   account: z.string().trim().min(1).max(120).nullish(),
   accountName: z.string().trim().min(1).max(120).nullish(),
@@ -118,9 +127,23 @@ export const CreateEntrySchema = z
   .superRefine((value, context) => {
     const hasIn = value.amountIn != null;
     const hasOut = value.amountOut != null;
-    if (hasIn === hasOut)
-      context.addIssue({ code: "custom", message: "Give exactly one of amountIn or amountOut" });
+    if (hasIn && hasOut) context.addIssue({ code: "custom", message: "Give only one of amountIn or amountOut" });
+    else if (!hasIn && !hasOut && value.originalAmount == null)
+      context.addIssue({
+        code: "custom",
+        message: "Give amountIn or amountOut, or originalCurrency and originalAmount for a foreign purchase without its SGD amount",
+      });
+    originalPair(value, context);
   });
+
+/** originalCurrency and originalAmount come together. */
+function originalPair(
+  value: { originalCurrency?: string | null; originalAmount?: number | null },
+  context: z.RefinementCtx,
+) {
+  if ((value.originalCurrency == null) !== (value.originalAmount == null))
+    context.addIssue({ code: "custom", message: "Give originalCurrency and originalAmount together" });
+}
 
 export const UpdateEntrySchema = z
   .object({
@@ -131,6 +154,14 @@ export const UpdateEntrySchema = z
     amountIn: EntryFields.amountIn,
     amountOut: EntryFields.amountOut,
     currency: EntryFields.currency,
+    originalCurrency: EntryFields.originalCurrency,
+    originalAmount: EntryFields.originalAmount,
+    direction: EntryFields.direction,
+    /**
+     * Who gave the SGD amount sent with a foreign entry's amountIn/amountOut:
+     * the message itself (default), or the user, the bank's app or a statement.
+     */
+    sgdAmountSource: z.enum(["message", "user", "app", "statement"]).nullish(),
     suggestedCategory: EntryFields.suggestedCategory,
     account: EntryFields.account,
     accountName: EntryFields.accountName,
@@ -143,6 +174,7 @@ export const UpdateEntrySchema = z
   .superRefine((value, context) => {
     if (value.amountIn != null && value.amountOut != null)
       context.addIssue({ code: "custom", message: "Give only one of amountIn or amountOut" });
+    originalPair(value, context);
   });
 
 export type CreateEntryInput = z.infer<typeof CreateEntrySchema>;

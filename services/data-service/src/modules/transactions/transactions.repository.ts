@@ -6,6 +6,7 @@ import {
   ImportTransactionInput,
   TransactionLinkage,
 } from "../duplicates/duplicate-detector";
+import { rowOriginal } from "./foreign-amounts";
 
 /** What lists and detail views show with each transaction. */
 export const transactionDisplayInclude = {
@@ -15,6 +16,16 @@ export const transactionDisplayInclude = {
   card: { select: { id: true, last4: true, network: true, nickname: true, imageId: true } },
   reimbursablePerson: { select: { id: true, name: true } },
 } satisfies Prisma.TransactionInclude;
+
+/**
+ * A statement row's original (foreign) amount, when its parser gave one in
+ * metadata.originalCurrency/originalAmount: its SGD amount is the statement's.
+ */
+function statementOriginal(row: ImportTransactionInput) {
+  const original = rowOriginal({ metadata: row.metadata });
+  if (!original.originalCurrency || original.originalCurrency === String(row.currency || "SGD").toUpperCase()) return {};
+  return { ...original, sgdAmountStatus: "known", sgdAmountSource: "statement" };
+}
 
 export class TransactionRepository {
   // Adds the trip fundings and trip entries each bank transaction backs.
@@ -363,6 +374,7 @@ export class TransactionRepository {
         amountOut: t.amountOut,
         balance: t.balance,
         ...({ currency: t.currency || "SGD" } as any),
+        ...statementOriginal(t),
         accountIdentifier: t.accountIdentifier,
         accountId: t.accountId ?? undefined,
         cardId: t.cardId ?? undefined,

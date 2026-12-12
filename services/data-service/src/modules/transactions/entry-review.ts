@@ -12,6 +12,10 @@ import { z } from "zod";
  * other row (statement imports, manual and phone entries) is saved as reviewed.
  */
 
+/** Who gave a local (SGD) amount in an answer or correction: the user, the bank's app, or a statement. */
+export const SGD_ANSWER_SOURCES = ["user", "app", "statement"] as const;
+export type SgdAnswerSource = (typeof SGD_ANSWER_SOURCES)[number];
+
 export const REVIEW_STATUSES = ["to_review", "reviewed"] as const;
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 
@@ -28,6 +32,8 @@ export const REVIEW_REASONS = [
   "unknown_account",
   /** A rule that had classified it was undone. */
   "rule_undone",
+  /** A foreign purchase whose local (SGD) amount is estimated or missing; a question asks for it. */
+  "sgd_amount",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -53,6 +59,8 @@ export const QUESTION_FIELDS = [
   "account",
   "rule",
   "reimbursable",
+  /** The local (SGD) amount of a foreign purchase; answered with a number. */
+  "sgdAmount",
   "other",
 ] as const;
 export type QuestionField = (typeof QUESTION_FIELDS)[number];
@@ -67,8 +75,8 @@ export type EntryQuestion = {
   options: { id: string; label: string }[];
   /** A free answer (any category name, label…) is accepted besides the options. */
   allowOther?: boolean;
-  /** rule_conflict | amount_range | unknown_account | assistant */
-  source: "rule_conflict" | "amount_range" | "unknown_account" | "assistant";
+  /** rule_conflict | amount_range | unknown_account | sgd_amount | assistant */
+  source: "rule_conflict" | "amount_range" | "unknown_account" | "sgd_amount" | "assistant";
   ruleId?: string;
   context?: Record<string, unknown>;
   createdAt: string;
@@ -146,6 +154,8 @@ export function reviewReasonsFor(input: {
   accountUnknown?: boolean;
   possibleDuplicates: number;
   questions?: number;
+  /** The local amount is estimated or missing. */
+  sgdAmountUnknown?: boolean;
 }): ReviewReason[] {
   const reasons: ReviewReason[] = [];
   const { decidedBy } = input.decision;
@@ -157,6 +167,7 @@ export function reviewReasonsFor(input: {
   if (input.accountUnknown) reasons.push("unknown_account");
   if (input.possibleDuplicates > 0) reasons.push("possible_duplicate");
   if (input.questions) reasons.push("question");
+  if (input.sgdAmountUnknown) reasons.push("sgd_amount");
   return reasons;
 }
 
@@ -209,6 +220,13 @@ export const CorrectionSchema = z
     merchant: z.string().trim().max(200).nullable().optional(),
     /** The kind of entry (metadata.transactionType); internal and reimbursement also set their reserved category. */
     transactionType: z.enum(TRANSACTION_TYPES).optional(),
+    /**
+     * The local (SGD) amount of one foreign purchase (ids must name one entry
+     * with an originalCurrency). It becomes known, with sgdAmountSource.
+     */
+    sgdAmount: z.number().finite().positive().max(9_999_999_999.99).optional(),
+    /** Who gave sgdAmount: the user (default), the bank's app, or a statement. */
+    sgdAmountSource: z.enum(SGD_ANSWER_SOURCES).optional(),
     /** Corrected entries are reviewed unless this is false. */
     markReviewed: z.boolean().default(true),
     /** Also save a classification rule so future entries come out this way. */
@@ -238,9 +256,11 @@ export const CorrectionSchema = z
       value.account !== undefined ||
       value.label !== undefined ||
       value.merchant !== undefined ||
-      value.transactionType !== undefined,
-    "Give category, account, label, merchant or transactionType",
+      value.transactionType !== undefined ||
+      value.sgdAmount !== undefined,
+    "Give category, account, label, merchant, transactionType or sgdAmount",
   )
+  .refine((value) => value.sgdAmount === undefined || value.ids.length === 1, "sgdAmount corrects one entry at a time")
   .refine(
     (value) =>
       !value.createRule ||
@@ -272,8 +292,10 @@ export const AnswerSchema = z
     questionId: z.string().trim().min(1).max(64),
     /** The id of one of the question's options. */
     option: z.string().trim().min(1).max(200).optional(),
-    /** A free answer, where the question allows one (a category name, a label…). */
+    /** A free answer, where the question allows one (a category name, a label, an SGD amount like "8.28"…). */
     value: z.string().trim().min(1).max(200).optional(),
+    /** An SGD amount answer: who gave it, the user (default), the bank's app or a statement. */
+    amountSource: z.enum(SGD_ANSWER_SOURCES).optional(),
     /** Also mark the entry reviewed when this was its last question. */
     markReviewed: z.boolean().default(false),
   })

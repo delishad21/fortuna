@@ -34,6 +34,9 @@ export type ReconcileRow = {
   currency?: string | null;
   cardLast4?: string | null;
   metadata?: unknown;
+  /** A foreign purchase's original amount, when the parser gave it. */
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
 };
 
 export type ReconcileEntry = {
@@ -52,6 +55,10 @@ export type ReconcileEntry = {
   reviewStatus?: string | null;
   imageId?: string | null;
   metadata?: unknown;
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  /** known | estimated | missing: a statement's SGD amount replaces an estimate. */
+  sgdAmountStatus?: string | null;
   /** False when a statement has confirmed it since it was picked: it can't be matched any more. */
   available?: boolean;
 };
@@ -102,6 +109,9 @@ export type EntrySummary = {
   categoryId: string | null;
   reviewStatus: string | null;
   imageId: string | null;
+  originalCurrency: string | null;
+  originalAmount: number | null;
+  sgdAmountStatus: string;
 };
 
 export type ReconcileMatch = {
@@ -168,8 +178,19 @@ const money = (value: number) => value.toFixed(2);
 const day = (value: string) => String(value).slice(0, 10);
 const amountText = (side: { amountIn: number | null; amountOut: number | null }) =>
   cents(side.amountIn) > 0 ? `+${money(Number(side.amountIn))}` : money(Number(side.amountOut || 0));
-const direction = (side: { amountIn: number | null; amountOut: number | null }) =>
-  cents(side.amountIn) > 0 ? "in" : cents(side.amountOut) > 0 ? "out" : null;
+const direction = (side: { amountIn: number | null; amountOut: number | null; sgdAmountStatus?: string | null; metadata?: unknown }) =>
+  cents(side.amountIn) > 0
+    ? "in"
+    : cents(side.amountOut) > 0
+      ? "out"
+      : side.sgdAmountStatus === "missing"
+        ? (side.metadata as { direction?: unknown } | null)?.direction === "in"
+          ? "in"
+          : "out"
+        : null;
+/** What a statement's SGD amount replaces on an entry whose own isn't known. */
+const unknownAmount = (entry: ReconcileEntry) =>
+  entry.sgdAmountStatus === "estimated" ? "the estimate" : entry.sgdAmountStatus === "missing" ? "the missing SGD amount" : null;
 const addDays = (value: string, days: number) =>
   new Date(Date.parse(`${day(value)}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -188,6 +209,9 @@ export function summarizeEntry(entry: ReconcileEntry): EntrySummary {
     categoryId: entry.categoryId ?? null,
     reviewStatus: entry.reviewStatus ?? null,
     imageId: entry.imageId ?? null,
+    originalCurrency: entry.originalCurrency ?? null,
+    originalAmount: entry.originalAmount ?? null,
+    sgdAmountStatus: entry.sgdAmountStatus ?? "known",
   };
 }
 
@@ -219,6 +243,8 @@ const rowSide = (row: ReconcileRow) => ({
   amountOut: row.amountOut,
   cardLast4: row.cardLast4,
   metadata: row.metadata,
+  originalCurrency: row.originalCurrency,
+  originalAmount: row.originalAmount,
 });
 const entrySide = (entry: ReconcileEntry) => ({
   date: entry.date,
@@ -228,6 +254,9 @@ const entrySide = (entry: ReconcileEntry) => ({
   amountOut: entry.amountOut,
   cardLast4: entry.cardLast4,
   metadata: entry.metadata,
+  originalCurrency: entry.originalCurrency,
+  originalAmount: entry.originalAmount,
+  sgdAmountStatus: entry.sgdAmountStatus,
 });
 
 /**
@@ -295,7 +324,7 @@ export function buildReconcilePlan(input: {
         entry: {
           id, accountId: null, accountName: null, date: "", description: "", label: null,
           amountIn: null, amountOut: null, currency: null, entrySource: "", categoryId: null,
-          reviewStatus: null, imageId: null,
+          reviewStatus: null, imageId: null, originalCurrency: null, originalAmount: null, sgdAmountStatus: "known",
         },
         mode: "manual",
         score: null,
@@ -311,7 +340,9 @@ export function buildReconcilePlan(input: {
     if (direction(row) !== direction(entry))
       errors.push("This row and the entry go in opposite directions (money in vs money out).");
     const difference = (cents(row.amountIn || row.amountOut) - cents(entry.amountIn || entry.amountOut)) / 100;
-    if (difference !== 0 && !errors.length)
+    if (unknownAmount(entry) && !errors.length)
+      warnings.push(`The statement's ${amountText(row)} replaces ${unknownAmount(entry)}; the old value is kept in its details.`);
+    else if (difference !== 0 && !errors.length)
       warnings.push(
         `The statement shows ${amountText(row)}, the entry ${amountText(entry)}; the statement amount is saved and the logged one kept in its details.`,
       );
@@ -368,11 +399,13 @@ export function buildReconcilePlan(input: {
       reasons: score.reasons,
       days: score.days,
       amountDifference: score.amountDifference,
-      warnings: score.exactAmount
-        ? []
-        : [
-            `The statement shows ${amountText(row)}, the entry ${amountText(entry)} (FX or a tip?); the statement amount is saved and the logged one kept in its details.`,
-          ],
+      warnings: unknownAmount(entry)
+        ? [`The statement's ${amountText(row)} replaces ${unknownAmount(entry)}; the old value is kept in its details.`]
+        : score.exactAmount
+          ? []
+          : [
+              `The statement shows ${amountText(row)}, the entry ${amountText(entry)} (FX or a tip?); the statement amount is saved and the logged one kept in its details.`,
+            ],
       errors: [],
     });
   }
@@ -431,7 +464,9 @@ export function buildReconcilePlan(input: {
       (other) =>
         other.id !== entry.id &&
         direction(other) === direction(entry) &&
-        cents(other.amountIn || other.amountOut) === cents(entry.amountIn || entry.amountOut) &&
+        (other.originalCurrency && entry.originalCurrency
+          ? other.originalCurrency === entry.originalCurrency && cents(other.originalAmount) === cents(entry.originalAmount)
+          : cents(other.amountIn || other.amountOut) === cents(entry.amountIn || entry.amountOut)) &&
         Math.abs(daysBetween(other.date, entry.date)) <= 2 &&
         Math.max(
           merchantSimilarity(other.description, entry.description),
@@ -518,7 +553,8 @@ export function buildReconcilePlan(input: {
       matched: matched.length,
       gaps: gaps.length,
       leftovers: leftovers.length,
-      amountWarnings: matched.filter((match) => match.amountDifference !== 0).length,
+      // A statement amount replacing an estimate isn't a disagreement.
+      amountWarnings: matched.filter((match) => match.amountDifference !== 0 && match.entry.sgdAmountStatus === "known").length,
       toDelete: leftovers.filter((leftover) => leftover.action === "delete").length,
       toMove: leftovers.filter((leftover) => leftover.action === "move").length,
       errors,

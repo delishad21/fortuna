@@ -62,8 +62,12 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
         date: "As the evidence shows it: YYYY-MM-DD, or an ISO date and time with its offset. The day and clock time are kept as written.",
         description:
           "The merchant or payee exactly as the bank or notification shows it, e.g. 'KOPITIAM BEDOK'. Rules and transfer detection match on it, so don't tidy it up (the clean name goes in decision.merchant).",
-        amountIn_or_amountOut: "Exactly one, positive.",
-        currency: "Three letters; defaults to the user's base currency.",
+        amountIn_or_amountOut:
+          "At most one, positive, in the user's own currency (SGD). For a foreign purchase only when the message itself gives the SGD amount.",
+        currency: "Leave it out: amounts are in the user's base currency (SGD). Never send a foreign currency here.",
+        originalCurrency_and_originalAmount:
+          "A purchase in another currency (e.g. MariBank's JPY or HKD alerts): send what was charged there as originalCurrency (three letters) and originalAmount (positive), with amountIn/amountOut only if the message also gives the SGD amount. Never convert it or guess the SGD amount yourself. Without one, Fortuna estimates it from the rate in the user's own recent transactions in that currency (sgdAmountStatus estimated) or leaves it missing, and adds an 'SGD amount?' question with the estimate prefilled.",
+        direction: "in or out, only for a foreign entry sent without amountIn/amountOut; out by default.",
         card: "{ last4 } when the evidence shows the card's last 4 digits. This is the best way to find the account.",
         account: "Only an account identifier, id or label from get_entry_accounts, or the account number the evidence shows. Leave it out when unsure.",
         accountName: "Optional: the account or card name the evidence shows, e.g. 'UOB One Card'. Names the account if the user creates one for an unknown card.",
@@ -136,10 +140,19 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       answer: {
         ...step("answer_question", "POST /api/agent/transactions/review/questions/answer"),
         use: "{ transactionId, questionId, option } with one of the question's option ids, or value for a free answer where allowOther is set. Fortuna applies it (category, label, merchant, type, a rule, or where an unknown card belongs) and removes the question; markReviewed: true also marks the entry reviewed when it was the last one.",
+        sgdAmount:
+          "An 'SGD amount?' question (field sgdAmount, context: originalCurrency, originalAmount, estimate) takes the SGD amount the user gives as value, e.g. '8.28', with amountSource: user (they said it), app (read off the bank's app) or statement; option 'estimate' accepts the estimate. It sets amountOut (amountIn for money in), makes the amount known and refreshes the estimates of other entries in that currency. Only answer with an amount the user gave.",
+      },
+      foreignAmounts: {
+        fields:
+          "Entries carry originalCurrency and originalAmount (what was charged abroad), and sgdAmountStatus: known, estimated (amountIn/amountOut is Fortuna's estimate; sgdEstimate says from which rate and how many of the user's transactions) or missing (no amount yet; nothing to estimate from). sgdAmountSource says where a known amount came from: message, user, app, statement.",
+        review:
+          "Ask the user for the SGD amount of entries with reason sgd_amount, showing the original amount and the estimate. Estimated amounts count in the user's spending; missing ones don't, and the dashboard counts them.",
+        statement: "When a statement is reconciled, its SGD amount replaces an estimate or an earlier answer; the old value is kept in the entry's metadata.previousSgdAmount.",
       },
       correct: {
         ...step("correct_transactions", "POST /api/agent/transactions/review/correct"),
-        use: "Set category, account (an existing one) or label on up to 200 transactions at once, including statement-imported ones. A category you set stands: Fortuna won't reclassify it on later updates. Corrected entries are marked reviewed unless markReviewed is false; questions about what was corrected are settled.",
+        use: "Set category, account (an existing one) or label on up to 200 transactions at once, including statement-imported ones. A category you set stands: Fortuna won't reclassify it on later updates. Corrected entries are marked reviewed unless markReviewed is false; questions about what was corrected are settled. sgdAmount (with sgdAmountSource user, app or statement) sets the SGD amount of one foreign entry, like answering its question.",
         rule: "createRule { matchValue, origin, reason } also saves a rule (matchValue must appear in every corrected description). origin assistant_on_request when the user asked for it in this conversation; assistant_detected needs the examples above (the corrected entries count).",
       },
       markReviewed: {
@@ -156,6 +169,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
     neverDo: [
       "Never invent accounts or account numbers. Give the card's last 4 digits or what the evidence shows; an unknown one becomes a question for the user.",
       "Never invent categories. Decide with one from get_entry_categories, or leave it out and ask.",
+      "Never guess or convert a foreign amount into SGD. Send it as originalCurrency and originalAmount; Fortuna estimates the SGD amount and asks the user.",
       "Never overrule Fortuna's transfer detection or rules by rewriting an entry. When a rule chose wrong, answer its question or correct it with correct_transactions, and talk to the user about the rule.",
       "Never make a rule for spending that needs judgement, and never an assistant_detected rule without its examples or a recurring bill.",
       "Never mark entries reviewed that the user hasn't seen or agreed to.",

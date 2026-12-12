@@ -13,6 +13,12 @@
  * - descriptions: "Starbucks" against "STARBUCKS COFFEE SG 1234 SINGAPORE",
  *   so merchant words count as well as the character similarity.
  * Journey times and card numbers that differ still tell two transactions apart.
+ *
+ * A foreign purchase is matched by its original amount and currency when both
+ * sides have one (the SGD amount of a logged one may be an estimate, or
+ * missing); two different original amounts are two purchases. A logged entry
+ * whose SGD amount is missing and a statement row without an original amount
+ * can still match on date and merchant alone.
  */
 import { descriptionSimilarity, journeyTimes } from "./duplicate-scoring";
 
@@ -26,6 +32,11 @@ export type ReconcileSide = {
   /** Last 4 digits of the card used, when known. */
   cardLast4?: string | null;
   metadata?: unknown;
+  /** A foreign purchase: what was charged in its own currency. */
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  /** known | estimated | missing: whether the amounts are the real SGD amount. */
+  sgdAmountStatus?: string | null;
 };
 
 export type ReconcileScore = {
@@ -36,6 +47,8 @@ export type ReconcileScore = {
   exactAmount: boolean;
   /** Statement amount minus the logged amount, when they differ. */
   amountDifference: number;
+  /** The two sides have the same original (foreign) amount and currency. */
+  foreignAmount: boolean;
 };
 
 /** The statement may post this many days after the logged date. */
@@ -103,8 +116,23 @@ function amountOf(side: ReconcileSide) {
   const amountOut = cents(side.amountOut);
   if (amountIn > 0 && amountOut <= 0) return { direction: "in" as const, cents: amountIn };
   if (amountOut > 0 && amountIn <= 0) return { direction: "out" as const, cents: amountOut };
+  // A foreign purchase whose SGD amount is missing: its direction is kept in metadata.
+  if (side.sgdAmountStatus === "missing" && amountIn <= 0 && amountOut <= 0) {
+    const meta = side.metadata as { direction?: unknown } | null | undefined;
+    return { direction: meta?.direction === "in" ? ("in" as const) : ("out" as const), cents: null };
+  }
   return null;
 }
+
+/** The side's original amount, when it has one. */
+function originalOf(side: ReconcileSide) {
+  const currency = String(side.originalCurrency || "").trim().toUpperCase();
+  const amount = cents(side.originalAmount);
+  return currency && amount > 0 ? { currency, cents: amount } : null;
+}
+
+const foreignText = (original: { currency: string; cents: number }) =>
+  `${original.currency} ${(original.cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** True when the two amounts are within the tolerance, or equal. */
 export function withinAmountTolerance(statementCents: number, loggedCents: number) {
@@ -121,9 +149,17 @@ export function scoreReconcilePair(
 ): ReconcileScore | null {
   const row = amountOf(statement);
   const entry = amountOf(logged);
-  if (!row || !entry || row.direction !== entry.direction) return null;
-  const exactAmount = row.cents === entry.cents;
-  if (!exactAmount && !withinAmountTolerance(row.cents, entry.cents)) return null;
+  if (!row || !entry || row.direction !== entry.direction || row.cents === null) return null;
+  const rowOriginal = originalOf(statement);
+  const entryOriginal = originalOf(logged);
+  // Two original amounts that differ are two purchases.
+  if (rowOriginal && entryOriginal && (rowOriginal.currency !== entryOriginal.currency || rowOriginal.cents !== entryOriginal.cents))
+    return null;
+  const foreignAmount = Boolean(rowOriginal && entryOriginal);
+  const estimated = logged.sgdAmountStatus === "estimated" || logged.sgdAmountStatus === "missing";
+  const exactAmount = entry.cents !== null && row.cents === entry.cents;
+  // The SGD amount only has to agree when the original amounts can't say it is the same purchase.
+  if (!foreignAmount && entry.cents !== null && !exactAmount && !withinAmountTolerance(row.cents, entry.cents)) return null;
 
   const days = daysBetween(logged.date, statement.date);
   if (!Number.isFinite(days) || days < -RECONCILE_LEAD_DAYS || days > RECONCILE_LAG_DAYS)
@@ -140,12 +176,21 @@ export function scoreReconcilePair(
 
   const reasons: string[] = [];
   let score = 0;
-  if (exactAmount) {
+  if (foreignAmount) {
+    score += 0.4;
+    reasons.push(`Same foreign amount (${foreignText(entryOriginal!)})`);
+  } else if (entry.cents === null) {
+    // Weak on its own: the description must agree too (below).
+    score += 0.1;
+    reasons.push("SGD amount not known yet");
+  } else if (exactAmount) {
     score += 0.4;
     reasons.push("Same amount");
   } else {
     score += 0.15;
-    reasons.push(`Amount differs by ${((row.cents - entry.cents) / 100).toFixed(2)}`);
+    reasons.push(
+      `${estimated ? "Estimated amount" : "Amount"} differs by ${((row.cents - entry.cents) / 100).toFixed(2)}`,
+    );
   }
 
   const distance = Math.abs(days);
@@ -181,13 +226,22 @@ export function scoreReconcilePair(
   } else if (similarity >= 0.35) {
     score += 0.1;
     reasons.push("Somewhat similar description");
-  } else if (!exactAmount) {
-    // A different amount needs the description to agree.
+  } else if (!exactAmount && !foreignAmount) {
+    // A different (or unknown) amount needs the description to agree.
     return null;
   }
+  // With no amount to compare, the description must be close.
+  if (entry.cents === null && !foreignAmount && similarity < 0.6) return null;
 
   score = Math.round(score * 100) / 100;
   return score >= RECONCILE_THRESHOLD
-    ? { score, reasons, days, exactAmount, amountDifference: (row.cents - entry.cents) / 100 }
+    ? {
+        score,
+        reasons,
+        days,
+        exactAmount,
+        amountDifference: (row.cents - (entry.cents ?? 0)) / 100,
+        foreignAmount,
+      }
     : null;
 }

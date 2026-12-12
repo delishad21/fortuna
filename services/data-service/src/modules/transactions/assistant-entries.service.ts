@@ -41,6 +41,15 @@ import {
   type ChannelMatch,
 } from "./entry-sources.service";
 import { reimbursableOf } from "../reimbursements/reimbursables.core";
+import {
+  currencyCode,
+  foreignState,
+  knownAmountPatch,
+  localCurrency,
+  foreignUpdate,
+  refreshEstimates,
+  withForeignMetadata,
+} from "./foreign-amounts";
 
 export class EntryError extends Error {
   constructor(
@@ -562,6 +571,17 @@ export function publicEntry(transaction: Stored) {
     amountIn: money(transaction.amountIn),
     amountOut: money(transaction.amountOut),
     currency: transaction.currency,
+    /** A foreign purchase: what was charged in its own currency (amountIn/amountOut are local). */
+    originalCurrency: transaction.originalCurrency,
+    originalAmount: money(transaction.originalAmount),
+    /** known | estimated | missing: whether amountIn/amountOut is the real local amount. */
+    sgdAmountStatus: transaction.sgdAmountStatus,
+    /** message | user | app | statement | estimate */
+    sgdAmountSource: transaction.sgdAmountSource,
+    /** How an estimate was made: rate, samples and their dates. */
+    sgdEstimate: metadata.sgdEstimate ?? null,
+    /** in | out, for a foreign entry whose local amount is missing. */
+    direction: metadata.direction === "in" || metadata.direction === "out" ? metadata.direction : null,
     category: transaction.category
       ? {
           id: transaction.category.id,
@@ -695,6 +715,7 @@ async function withReview(
     accountUnknown: questions.some((item) => item.source === "unknown_account"),
     possibleDuplicates: duplicates.length,
     questions: questions.length,
+    sgdAmountUnknown: transaction.sgdAmountStatus !== "known",
   });
   for (const reason of facts.keepReasons ?? []) if (!reasons.includes(reason)) reasons.push(reason);
   const saved = await prisma.transaction.update({
@@ -733,6 +754,7 @@ function reportFacts(input: CreateEntryInput) {
     amountIn: input.amountIn ?? null,
     amountOut: input.amountOut ?? null,
     ...(input.currency ? { currency: input.currency } : {}),
+    ...(input.originalCurrency ? { originalCurrency: input.originalCurrency, originalAmount: input.originalAmount } : {}),
     ...(input.card ? { card: input.card } : {}),
     ...(input.sender ? { sender: input.sender } : {}),
     ...(input.metadata ? { evidence: input.metadata } : {}),
@@ -891,6 +913,10 @@ export const AssistantEntries = {
     const sourced = await resolveEntrySource(userId, input, parsed);
     if (sourced.error) throw new EntryError(sourced.error.status, sourced.error.message);
     const source = sourced.source;
+    const local = await localCurrency(userId);
+    const foreign = await foreignState(userId, local, input, parts.date);
+    const amountIn = foreign.amountIn;
+    const amountOut = foreign.amountOut;
     const namesAccount = Boolean(input.account || input.accountName || input.card);
     const account = await resolveAccount(
       userId,
@@ -905,18 +931,17 @@ export const AssistantEntries = {
         date: parts.date,
         time: parts.time,
         description: input.description,
-        amountIn: input.amountIn ?? null,
-        amountOut: input.amountOut ?? null,
+        amountIn,
+        amountOut,
       });
       if (counterpart) return mergeChannels(userId, input, parsed, source, counterpart, actor, sourced.warnings);
     }
-    const settings = await prisma.userSettings.findUnique({ where: { userId }, select: { currency: true } });
     const classified = await classifyEntry(userId, {
       date: parts.date,
       description: input.description,
       label: input.label || null,
-      amountIn: input.amountIn ?? null,
-      amountOut: input.amountOut ?? null,
+      amountIn,
+      amountOut,
       accountIdentifier: account.accountIdentifier ?? "",
       accountId: account.accountId,
       cardId: account.cardId,
@@ -928,6 +953,7 @@ export const AssistantEntries = {
       system: classified.questions,
       assistant: assistantQuestions((input.questions ?? []) as QuestionInput[], now),
       account: account.unknown ? await accountQuestion(userId, account.unknown, now) : null,
+      sgdAmount: foreign.question,
     });
     const transaction = await runInTransaction(async () => {
       const created = await prisma.transaction.create({
@@ -940,15 +966,23 @@ export const AssistantEntries = {
           description: input.description,
           label: classified.label,
           categoryId: classified.categoryId,
-          amountIn: input.amountIn ?? null,
-          amountOut: input.amountOut ?? null,
-          currency: (input.currency || settings?.currency || "SGD").toUpperCase(),
+          amountIn,
+          amountOut,
+          // amountIn/amountOut are in the local currency; a foreign purchase keeps its own in original*.
+          currency: foreign.originalCurrency ? local : (currencyCode(input.currency) ?? local),
+          originalCurrency: foreign.originalCurrency,
+          originalAmount: foreign.originalAmount,
+          sgdAmountStatus: foreign.sgdAmountStatus,
+          sgdAmountSource: foreign.sgdAmountSource,
           accountIdentifier: account.accountIdentifier,
           accountId: account.accountId,
           cardId: account.cardId,
           questions: questions as unknown as Prisma.InputJsonValue,
           metadata: withSourceEntry(
-            entryMetadata({}, parts, account.card ?? null, input.metadata ?? null, classified.decision, classified),
+            withForeignMetadata(
+              entryMetadata({}, parts, account.card ?? null, input.metadata ?? null, classified.decision, classified),
+              foreign,
+            ) as Prisma.InputJsonValue,
             sourceEntry(input.externalId, parsed.kind, source, true),
           ),
           linkage: classified.linkage ? (classified.linkage as Prisma.InputJsonValue) : Prisma.DbNull,
@@ -971,13 +1005,14 @@ export const AssistantEntries = {
       return created;
     });
     await afterClassified(userId, transaction.id, classified);
+    if (foreign.originalCurrency && foreign.sgdAmountStatus === "known") await refreshEstimates(userId, foreign.originalCurrency);
     return {
       created: true,
       ...(await withReview(userId, transaction, {
         decision: classified.decision,
         accountAutoCreated: account.autoCreated,
         accountCreated: account.created,
-        warnings: [...sourced.warnings, ...classified.warnings],
+        warnings: [...sourced.warnings, ...foreign.warnings, ...classified.warnings],
       })),
     };
   },
@@ -1008,13 +1043,11 @@ export const AssistantEntries = {
           ? await resolveAccount(userId, { ...input, externalId: existing.externalId })
           : null;
 
-      // One amount replaces the other: money out becoming money in clears amountOut.
-      const amounts =
-        input.amountIn != null
-          ? { amountIn: input.amountIn, amountOut: null }
-          : input.amountOut != null
-            ? { amountIn: null, amountOut: input.amountOut }
-            : {};
+      // One amount replaces the other: money out becoming money in clears amountOut. A
+      // foreign purchase's local amount may be estimated, or missing (both empty).
+      const local = await localCurrency(userId);
+      const foreign = await foreignUpdate(userId, local, existing, input, dateParts?.date ?? existing.date);
+      const amounts: { amountIn?: number | null; amountOut?: number | null } = foreign.amounts ?? {};
       const nextAmountIn = "amountIn" in amounts ? (amounts.amountIn ?? null) : money(existing.amountIn);
       const nextAmountOut = "amountOut" in amounts ? (amounts.amountOut ?? null) : money(existing.amountOut);
       const accountIdentifier = resolved ? (resolved.accountIdentifier ?? "") : (existing.accountIdentifier ?? "");
@@ -1030,7 +1063,7 @@ export const AssistantEntries = {
         input.suggestedCategory !== undefined ||
         input.decision !== undefined;
       let decision = (previous.decidedBy ? previous : undefined) as ClassificationDecision | undefined;
-      let warnings: string[] = [];
+      let warnings: string[] = [...foreign.warnings];
       let categoryChange: { categoryId?: string; linkage?: unknown } = {};
       let labelChange: { label?: string | null } =
         input.label !== undefined ? { label: input.label || null } : {};
@@ -1056,7 +1089,7 @@ export const AssistantEntries = {
           decision: input.decision !== undefined ? input.decision : (previous.assistant ?? null),
         });
         decision = classified.decision;
-        warnings = classified.warnings;
+        warnings = [...foreign.warnings, ...classified.warnings];
         systemQuestions = classified.questions;
         const existingType = record(existing.linkage).type;
         const reservedBefore = existingType === "internal" || existingType === "reimbursement";
@@ -1071,21 +1104,24 @@ export const AssistantEntries = {
         system: systemQuestions,
         ...(input.questions !== undefined ? { assistant: assistantQuestions((input.questions ?? []) as QuestionInput[], now) } : {}),
         ...(resolved ? { account: resolved.unknown ? await accountQuestion(userId, resolved.unknown, now) : null } : {}),
+        ...(foreign.question !== undefined ? { sgdAmount: foreign.question } : {}),
       });
+      const { currency: foreignCurrency, ...foreignColumns } = foreign.columns;
+      const currency = foreignCurrency ?? (currencyCode(input.currency) === local ? local : undefined);
 
       await TransactionService.updateTransaction(existing.id, userId, {
         ...(dateParts ? { date: dateParts.date } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(labelChange as { label?: string }),
         ...(amounts as { amountIn?: number | null; amountOut?: number | null }),
-        ...(input.currency ? { currency: input.currency.toUpperCase() } : {}),
+        ...(currency ? { currency } : {}),
         ...(resolved
           ? resolved.accountIdentifier
             ? { accountIdentifier: resolved.accountIdentifier, accountId: resolved.accountId, cardId: resolved.cardId }
             : { accountIdentifier: null, accountId: resolved.accountId, cardId: resolved.cardId }
           : {}),
         ...(categoryChange as { categoryId?: string; linkage?: null }),
-      } as never);
+      } as never, { callerSetsSgdAmount: true });
       await prisma.transaction.update({
         where: { id: existing.id },
         data: {
@@ -1093,14 +1129,17 @@ export const AssistantEntries = {
           reviewStatus: "to_review",
           reviewedAt: null,
           questions: questions as unknown as Prisma.InputJsonValue,
-          metadata: entryMetadata(
-            existing.metadata,
-            dateParts,
-            resolved ? resolved.card : input.card,
-            input.metadata,
-            decision,
-            classified ?? undefined,
-          ),
+          ...foreignColumns,
+          metadata: foreign.metadata(
+            entryMetadata(
+              existing.metadata,
+              dateParts,
+              resolved ? resolved.card : input.card,
+              input.metadata,
+              decision,
+              classified ?? undefined,
+            ),
+          ) as Prisma.InputJsonValue,
         },
       });
       const updated = (await load(userId, existing.id))!;
@@ -1125,9 +1164,12 @@ export const AssistantEntries = {
         accountCreated: resolved?.created ?? null,
         classified,
         previousRuleId: previous.ruleId,
+        knownCurrency: foreign.knownCurrency,
       };
     });
     if (changed.classified) await afterClassified(userId, changed.updated.id, changed.classified, changed.previousRuleId);
+    // A new known amount in the currency gives the others a better estimate.
+    if (changed.knownCurrency) await refreshEstimates(userId, changed.knownCurrency);
     return withReview(userId, changed.updated, {
       decision: changed.decision,
       accountAutoCreated: changed.accountAutoCreated,

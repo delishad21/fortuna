@@ -38,6 +38,7 @@ import { parseExternalId, SourceInputSchema } from "../sources/sources";
 import { createSource } from "../sources/sources.service";
 import { runInTransaction as runAccountTransaction } from "../accounts/accounts.service";
 import { answerReimbursable, proposeRepayments } from "../reimbursements/reimbursables.service";
+import { entryDirection, parseLocalAmount, type SgdAnswerSource } from "./foreign-amounts";
 
 /**
  * The review queue behind /api/agent/transactions/review (scope
@@ -187,6 +188,38 @@ async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: 
 
 const done = (rows: Array<{ reviewStatus: string }>) => rows.every((row) => row.reviewStatus === "reviewed");
 
+/**
+ * Sets the local (SGD) amount of a foreign purchase: it becomes known, with
+ * who gave it, the "SGD amount?" question goes, and the value it replaces is
+ * kept in metadata.previousSgdAmount (see TransactionService.updateTransaction).
+ */
+async function setSgdAmount(
+  userId: string,
+  entry: Awaited<ReturnType<typeof loadOwned>>[number],
+  amount: number,
+  source: SgdAnswerSource,
+  actor: EntryActor,
+) {
+  if (!entry.originalCurrency)
+    throw new EntryError(400, "This isn't a foreign purchase (it has no originalCurrency); correct its amount in the transaction instead");
+  const direction = entryDirection(entry);
+  await TransactionService.updateTransaction(
+    entry.id,
+    userId,
+    direction === "in" ? { amountIn: amount, amountOut: null } : { amountOut: amount, amountIn: null },
+    { sgdAmountSource: source },
+  );
+  await audit(userId, actor, "set_sgd_amount", entry.id, {
+    beforeValue: {
+      amount: Number(entry.amountOut ?? 0) || Number(entry.amountIn ?? 0) || null,
+      status: entry.sgdAmountStatus,
+      source: entry.sgdAmountSource,
+    },
+    afterValue: { amount, status: "known", source },
+  });
+  return { amount, direction, source, originalCurrency: entry.originalCurrency, originalAmount: Number(entry.originalAmount) };
+}
+
 /** metadata with merchant set (a name), cleared (null or ""), or left as it was (undefined). */
 function withMerchant(metadata: Record<string, unknown>, merchant: string | null | undefined) {
   if (merchant === undefined) return metadata;
@@ -283,7 +316,11 @@ export const TransactionReview = {
           (item) => item.accountIdentifier,
         ),
       });
-    const rows = await loadOwned(userId, input.ids);
+    let rows = await loadOwned(userId, input.ids);
+    if (input.sgdAmount !== undefined) {
+      await setSgdAmount(userId, rows[0], input.sgdAmount, input.sgdAmountSource ?? "user", actor);
+      rows = await loadOwned(userId, input.ids);
+    }
     if (category?.name === RESERVED.reimbursement && rows.some((row) => !(Number(row.amountIn ?? 0) > 0)))
       throw new EntryError(400, "Only money in can be a Reimbursement");
     if (input.createRule) {
@@ -612,6 +649,14 @@ export const TransactionReview = {
         applied.account = { accountId: placed.accountId, cardId: placed.cardId, created: placed.created, sourceId: placed.sourceId };
         break;
       }
+      case "sgdAmount": {
+        const estimate = Number(record(asked.context).estimate);
+        const amount =
+          chosen?.id === "estimate" ? (Number.isFinite(estimate) && estimate > 0 ? estimate : null) : parseLocalAmount(answer);
+        if (!amount) throw new EntryError(400, "Answer with the SGD amount, e.g. 8.28");
+        applied.sgdAmount = await setSgdAmount(userId, entry, amount, input.amountSource ?? "user", actor);
+        break;
+      }
       case "reimbursable":
         // Set like set_reimbursable, so what the person owes updates now.
         applied.reimbursable = await answerReimbursable(
@@ -638,7 +683,8 @@ export const TransactionReview = {
       const reasons = current.reviewReasons.filter(
         (reason) =>
           !(reason === "question" && !remaining.length) &&
-          !(asked.field === "account" && reason === "unknown_account"),
+          !(asked.field === "account" && reason === "unknown_account") &&
+          !(asked.field === "sgdAmount" && reason === "sgd_amount"),
       );
       const done = input.markReviewed && !remaining.length;
       await prisma.transaction.update({

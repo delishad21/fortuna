@@ -314,7 +314,13 @@ export function assistantQuestions(
  */
 export function mergeQuestions(
   previous: EntryQuestion[],
-  next: { system: EntryQuestion[]; assistant?: EntryQuestion[]; account?: EntryQuestion | null },
+  next: {
+    system: EntryQuestion[];
+    assistant?: EntryQuestion[];
+    account?: EntryQuestion | null;
+    /** The "SGD amount?" question; left out, the one already open stays. */
+    sgdAmount?: EntryQuestion | null;
+  },
 ): EntryQuestion[] {
   const byKey = new Map(previous.filter((item) => item.key).map((item) => [item.key!, item]));
   const keep = (item: EntryQuestion) => (item.key && byKey.get(item.key)) || item;
@@ -325,7 +331,15 @@ export function mergeQuestions(
       : next.account
         ? [keep(next.account)]
         : [];
-  return [...account, ...next.system.map(keep), ...assistant];
+  const previousAmount = previous.filter((item) => item.source === "sgd_amount");
+  const sgdAmount =
+    next.sgdAmount === undefined
+      ? previousAmount
+      : next.sgdAmount
+        ? // An open question keeps its id, so an answer in flight still finds it.
+          [previousAmount[0] ? { ...next.sgdAmount, id: previousAmount[0].id, createdAt: previousAmount[0].createdAt } : next.sgdAmount]
+        : [];
+  return [...account, ...sgdAmount, ...next.system.map(keep), ...assistant];
 }
 
 export function storedQuestions(value: unknown): EntryQuestion[] {
