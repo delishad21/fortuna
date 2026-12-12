@@ -11,7 +11,7 @@ import { hashApiTokenSecret } from "../auth/api-token";
 import { createAgentTransactionsRouter } from "./agent-transactions.controller";
 import { analyticsRouter } from "../analytics/analytics.controller";
 import { HermesWorkflowService } from "../imports/hermes-workflow.service";
-import { estimateAmount, impliedRate, parseLocalAmount, readForeign } from "./foreign-amounts";
+import { estimateAmount, impliedRate, parseLocalAmount, readForeign, rowOriginal } from "./foreign-amounts";
 import { scoreReconcilePair } from "../duplicates/reconcile-scoring";
 import { buildReconcilePlan } from "../imports/reconcile-plan";
 
@@ -52,6 +52,12 @@ test("answers read as amounts; a foreign currency sent as the amount becomes the
   const both = readForeign({ originalCurrency: "hkd", originalAmount: 32, amountOut: 5.28 }, "SGD");
   assert.equal(both.originalCurrency, "HKD");
   assert.equal(both.amountOut, 5.28);
+});
+
+test("statement rows give their original amount in either form", () => {
+  assert.deepEqual(rowOriginal({ metadata: { originalCurrency: "jpy", originalAmount: "821" } }), { originalCurrency: "JPY", originalAmount: 821 });
+  assert.deepEqual(rowOriginal({ metadata: { foreignCurrency: "USD", foreignAmount: 2.75 } }), { originalCurrency: "USD", originalAmount: 2.75 });
+  assert.deepEqual(rowOriginal({ metadata: { foreignCurrency: "USD" } }), {});
 });
 
 test("reconcile scoring matches foreign entries by their original amount", () => {

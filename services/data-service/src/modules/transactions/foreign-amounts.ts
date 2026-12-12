@@ -76,10 +76,15 @@ export function currencyCode(value: unknown) {
   return /^[A-Z]{3}$/.test(code) ? code : null;
 }
 
-/** A statement row's original (foreign) amount, when its parser gave one. */
+/**
+ * A statement row's original (foreign) amount, when its parser gave one:
+ * originalCurrency/originalAmount, or foreignCurrency/foreignAmount in
+ * metadata as the Mari card parser writes them.
+ */
 export function rowOriginal(payload: Record<string, any>): { originalCurrency?: string; originalAmount?: number } {
-  const currency = currencyCode(payload.originalCurrency ?? payload.metadata?.originalCurrency);
-  const value = Number(payload.originalAmount ?? payload.metadata?.originalAmount);
+  const meta = payload.metadata ?? {};
+  const currency = currencyCode(payload.originalCurrency ?? meta.originalCurrency ?? meta.foreignCurrency);
+  const value = Number(payload.originalAmount ?? meta.originalAmount ?? meta.foreignAmount);
   return currency && Number.isFinite(value) && value > 0 ? { originalCurrency: currency, originalAmount: round2(value) } : {};
 }
 
