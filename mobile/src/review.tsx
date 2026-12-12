@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Platform, RefreshControl, View } from "react-native";
+import { Platform, Pressable, RefreshControl, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
 import {
   Button,
@@ -10,19 +11,21 @@ import {
   confirm,
   Empty,
   Group,
-  IconButton,
   Input,
   ListItem,
   notice,
+  Pill,
   plural,
   Screen,
   Section,
+  Segmented,
   Sheet,
   State,
   styles,
   toast,
   TransactionRow,
   Txt,
+  useTheme,
 } from "./ui";
 import { TransactionThumb } from "./images";
 import { ReimbursableSheet, RepaymentProposalCard } from "./reimbursables";
@@ -34,7 +37,6 @@ import {
   ENTRY_SOURCE_LABELS,
   ENTRY_SOURCES,
   REVIEW_REASON_LABELS,
-  reviewReasonsText,
 } from "../../frontend/shared/entrySource";
 import {
   REVIEW_REASONS,
@@ -306,6 +308,7 @@ function CorrectSheet({
 
 export function ReviewScreen({ navigation }: any) {
   const { call } = useApi();
+  const { colors } = useTheme();
   const [status, setStatus] = useState("to_review");
   const [showFilters, setShowFilters] = useState(false);
   const [reason, setReason] = useState("");
@@ -402,151 +405,177 @@ export function ReviewScreen({ navigation }: any) {
     >
       <NewRules rules={counts.data?.newRules || []} onChanged={reload} />
       <NewAccounts accounts={accounts.data || []} onChanged={reload} />
-      <Button title={showFilters ? "Hide filters" : `Filters${status !== "to_review" || reason || source || account ? " · active" : ""}`} compact secondary onPress={() => setShowFilters(!showFilters)} />
-      {showFilters && (
-        <View style={{ gap: 10 }}>
-      <Chips values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
-      <Chips
-        values={["", ...REVIEW_REASONS]}
-        labels={{ "": "All reasons", ...REVIEW_REASON_LABELS }}
-        counts={reasonCounts ? { "": counts.data?.total, ...reasonCounts } : undefined}
-        value={reason}
-        onChange={setReason}
-      />
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <Choice
-            compact
-            label="Source"
-            value={source}
-            options={[
-              { label: "All sources", value: "" },
-              ...ENTRY_SOURCES.map((s) => ({ label: ENTRY_SOURCE_LABELS[s], value: s })),
-            ]}
-            onChange={(v) => setSource(v || "")}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Choice
-            compact
-            label="Account"
-            value={account}
-            options={[
-              { label: "All accounts", value: "" },
-              ...(accounts.data || []).map((a) => ({ label: a.name, value: a.id, color: a.color })),
-            ]}
-            onChange={(v) => setAccount(v || "")}
-          />
-        </View>
-      </View>
-        </View>
-      )}
-      <State loading={queue.loading} error={queue.error} reload={queue.reload} data={queue.loaded || null} />
-      {queue.loaded && (
-        <Section
-          title={`${queue.total} ${status === "to_review" ? "waiting" : status === "reviewed" ? "reviewed" : "entries"}`}
-          action={!selecting && queue.items.length ? "Select" : undefined}
-          onAction={() => setSelecting(true)}
-        >
-          {queue.items.length === 0 ? (
-            <Card>
-              <Empty icon="checkmark-done-outline" title={status === "to_review" && !reason && !source && !account ? "Nothing waiting for review" : "No entries match these filters"} />
-            </Card>
-          ) : (
-            <Card style={{ paddingVertical: 6, gap: 0 }}>
-              {queue.items.map((item) => {
-                const entryAccount = item.accountId ? byId.get(item.accountId) : undefined;
-                const decided = classificationLabel(item.classification);
-                const why = [reviewReasonsText(item.reviewReasons), decided ? `Category from ${decided.charAt(0).toLowerCase()}${decided.slice(1)}` : null]
-                  .filter(Boolean)
-                  .join(" · ");
-                const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
-                const showing = hasDecision && open.includes(item.id);
-                return (
-                  <View key={item.id}>
-                    <TransactionRow
-                      item={{
-                        ...item,
-                        accountColor: entryAccount?.color,
-                        accountLabel: entryAccount?.name || item.account,
-                      }}
-                      leading={<TransactionThumb item={item} />}
-                      showDate
-                      selectable={selecting}
-                      selected={selected.includes(item.id)}
-                      onPress={() =>
-                        selecting ? toggle(item.id) : navigation.navigate("Transaction", { id: item.id, item })
-                      }
-                      onLongPress={() => {
-                        setSelecting(true);
-                        toggle(item.id);
-                      }}
-                      right={
-                        !selecting && item.reviewStatus === "to_review" ? (
-                          <IconButton
-                            icon="checkmark-circle-outline"
-                            label="Mark reviewed"
-                            size={34}
-                            onPress={() => void markReviewed([item.id])}
-                          />
-                        ) : undefined
-                      }
-                    />
-                    {(!!why || hasDecision || !!item.questions?.length) && (
-                      <View style={{ paddingLeft: 61, paddingRight: 12, marginTop: -6, paddingBottom: 8, gap: 8 }}>
-                        {(!!why || hasDecision) && (
-                          <View style={[styles.between, { gap: 8 }]}>
-                            <Txt muted size={12} style={{ flex: 1 }}>
-                              {why}
-                            </Txt>
-                            {hasDecision && (
-                              <Button
-                                title={showing ? "Hide" : "Show"}
-                                label={showing ? "Hide decision" : "Show decision"}
-                                compact
-                                ghost
-                                onPress={() =>
-                                  setOpen((now) => (now.includes(item.id) ? now.filter((x) => x !== item.id) : [...now, item.id]))
-                                }
-                              />
-                            )}
-                          </View>
-                        )}
-                        {showing && (
-                          <DecisionBlock
-                            classification={item.classification}
-                            decision={item.decision}
-                            merchant={item.merchant}
-                            transactionType={item.transactionType}
-                            precedents={item.precedents}
-                          />
-                        )}
-                        {!selecting && <Questions transactionId={item.id} questions={item.questions} onAnswered={reload} />}
-                      </View>
-                    )}
-                    {!!item.reimbursementProposal && !selecting && (
-                      <View style={{ paddingLeft: 61, paddingRight: 12, paddingBottom: 10 }}>
-                        <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-              {queue.items.length < queue.total && (
-                <View style={{ padding: 10 }}>
-                  <Button
-                    title={`Load more (${queue.total - queue.items.length})`}
-                    secondary
-                    compact
-                    loading={queue.loadingMore}
-                    onPress={queue.loadMore}
-                  />
-                </View>
-              )}
-            </Card>
+      <Card style={{ gap: 12 }}>
+        <View style={styles.between}>
+          <View>
+            <Txt bold size={34} style={{ lineHeight: 40 }}>
+              {queue.loaded ? queue.total : "–"}
+            </Txt>
+            <Txt muted size={13}>
+              {status === "to_review" ? "waiting for review" : status === "reviewed" ? "reviewed" : "entries"}
+            </Txt>
+          </View>
+          {!selecting && queue.items.length > 0 && (
+            <Button title="Select" compact secondary icon="checkbox-outline" onPress={() => setSelecting(true)} />
           )}
-        </Section>
-      )}
+        </View>
+        <Segmented values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
+        <Chips
+          values={["", ...REVIEW_REASONS.filter((r) => (reasonCounts?.[r] ?? 0) > 0 || r === reason)]}
+          labels={{ "": "All", ...REVIEW_REASON_LABELS }}
+          counts={reasonCounts ? { "": counts.data?.total, ...reasonCounts } : undefined}
+          value={reason}
+          onChange={setReason}
+        />
+        <Pressable accessibilityRole="button" onPress={() => setShowFilters(!showFilters)} style={[styles.row, { gap: 6 }]}>
+          <Ionicons name="options-outline" size={16} color={colors.purple} />
+          <Txt bold size={13} style={{ color: colors.purple }}>
+            {showFilters ? "Hide filters" : `More filters${source || account ? " · on" : ""}`}
+          </Txt>
+        </Pressable>
+        {showFilters && (
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Choice
+                compact
+                label="Source"
+                value={source}
+                options={[
+                  { label: "All sources", value: "" },
+                  ...ENTRY_SOURCES.map((s) => ({ label: ENTRY_SOURCE_LABELS[s], value: s })),
+                ]}
+                onChange={(v) => setSource(v || "")}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Choice
+                compact
+                label="Account"
+                value={account}
+                options={[
+                  { label: "All accounts", value: "" },
+                  ...(accounts.data || []).map((a) => ({ label: a.name, value: a.id, color: a.color })),
+                ]}
+                onChange={(v) => setAccount(v || "")}
+              />
+            </View>
+          </View>
+        )}
+      </Card>
+      <State loading={queue.loading} error={queue.error} reload={queue.reload} data={queue.loaded || null} />
+      {queue.loaded &&
+        (queue.items.length === 0 ? (
+          <Card style={{ alignItems: "center", gap: 10, paddingVertical: 36 }}>
+            <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.greenTint, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="checkmark-done" size={28} color={colors.green} />
+            </View>
+            <Txt bold size={18}>
+              {status === "to_review" && !reason && !source && !account ? "All caught up" : "No entries match these filters"}
+            </Txt>
+            {status === "to_review" && !reason && !source && !account && (
+              <Txt muted size={14}>
+                Nothing waiting for review.
+              </Txt>
+            )}
+          </Card>
+        ) : (
+          <View style={{ gap: 12 }}>
+            {queue.items.map((item) => {
+              const entryAccount = item.accountId ? byId.get(item.accountId) : undefined;
+              const decided = classificationLabel(item.classification);
+              const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
+              const showing = hasDecision && open.includes(item.id);
+              const asks = !!item.questions?.length;
+              const accent = item.reimbursementProposal ? colors.purple : asks ? colors.amber : colors.line;
+              return (
+                <View
+                  key={item.id}
+                  style={{
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: selected.includes(item.id) ? colors.purple : colors.line,
+                    borderLeftWidth: 4,
+                    borderLeftColor: selected.includes(item.id) ? colors.purple : accent,
+                    backgroundColor: colors.card,
+                    overflow: "hidden",
+                  }}
+                >
+                  <TransactionRow
+                    item={{ ...item, accountColor: undefined, accountLabel: entryAccount?.name || item.account }}
+                    leading={<TransactionThumb item={item} />}
+                    showDate
+                    selectable={selecting}
+                    selected={selected.includes(item.id)}
+                    onPress={() => (selecting ? toggle(item.id) : navigation.navigate("Transaction", { id: item.id, item }))}
+                    onLongPress={() => {
+                      setSelecting(true);
+                      toggle(item.id);
+                    }}
+                  />
+                  {(!!item.reviewReasons.length || !!decided) && (
+                    <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }}>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+                        {item.reviewReasons.map((r) => (
+                          <Pill key={r} label={REVIEW_REASON_LABELS[r] || r} tone="amber" />
+                        ))}
+                      </View>
+                      {!!decided && (
+                        <Txt muted size={12}>
+                          Category from {decided.charAt(0).toLowerCase()}
+                          {decided.slice(1)}
+                        </Txt>
+                      )}
+                    </View>
+                  )}
+                  {!!item.reimbursementProposal && !selecting && (
+                    <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
+                      <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
+                    </View>
+                  )}
+                  {asks && !selecting && (
+                    <View style={{ marginHorizontal: 12, marginBottom: 12, padding: 12, borderRadius: 8, backgroundColor: colors.amberTint }}>
+                      <Questions transactionId={item.id} questions={item.questions} onAnswered={reload} />
+                    </View>
+                  )}
+                  {showing && (
+                    <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
+                      <DecisionBlock
+                        classification={item.classification}
+                        decision={item.decision}
+                        merchant={item.merchant}
+                        transactionType={item.transactionType}
+                        precedents={item.precedents}
+                      />
+                    </View>
+                  )}
+                  {!selecting && (hasDecision || item.reviewStatus === "to_review") && (
+                    <View style={[styles.between, { paddingHorizontal: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.sunken }]}>
+                      {hasDecision ? (
+                        <Button
+                          title={showing ? "Hide decision" : "How it was decided"}
+                          label={showing ? "Hide decision" : "Show decision"}
+                          compact
+                          ghost
+                          onPress={() =>
+                            setOpen((now) => (now.includes(item.id) ? now.filter((x) => x !== item.id) : [...now, item.id]))
+                          }
+                        />
+                      ) : (
+                        <View />
+                      )}
+                      {item.reviewStatus === "to_review" && (
+                        <Button title="Mark reviewed" compact secondary icon="checkmark" onPress={() => void markReviewed([item.id])} />
+                      )}
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+            {queue.items.length < queue.total && (
+              <Button title={`Load more (${queue.total - queue.items.length})`} secondary compact loading={queue.loadingMore} onPress={queue.loadMore} />
+            )}
+          </View>
+        ))}
       <CorrectSheet
         entries={chosen}
         accounts={accounts.data || []}

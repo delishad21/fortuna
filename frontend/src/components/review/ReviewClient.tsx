@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ChevronDown, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, GitBranch, HelpCircle, Landmark, SlidersHorizontal, X } from "lucide-react";
 import { getAccounts } from "@/app/actions/accounts";
 import {
   answerReviewQuestion,
@@ -23,7 +23,7 @@ import { TextInput } from "@/components/ui/TextInput";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { EntrySourceBadge } from "@/components/transactions/EntrySourceBadge";
 import { AssistantDecision } from "@/components/review/AssistantDecision";
-import { EmptyText, SectionCard, formatCurrency, formatDay } from "@/components/analytics/parts";
+import { EmptyText, Segmented, formatCurrency, formatDay } from "@/components/analytics/parts";
 import { autoCreatedFromDisplay, type Account } from "@/lib/accountTypes";
 import { ENTRY_SOURCES, classificationLabel, entrySourceLabel, reviewReasonLabel, type EntrySource } from "@/lib/entrySource";
 import {
@@ -145,113 +145,102 @@ export function ReviewClient({
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const reasonFilter = filters.reasons ?? [];
 
+  const filtersActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length || filters.status !== "to_review");
+  const moreActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo);
+  const title = filters.status === "reviewed" ? "reviewed" : filters.status === "all" ? "entries" : "waiting for review";
+  const reasonChips = REVIEW_REASONS.filter((reason) => (queue.reasons?.[reason] ?? 0) > 0 || reasonFilter.includes(reason));
+
   return (
-    <div className="flex flex-col gap-6">
-      {error ? <div className="rounded-lg bg-red/10 px-4 py-3 text-sm text-red">{error}</div> : null}
+    <div className="flex flex-col gap-5">
+      {error ? <div role="alert" className="rounded-lg bg-red/10 px-4 py-3 text-sm text-red">{error}</div> : null}
       {notice ? (
         <div className="flex items-center justify-between gap-3 rounded-lg bg-green/10 px-4 py-3 text-sm text-dark dark:text-white">
-          <span>{notice}</span>
+          <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-green" />{notice}</span>
           <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>
             <X className="size-4" />
           </button>
         </div>
       ) : null}
 
-      {autoCreated.length > 0 ? (
-        <SectionCard title={`New accounts to confirm (${autoCreated.length})`}>
-          <div className="divide-y divide-stroke dark:divide-stroke-dark">
-            {autoCreated.map((account) => (
-              <AutoAccountRow
-                key={account.id}
-                account={account}
-                others={accounts.filter((other) => other.id !== account.id && !other.archived)}
-                onDone={async (message) => {
-                  setNotice(message);
-                  await refresh();
-                }}
-                onError={(err) => fail(err, "Failed to update the account")}
-              />
-            ))}
-          </div>
-        </SectionCard>
+      {autoCreated.length > 0 || queue.newRules?.length ? (
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
+          {autoCreated.length > 0 ? (
+            <Card className="flex flex-col gap-1 p-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
+                <Landmark className="size-4 text-primary" /> New accounts to confirm
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{autoCreated.length}</span>
+              </h3>
+              <div className="divide-y divide-stroke dark:divide-stroke-dark">
+                {autoCreated.map((account) => (
+                  <AutoAccountRow
+                    key={account.id}
+                    account={account}
+                    others={accounts.filter((other) => other.id !== account.id && !other.archived)}
+                    onDone={async (message) => {
+                      setNotice(message);
+                      await refresh();
+                    }}
+                    onError={(err) => fail(err, "Failed to update the account")}
+                  />
+                ))}
+              </div>
+            </Card>
+          ) : null}
+          {queue.newRules?.length ? (
+            <Card className="flex flex-col gap-1 p-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
+                <GitBranch className="size-4 text-primary" /> New rules from the assistant
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{queue.newRules.length}</span>
+              </h3>
+              <div className="divide-y divide-stroke dark:divide-stroke-dark">
+                {queue.newRules.map((rule) => (
+                  <NewRuleRow
+                    key={rule.id}
+                    rule={rule}
+                    onDone={async (message) => {
+                      setNotice(message);
+                      await refresh();
+                    }}
+                    onError={(err) => fail(err, "Failed to undo the rule")}
+                  />
+                ))}
+              </div>
+            </Card>
+          ) : null}
+        </div>
       ) : null}
 
-      {queue.newRules?.length ? (
-        <SectionCard title={`New rules from the assistant (${queue.newRules.length})`}>
-          <div className="divide-y divide-stroke dark:divide-stroke-dark">
-            {queue.newRules.map((rule) => (
-              <NewRuleRow
-                key={rule.id}
-                rule={rule}
-                onDone={async (message) => {
-                  setNotice(message);
-                  await refresh();
-                }}
-                onError={(err) => fail(err, "Failed to undo the rule")}
-              />
-            ))}
+      <Card className="flex flex-col gap-4 p-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-4xl font-bold tabular-nums text-dark dark:text-white">{queue.total}</p>
+            <p className="mt-0.5 text-sm text-dark-5 dark:text-dark-6">{title}</p>
           </div>
-        </SectionCard>
-      ) : null}
-
-      <details className="rounded-lg border border-stroke bg-white p-4 dark:border-stroke-dark dark:bg-dark-2">
-        <summary className="cursor-pointer text-sm font-semibold text-dark dark:text-white">Filters {filters.status !== "to_review" || filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length ? "· active" : ""}</summary>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <div className="w-40">
-            <Select
-              value={filters.status || "to_review"}
+          <div className="flex flex-wrap items-center gap-3">
+            <Segmented
               options={[
                 { value: "to_review", label: "To review" },
                 { value: "reviewed", label: "Reviewed" },
                 { value: "all", label: "All" },
               ]}
-              onChange={(status) => changeFilters({ status: status as ReviewQueueFilters["status"] })}
-              buttonClassName="w-full min-w-0"
+              value={(filters.status || "to_review") as "to_review" | "reviewed" | "all"}
+              onChange={(status) => changeFilters({ status })}
             />
+            {rows.length > 0 ? (
+              <label className="flex items-center gap-2 text-sm text-dark-5 dark:text-dark-6">
+                <Checkbox
+                  checked={allSelected}
+                  indeterminate={!allSelected && selected.size > 0}
+                  onChange={(on) => setSelected(on ? new Set(rows.map((row) => row.id)) : new Set())}
+                  aria-label="Select all shown"
+                />
+                Select all shown
+              </label>
+            ) : null}
           </div>
-          <div className="w-40">
-            <Select
-              value={filters.entrySource?.[0] || ""}
-              options={[
-                { value: "", label: "Any source" },
-                ...ENTRY_SOURCES.map((source) => ({ value: source, label: entrySourceLabel(source) })),
-              ]}
-              onChange={(source) => changeFilters({ entrySource: source ? [source as EntrySource] : undefined })}
-              buttonClassName="w-full min-w-0"
-            />
-          </div>
-          <div className="w-52">
-            <Select
-              value={filters.account || ""}
-              options={[
-                { value: "", label: "All accounts" },
-                ...accounts.map((account) => ({ value: account.id, label: account.name, color: account.color })),
-              ]}
-              onChange={(account) => changeFilters({ account: account || undefined })}
-              buttonClassName="w-full min-w-0"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-40">
-              <DatePicker variant="field" value={filters.dateFrom || ""} onChange={(value) => changeFilters({ dateFrom: value || undefined })} />
-            </div>
-            <span className="text-sm text-dark-5 dark:text-dark-6">to</span>
-            <div className="w-40">
-              <DatePicker variant="field" value={filters.dateTo || ""} onChange={(value) => changeFilters({ dateTo: value || undefined })} />
-            </div>
-          </div>
-          {filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length || filters.status !== "to_review" ? (
-            <button
-              type="button"
-              onClick={() => changeFilters({ status: "to_review", account: undefined, entrySource: undefined, dateFrom: undefined, dateTo: undefined, reasons: undefined })}
-              className="inline-flex items-center gap-1 text-sm font-medium text-primary"
-            >
-              <X className="size-4" /> Clear filters
-            </button>
-          ) : null}
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {REVIEW_REASONS.map((reason) => {
+        <div className="flex flex-wrap items-center gap-2">
+          {reasonChips.map((reason) => {
             const active = reasonFilter.includes(reason);
             return (
               <button
@@ -266,17 +255,114 @@ export function ReviewClient({
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition",
                   active
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-stroke text-dark-5 hover:border-primary dark:border-dark-3 dark:text-dark-6",
+                    ? "border-primary bg-primary text-white"
+                    : "border-stroke text-dark hover:border-primary dark:border-dark-3 dark:text-white",
                 )}
               >
                 {reviewReasonLabel(reason)}
-                <span className="tabular-nums text-xs">{queue.reasons?.[reason] ?? 0}</span>
+                <span className={cn("tabular-nums text-xs", active ? "text-white/80" : "text-dark-5 dark:text-dark-6")}>{queue.reasons?.[reason] ?? 0}</span>
               </button>
             );
           })}
+          <details className="group ml-auto">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-primary">
+              <SlidersHorizontal className="size-4" /> More filters{moreActive ? " · on" : ""}
+            </summary>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <div className="w-40">
+                <Select
+                  value={filters.entrySource?.[0] || ""}
+                  options={[
+                    { value: "", label: "Any source" },
+                    ...ENTRY_SOURCES.map((source) => ({ value: source, label: entrySourceLabel(source) })),
+                  ]}
+                  onChange={(source) => changeFilters({ entrySource: source ? [source as EntrySource] : undefined })}
+                  buttonClassName="w-full min-w-0"
+                />
+              </div>
+              <div className="w-52">
+                <Select
+                  value={filters.account || ""}
+                  options={[
+                    { value: "", label: "All accounts" },
+                    ...accounts.map((account) => ({ value: account.id, label: account.name, color: account.color })),
+                  ]}
+                  onChange={(account) => changeFilters({ account: account || undefined })}
+                  buttonClassName="w-full min-w-0"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-40">
+                  <DatePicker variant="field" value={filters.dateFrom || ""} onChange={(value) => changeFilters({ dateFrom: value || undefined })} />
+                </div>
+                <span className="text-sm text-dark-5 dark:text-dark-6">to</span>
+                <div className="w-40">
+                  <DatePicker variant="field" value={filters.dateTo || ""} onChange={(value) => changeFilters({ dateTo: value || undefined })} />
+                </div>
+              </div>
+            </div>
+          </details>
+          {filtersActive ? (
+            <button
+              type="button"
+              onClick={() => changeFilters({ status: "to_review", account: undefined, entrySource: undefined, dateFrom: undefined, dateTo: undefined, reasons: undefined })}
+              className="inline-flex items-center gap-1 text-sm font-medium text-dark-5 hover:text-primary dark:text-dark-6"
+            >
+              <X className="size-4" /> Clear filters
+            </button>
+          ) : null}
         </div>
-      </details>
+      </Card>
+
+      <div className={cn("flex flex-col gap-3", loading && "opacity-60")}>
+        {error && rows.length === 0 ? (
+          <button type="button" className="self-start text-sm font-medium text-primary" onClick={() => void load(filters)}>Retry loading entries</button>
+        ) : loading && rows.length === 0 ? (
+          <EmptyText>Loading entries…</EmptyText>
+        ) : rows.length === 0 ? (
+          !filtersActive ? (
+            <Card className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+              <span className="flex size-14 items-center justify-center rounded-full bg-green/10 text-green">
+                <CheckCircle2 className="size-7" />
+              </span>
+              <div>
+                <h3 className="text-lg font-semibold text-dark dark:text-white">All caught up</h3>
+                <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">Nothing waits for review.</p>
+              </div>
+            </Card>
+          ) : (
+            <Card><EmptyText>No entries match these filters.</EmptyText></Card>
+          )
+        ) : (
+          rows.map((row) => (
+            <ReviewRow
+              key={row.id}
+              row={row}
+              account={row.accountId ? accountById.get(row.accountId) : undefined}
+              selected={selected.has(row.id)}
+              onSelect={(on) => toggle(row.id, on)}
+              onMarkReviewed={() => void markReviewed([row.id])}
+              onLinked={async (message) => {
+                setNotice(message);
+                await refresh();
+              }}
+              onAnswered={refresh}
+              onError={(err) => fail(err, "Failed to save the change")}
+              disabled={loading}
+            />
+          ))
+        )}
+        {rows.length < queue.total ? (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void load(filters, true)}
+            className="w-full rounded-lg border border-stroke bg-white py-2.5 text-sm font-medium text-primary hover:bg-gray-2 dark:border-stroke-dark dark:bg-gray-dark dark:hover:bg-dark-3"
+          >
+            Load more ({queue.total - rows.length} left)
+          </button>
+        ) : null}
+      </div>
 
       {selectedRows.length > 0 ? (
         <BulkCorrection
@@ -293,69 +379,6 @@ export function ReviewClient({
           onError={(err) => fail(err, "Failed to correct the entries")}
         />
       ) : null}
-
-      <SectionCard
-        title={`${filters.status === "reviewed" ? "Reviewed" : filters.status === "all" ? "Entries" : "To review"} (${queue.total})`}
-        action={
-          rows.length > 0 ? (
-            <label className="flex items-center gap-2 text-sm text-dark-5 dark:text-dark-6">
-              <Checkbox
-                checked={allSelected}
-                indeterminate={!allSelected && selected.size > 0}
-                onChange={(on) => setSelected(on ? new Set(rows.map((row) => row.id)) : new Set())}
-                aria-label="Select all shown"
-              />
-              Select all shown
-            </label>
-          ) : null
-        }
-        className={cn(loading && "opacity-60")}
-      >
-        {error && rows.length === 0 ? (
-          <button type="button" className="text-sm font-medium text-primary" onClick={() => void load(filters)}>Retry loading entries</button>
-        ) : loading && rows.length === 0 ? (
-          <EmptyText>Loading entries…</EmptyText>
-        ) : rows.length === 0 ? (
-          filters.status === "to_review" && !reasonFilter.length && !filters.account && !filters.entrySource && !filters.dateFrom && !filters.dateTo ? (
-            <div className="flex items-center gap-3 rounded-lg bg-green/5 p-4">
-              <CheckCircle2 className="size-6 shrink-0 text-green" />
-              <p className="text-sm text-dark dark:text-white">Nothing waits for review.</p>
-            </div>
-          ) : (
-            <EmptyText>No entries match these filters.</EmptyText>
-          )
-        ) : (
-          <div className="divide-y divide-stroke dark:divide-stroke-dark">
-            {rows.map((row) => (
-              <ReviewRow
-                key={row.id}
-                row={row}
-                account={row.accountId ? accountById.get(row.accountId) : undefined}
-                selected={selected.has(row.id)}
-                onSelect={(on) => toggle(row.id, on)}
-                onMarkReviewed={() => void markReviewed([row.id])}
-                onLinked={async (message) => {
-                  setNotice(message);
-                  await refresh();
-                }}
-                onAnswered={refresh}
-                onError={(err) => fail(err, "Failed to save the change")}
-                disabled={loading}
-              />
-            ))}
-          </div>
-        )}
-        {rows.length < queue.total ? (
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void load(filters, true)}
-            className="mt-3 w-full rounded-lg border border-stroke py-2 text-sm font-medium text-primary hover:bg-gray-2 dark:border-stroke-dark dark:hover:bg-dark-3"
-          >
-            Load more ({queue.total - rows.length} left)
-          </button>
-        ) : null}
-      </SectionCard>
     </div>
   );
 }
@@ -386,122 +409,145 @@ function ReviewRow({
   const income = (row.amountIn ?? 0) > 0;
   const original = originalAmountText(row);
   const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
+  const needsAnswer = Boolean(row.questions?.length);
+  const pending = row.reviewStatus === "to_review";
   return (
-    <div className={cn("flex flex-wrap items-start gap-3 py-3", selected && "bg-primary/5")}>
-      <div className="pt-2.5">
-        <Checkbox checked={selected} onChange={onSelect} aria-label={`Select ${row.label || row.description}`} />
-      </div>
-      <TransactionAvatar transaction={row} size={36} />
-      <div className="min-w-0 flex-1 basis-[calc(100%-6rem)]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-dark dark:text-white">{row.label || row.description}</p>
-            {row.label ? <p className="truncate text-xs text-dark-5 dark:text-dark-6">{row.description}</p> : null}
+    <article
+      className={cn(
+        "overflow-hidden rounded-lg border border-l-4 bg-white shadow-card-1 dark:bg-gray-dark",
+        selected ? "border-primary border-l-primary ring-1 ring-primary" : "border-stroke dark:border-stroke-dark",
+        !selected && (row.reimbursementProposal ? "border-l-primary" : needsAnswer ? "border-l-amber-500" : "border-l-stroke dark:border-l-dark-3"),
+      )}
+    >
+      <div className="flex items-start gap-3 p-4">
+        <div className="pt-2.5">
+          <Checkbox checked={selected} onChange={onSelect} aria-label={`Select ${row.label || row.description}`} />
+        </div>
+        <TransactionAvatar transaction={row} size={40} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="line-clamp-2 break-words text-base font-semibold text-dark dark:text-white">{row.label || row.description}</p>
+              {row.label ? <p className="truncate text-xs text-dark-5 dark:text-dark-6">{row.description}</p> : null}
+            </div>
+            <div className="shrink-0 text-right">
+              <span
+                className={cn(
+                  "text-base font-bold tabular-nums",
+                  isAmountMissing(row) ? "text-amber-600 dark:text-amber-400" : income ? "text-green" : "text-dark dark:text-white",
+                )}
+              >
+                {isAmountMissing(row)
+                  ? "SGD ?"
+                  : income
+                    ? `+${formatCurrency(row.amountIn ?? 0)}`
+                    : `-${formatCurrency(row.amountOut ?? 0)}`}
+              </span>
+              {original ? (
+                <p className="text-xs tabular-nums text-dark-5 dark:text-dark-6">
+                  {original}
+                  {isEstimated(row) ? (
+                    <span className="ml-1.5 rounded bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300">estimated</span>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
           </div>
-          <div className="shrink-0 text-right">
-            <span className={cn("text-sm font-semibold tabular-nums", income ? "text-green" : "text-red")}>
-              {isAmountMissing(row)
-                ? "SGD ?"
-                : income
-                  ? `+${formatCurrency(row.amountIn ?? 0)}`
-                  : `-${formatCurrency(row.amountOut ?? 0)}`}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-5 dark:text-dark-6">
+            <span>{formatDay(row.date, "d MMM yyyy")}{row.time ? ` ${row.time}` : ""}</span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full" style={{ backgroundColor: row.category?.color || "#9ca3af" }} />
+              {row.category?.name || "Uncategorized"}
             </span>
-            {original ? (
-              <p className="text-xs tabular-nums text-dark-5 dark:text-dark-6">
-                {original}
-                {isEstimated(row) ? " · estimated" : ""}
-              </p>
+            {account || row.account ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  {account ? <span className="size-2 rounded-full" style={{ backgroundColor: account.color }} /> : null}
+                  {account?.name || row.account}
+                  {row.card?.last4 ? ` ·· ${row.card.last4}` : ""}
+                </span>
+              </>
+            ) : null}
+            <EntrySourceBadge entrySource={row.entrySource} reconciled={row.reconciled} />
+            {row.reimbursable ? (
+              <span className="inline-flex items-center rounded border border-primary/30 bg-primary/5 px-1.5 py-px text-[11px] text-primary">
+                For {row.reimbursable.person || "someone"} · {describeShare(row.reimbursable.share)}
+              </span>
             ) : null}
           </div>
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-5 dark:text-dark-6">
-          <span>{formatDay(row.date, "d MMM yyyy")}{row.time ? ` ${row.time}` : ""}</span>
-          <span aria-hidden="true">·</span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-full" style={{ backgroundColor: row.category?.color || "#9ca3af" }} />
-            {row.category?.name || "Uncategorized"}
-          </span>
-          {account || row.account ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1.5">
-                {account ? <span className="size-2 rounded-full" style={{ backgroundColor: account.color }} /> : null}
-                {account?.name || row.account}
-                {row.card?.last4 ? ` ·· ${row.card.last4}` : ""}
-              </span>
-            </>
+          {row.reviewReasons.length || decidedBy ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {row.reviewReasons.map((reason) => (
+                <span
+                  key={reason}
+                  className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                >
+                  {reviewReasonLabel(reason)}
+                </span>
+              ))}
+              {decidedBy ? (
+                <span className="text-xs text-dark-5 dark:text-dark-6">
+                  Category: {decidedBy}
+                  {row.classification?.suggestedCategory && row.classification.decidedBy !== "assistant"
+                    ? ` · the assistant suggested ${row.classification.suggestedCategory}`
+                    : ""}
+                </span>
+              ) : null}
+            </div>
           ) : null}
-          <EntrySourceBadge entrySource={row.entrySource} reconciled={row.reconciled} />
-          {row.reviewReasons.map((reason) => (
-            <span
-              key={reason}
-              className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300"
-            >
-              {reviewReasonLabel(reason)}
-            </span>
+        </div>
+      </div>
+      {row.reimbursementProposal || needsAnswer ? (
+        <div className="flex flex-col gap-3 px-4 pb-4 sm:pl-[4.75rem]">
+          {row.reimbursementProposal ? (
+            <RepaymentProposalCard proposal={row.reimbursementProposal} onConfirmed={onLinked} onError={onError} />
+          ) : null}
+          {row.questions?.map((question) => (
+            <QuestionPrompt
+              key={question.id}
+              transactionId={row.id}
+              question={question}
+              disabled={disabled}
+              onAnswered={onAnswered}
+              onError={onError}
+            />
           ))}
-          {row.reimbursable ? (
-            <span className="inline-flex items-center rounded border border-stroke px-1.5 py-px text-[11px] dark:border-dark-3">
-              For {row.reimbursable.person || "someone"} · {describeShare(row.reimbursable.share)}
-            </span>
-          ) : null}
         </div>
-        {decidedBy ? (
-          <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
-            Category chosen by: {decidedBy}
-            {row.classification?.suggestedCategory && row.classification.decidedBy !== "assistant"
-              ? ` · the assistant suggested ${row.classification.suggestedCategory}`
-              : ""}
-          </p>
-        ) : null}
-        {row.reimbursementProposal ? (
-          <RepaymentProposalCard proposal={row.reimbursementProposal} onConfirmed={onLinked} onError={onError} />
-        ) : null}
-        {row.questions?.length ? (
-          <div className="mt-2 flex flex-col gap-2">
-            {row.questions.map((question) => (
-              <QuestionPrompt
-                key={question.id}
-                transactionId={row.id}
-                question={question}
-                disabled={disabled}
-                onAnswered={onAnswered}
-                onError={onError}
-              />
-            ))}
-          </div>
-        ) : null}
-        {hasDetails ? (
-          <>
+      ) : null}
+      {open && hasDetails ? (
+        <div className="px-4 pb-4 sm:pl-[4.75rem]">
+          <AssistantDecision
+            classification={row.classification}
+            decision={row.decision}
+            transactionType={row.transactionType}
+            merchant={row.merchant}
+            precedents={row.precedents}
+          />
+        </div>
+      ) : null}
+      {hasDetails || pending ? (
+        <div className="flex items-center justify-between gap-3 border-t border-stroke bg-gray-1 px-4 py-2 dark:border-stroke-dark dark:bg-dark-2">
+          {hasDetails ? (
             <button
               type="button"
               onClick={() => setOpen((value) => !value)}
               aria-expanded={open}
-              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary"
             >
-              {open ? "Hide details" : "Details"}
+              {open ? "Hide details" : "How it was decided"}
               <ChevronDown className={cn("size-3.5 transition", open && "rotate-180")} />
             </button>
-            {open ? (
-              <div className="mt-2">
-                <AssistantDecision
-                  classification={row.classification}
-                  decision={row.decision}
-                  transactionType={row.transactionType}
-                  merchant={row.merchant}
-                  precedents={row.precedents}
-                />
-              </div>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-      {row.reviewStatus === "to_review" ? (
-        <Button className="ml-auto" variant="secondary" size="sm" disabled={disabled} onClick={onMarkReviewed}>
-          Mark reviewed
-        </Button>
+          ) : <span />}
+          {pending ? (
+            <Button variant="secondary" size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
+              Mark reviewed
+            </Button>
+          ) : null}
+        </div>
       ) : null}
-    </div>
+    </article>
   );
 }
 
@@ -572,7 +618,7 @@ function BulkCorrection({
   };
 
   return (
-    <Card className="flex flex-col gap-4 border border-primary/40 p-4">
+    <Card className="sticky bottom-4 z-10 flex max-h-[80vh] flex-col gap-4 overflow-y-auto border border-primary/40 p-4 shadow-dropdown">
       <div className="flex items-center justify-between gap-3">
         <p className="font-semibold text-dark dark:text-white">
           {rows.length === 1 ? "1 entry selected" : `${rows.length} entries selected`}
@@ -715,7 +761,7 @@ function AutoAccountRow({
   };
 
   return (
-    <div className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-3 py-3">
       <div className="flex min-w-0 items-center gap-3">
         <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: account.color }} />
         <div className="min-w-0">
@@ -726,7 +772,7 @@ function AutoAccountRow({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-48">
+        <div className="w-44">
           <TextInput value={name} onChange={(event) => setName(event.target.value)} aria-label="Account name" />
         </div>
         <Button size="sm" disabled={saving} onClick={() => void keep()}>
@@ -797,8 +843,11 @@ function QuestionPrompt({
 
   const busy = disabled || saving;
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-stroke p-2.5 dark:border-dark-3">
-      <p className="text-sm text-dark dark:text-white">{question.prompt}</p>
+    <div className="flex flex-col gap-2.5 rounded-lg bg-amber-500/10 p-3">
+      <p className="flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
+        <HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        {question.prompt}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         {question.options.map((option) => (
           <button
@@ -806,7 +855,7 @@ function QuestionPrompt({
             type="button"
             disabled={busy}
             onClick={() => void answer({ option: option.id })}
-            className="inline-flex items-center rounded-full border border-stroke px-3 py-1 text-sm text-dark transition hover:border-primary hover:text-primary disabled:opacity-60 dark:border-dark-3 dark:text-white"
+            className="inline-flex items-center rounded-full border border-stroke bg-white px-3.5 py-1.5 text-sm font-medium text-dark transition hover:border-primary hover:text-primary disabled:opacity-60 dark:border-dark-3 dark:bg-dark-2 dark:text-white"
           >
             {option.label}
           </button>
@@ -875,15 +924,16 @@ function SgdAmountPrompt({
 
   return (
     <form
-      className="flex flex-col gap-1.5 rounded-lg border border-stroke p-2.5 dark:border-dark-3"
+      className="flex flex-col gap-2.5 rounded-lg bg-amber-500/10 p-3"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <p className="text-sm text-dark dark:text-white">
+      <p className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-dark dark:text-white">
+        <HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
         {question.prompt}
-        {original ? <span className="text-dark-5 dark:text-dark-6"> {original} charged</span> : null}
+        {original ? <span className="font-normal text-dark-5 dark:text-dark-6">{original} charged</span> : null}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-32">
@@ -947,7 +997,7 @@ function NewRuleRow({
   };
 
   return (
-    <div className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex items-start justify-between gap-3 py-3">
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-dark dark:text-white">{rule.name}</p>
         <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">

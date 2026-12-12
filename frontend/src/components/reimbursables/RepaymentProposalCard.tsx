@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ArrowDownLeft, Link2 } from "lucide-react";
 import { confirmRepaymentLinks } from "@/app/actions/reimbursables";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
@@ -13,10 +14,13 @@ import { MATCH_LABELS, type RepaymentProposal } from "@/lib/reimbursables";
 export function RepaymentProposalCard({
   proposal,
   markReviewed = true,
+  repayment,
   onConfirmed,
   onError,
 }: {
   proposal: RepaymentProposal;
+  /** The money in, when the card isn't already shown under it. */
+  repayment?: { date: string; description: string; label: string | null; amountIn: number };
   markReviewed?: boolean;
   onConfirmed: (message: string) => Promise<void> | void;
   onError: (err: unknown) => void;
@@ -42,39 +46,69 @@ export function RepaymentProposalCard({
     }
   };
 
+  const notes = [
+    proposal.remainingOnItems > 0.005 ? `${formatCurrency(proposal.remainingOnItems)} stays outstanding on these items` : null,
+    proposal.unallocated > 0.005 ? `${formatCurrency(proposal.unallocated)} of the payment isn't linked` : null,
+    proposal.marksReimbursement ? "Will be marked a Reimbursement" : null,
+  ].filter(Boolean) as string[];
+
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-lg border border-stroke p-3 dark:border-dark-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-dark dark:text-white">
-          Looks like a repayment from <span className="font-medium">{proposal.person.name}</span>
-          <span className="text-dark-5 dark:text-dark-6"> · {MATCH_LABELS[proposal.match]}</span>
-        </p>
-        <Button size="sm" disabled={saving} onClick={() => void confirm()}>
-          {saving ? "Linking…" : "Confirm links"}
-        </Button>
-      </div>
-      <ul className="flex flex-col gap-1 text-xs text-dark-5 dark:text-dark-6">
-        {proposal.links.map((link) => (
-          <li key={link.transactionId} className="flex justify-between gap-3">
-            <span className="truncate">
-              {formatDay(link.date, "d MMM")} · {link.label || link.description}
-              {link.amount < link.outstanding - 0.005 ? ` (of ${formatCurrency(link.outstanding)} owed)` : ""}
-            </span>
-            <span className="shrink-0 tabular-nums">{formatCurrency(link.amount)}</span>
-          </li>
-        ))}
-      </ul>
-      {proposal.remainingOnItems > 0.005 || proposal.unallocated > 0.005 || proposal.marksReimbursement ? (
-        <p className="text-xs text-dark-5 dark:text-dark-6">
-          {[
-            proposal.remainingOnItems > 0.005 ? `${formatCurrency(proposal.remainingOnItems)} stays outstanding on these items` : null,
-            proposal.unallocated > 0.005 ? `${formatCurrency(proposal.unallocated)} of the payment isn't linked` : null,
-            proposal.marksReimbursement ? "It will be marked a Reimbursement" : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+    <div className="overflow-hidden rounded-lg border border-primary/30 bg-primary/5">
+      {repayment ? (
+        <div className="flex items-center gap-3 border-b border-primary/15 px-4 py-3">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-green/15 text-green">
+            <ArrowDownLeft className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-dark dark:text-white">{repayment.label || repayment.description}</p>
+            <p className="text-xs text-dark-5 dark:text-dark-6">{formatDay(repayment.date, "d MMM yyyy")}</p>
+          </div>
+          <span className="shrink-0 text-base font-bold tabular-nums text-green">+{formatCurrency(repayment.amountIn)}</span>
+        </div>
       ) : null}
+      <div className="flex flex-col gap-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p className="flex items-center gap-2 text-sm text-dark dark:text-white">
+            <Link2 className="size-4 shrink-0 text-primary" />
+            <span>
+              Pays back <span className="font-semibold">{formatCurrency(total)}</span> for{" "}
+              <span className="font-semibold">{proposal.person.name}</span>
+            </span>
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">{MATCH_LABELS[proposal.match]}</span>
+          </p>
+          <Button size="sm" disabled={saving} onClick={() => void confirm()}>
+            {saving ? "Linking…" : "Confirm links"}
+          </Button>
+        </div>
+        <ul className="flex flex-col gap-2.5">
+          {proposal.links.map((link) => {
+            const partial = link.amount < link.outstanding - 0.005;
+            const share = link.outstanding > 0 ? Math.min(100, (link.amount / link.outstanding) * 100) : 100;
+            return (
+              <li key={link.transactionId} className="flex flex-col gap-1">
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-dark dark:text-white">
+                    {link.label || link.description}
+                    <span className="text-xs text-dark-5 dark:text-dark-6"> · {formatDay(link.date, "d MMM")}</span>
+                  </span>
+                  <span className="shrink-0 font-medium tabular-nums text-dark dark:text-white">{formatCurrency(link.amount)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 flex-1 rounded-full bg-white dark:bg-dark-3">
+                    <div className="h-1.5 rounded-full bg-primary" style={{ width: `${share}%` }} />
+                  </div>
+                  <span className="w-32 shrink-0 text-right text-xs text-dark-5 dark:text-dark-6">
+                    {partial ? `part of ${formatCurrency(link.outstanding)} owed` : "clears this item"}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {notes.length ? (
+          <p className="text-xs text-dark-5 dark:text-dark-6">{notes.join(" · ")}</p>
+        ) : null}
+      </div>
     </div>
   );
 }

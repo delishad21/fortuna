@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, useResource } from "./api";
 import {
   Banner,
@@ -19,6 +20,7 @@ import {
   notice,
   Pill,
   plural,
+  Progress,
   Screen,
   Section,
   Segmented,
@@ -29,6 +31,7 @@ import {
   styles,
   toast,
   Txt,
+  useTheme,
 } from "./ui";
 import {
   MATCH_LABELS,
@@ -235,66 +238,111 @@ export function ReimbursableSection({ transaction, onChanged }: { transaction: a
 export function RepaymentProposalCard({
   proposal,
   markReviewed = true,
+  repayment,
   onConfirmed,
 }: {
   proposal: RepaymentProposal;
   markReviewed?: boolean;
+  /** The money in, when the card isn't already shown under it. */
+  repayment?: { date: string; description: string; label: string | null; amountIn: number };
   onConfirmed: () => void | Promise<void>;
 }) {
   const { call } = useApi();
+  const { colors } = useTheme();
   const [saving, setSaving] = useState(false);
   const total = proposal.links.reduce((sum, link) => sum + link.amount, 0);
   const notes = [
-    proposal.remainingOnItems > 0.005 ? `${money(proposal.remainingOnItems)} stays outstanding` : null,
-    proposal.unallocated > 0.005 ? `${money(proposal.unallocated)} isn't linked` : null,
-    proposal.marksReimbursement ? "It will be marked a Reimbursement" : null,
+    proposal.remainingOnItems > 0.005 ? `${money(proposal.remainingOnItems)} stays outstanding on these items` : null,
+    proposal.unallocated > 0.005 ? `${money(proposal.unallocated)} of the payment isn't linked` : null,
+    proposal.marksReimbursement ? "Will be marked a Reimbursement" : null,
   ].filter(Boolean);
   return (
-    <Card style={{ gap: 8 }}>
-      <Txt size={14}>
-        Looks like a repayment from <Txt bold size={14}>{proposal.person.name}</Txt>
-      </Txt>
-      <Txt muted size={12}>
-        {MATCH_LABELS[proposal.match]} · {money(total)} to {plural(proposal.links.length, "item")}
-      </Txt>
-      {proposal.links.map((link) => (
-        <View key={link.transactionId} style={styles.between}>
-          <Txt muted size={12} numberOfLines={1} style={{ flex: 1 }}>
-            {fmtDate(link.date, false)} · {link.label || link.description}
-          </Txt>
-          <Txt mono size={12}>
-            {money(link.amount)}
+    <View style={{ borderRadius: 8, borderWidth: 1, borderColor: colors.purple, backgroundColor: colors.tint, overflow: "hidden" }}>
+      {repayment && (
+        <View style={[styles.row, { padding: 12, gap: 10, borderBottomWidth: 1, borderBottomColor: colors.line }]}>
+          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.greenTint, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="arrow-down" size={16} color={colors.green} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Txt bold size={14} numberOfLines={1}>
+              {repayment.label || repayment.description}
+            </Txt>
+            <Txt muted size={12}>
+              {fmtDate(repayment.date)}
+            </Txt>
+          </View>
+          <Txt mono size={16} tone="green">
+            +{money(repayment.amountIn)}
           </Txt>
         </View>
-      ))}
-      {!!notes.length && (
-        <Txt muted size={12}>
-          {notes.join(" · ")}
-        </Txt>
       )}
-      <Button
-        title="Confirm links"
-        compact
-        loading={saving}
-        onPress={async () => {
-          setSaving(true);
-          try {
-            await call(
-              "confirmRepaymentLinks",
-              proposal.transactionId,
-              proposal.links.map((link) => ({ transactionId: link.transactionId, amount: link.amount })),
-              markReviewed,
-            );
-            toast(`Linked ${money(total)} for ${proposal.person.name}`);
-            await onConfirmed();
-          } catch (error) {
-            notice(error);
-          } finally {
-            setSaving(false);
-          }
-        }}
-      />
-    </Card>
+      <View style={{ padding: 12, gap: 10 }}>
+        <View style={{ gap: 4 }}>
+          <Txt size={14}>
+            Pays back <Txt bold size={14}>{money(total)}</Txt> for <Txt bold size={14}>{proposal.person.name}</Txt>
+          </Txt>
+          <Pill label={MATCH_LABELS[proposal.match]} tone="purple" />
+        </View>
+        {proposal.links.map((link) => {
+          const partial = link.amount < link.outstanding - 0.005;
+          return (
+            <View key={link.transactionId} style={{ gap: 4 }}>
+              <View style={styles.between}>
+                <Txt size={13} numberOfLines={1} style={{ flex: 1 }}>
+                  {link.label || link.description}
+                  <Txt muted size={12}> · {fmtDate(link.date, false)}</Txt>
+                </Txt>
+                <Txt mono size={13}>
+                  {money(link.amount)}
+                </Txt>
+              </View>
+              <Progress value={link.outstanding > 0 ? link.amount / link.outstanding : 1} height={5} />
+              <Txt muted size={11}>
+                {partial ? `Part of ${money(link.outstanding)} owed` : "Clears this item"}
+              </Txt>
+            </View>
+          );
+        })}
+        {!!notes.length && (
+          <Txt muted size={12}>
+            {notes.join(" · ")}
+          </Txt>
+        )}
+        <Button
+          title="Confirm links"
+          compact
+          loading={saving}
+          onPress={async () => {
+            setSaving(true);
+            try {
+              await call(
+                "confirmRepaymentLinks",
+                proposal.transactionId,
+                proposal.links.map((link) => ({ transactionId: link.transactionId, amount: link.amount })),
+                markReviewed,
+              );
+              toast(`Linked ${money(total)} for ${proposal.person.name}`);
+              await onConfirmed();
+            } catch (error) {
+              notice(error);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+function Avatar({ name, active = true }: { name: string; active?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: active ? colors.tint : colors.sunken, alignItems: "center", justifyContent: "center" }}>
+      <Txt bold size={16} style={{ color: colors.purple }}>
+        {name.slice(0, 1).toUpperCase()}
+      </Txt>
+    </View>
   );
 }
 
@@ -321,6 +369,7 @@ export function SpentForOthers({ summary }: { summary?: ReimbursableSummary | nu
 /** Everyone the user pays for, with what each owes. */
 export function ReimbursementsScreen({ navigation }: any) {
   const { call } = useApi();
+  const { colors } = useTheme();
   const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { items: "none" });
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
@@ -335,43 +384,82 @@ export function ReimbursementsScreen({ navigation }: any) {
       notice(error);
     }
   };
+  const people = data.data?.people || [];
+  const addForm = (
+    <View style={{ gap: 8 }}>
+      <Input value={name} onChangeText={setName} placeholder="Name, e.g. Madeline" autoCapitalize="words" onSubmitEditing={() => void add()} />
+      <Button title="Add" compact disabled={!name.trim()} onPress={() => void add()} />
+    </View>
+  );
   return (
     <Screen refreshControl={<RefreshControl refreshing={data.loading && !!data.data} onRefresh={data.reload} />}>
       <State {...data} />
-      {data.data && (
+      {data.data && !people.length && (
+        <Card style={{ alignItems: "center", gap: 14, paddingVertical: 28 }}>
+          <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.tint, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="cash-outline" size={28} color={colors.purple} />
+          </View>
+          <Txt bold size={18} style={{ textAlign: "center" }}>
+            Keep track of who owes you
+          </Txt>
+          <Txt muted size={14} style={{ textAlign: "center" }}>
+            Add the people you pay for. Then mark their items from any transaction, or let Fortuna find the past ones.
+          </Txt>
+          <View style={{ alignSelf: "stretch" }}>{addForm}</View>
+          <Button title="Review past items" compact ghost onPress={() => navigation.navigate("ReimbursableBackfill", { person: "" })} />
+        </Card>
+      )}
+      {data.data && !!people.length && (
         <>
-          <StatGrid>
-            <Stat label="Owed to you" value={money(data.data.outstanding)} tone={data.data.outstanding > 0 ? "purple" : undefined} />
-          </StatGrid>
-          <Section title="People" action="Review past items" onAction={() => navigation.navigate("ReimbursableBackfill", { person: data.data?.people[0]?.person.name || "" })}>
-            {data.data.people.length ? (
-              <Group>
-                {data.data.people.map((entry) => (
-                  <ListItem
-                    key={entry.person.id}
-                    icon="person-outline"
-                    title={entry.person.name}
-                    subtitle={`${plural(entry.openItems, "open item")} · ${money(entry.owed)} spent for them`}
-                    value={money(entry.outstanding)}
-                    chevron
-                    onPress={() => navigation.navigate("ReimbursementPerson", { id: entry.person.id, name: entry.person.name })}
-                  />
-                ))}
-              </Group>
-            ) : (
-              <Card>
-                <Empty icon="people-outline" title="No one yet" />
-                <Txt muted size={13} style={{ textAlign: "center" }}>
-                  Add the people you pay for, then mark their items from a transaction or review your past items.
-                </Txt>
-              </Card>
-            )}
-          </Section>
-          <Button title={adding ? "Cancel" : "Add someone"} compact secondary onPress={() => setAdding(!adding)} />
-          {adding && <Section title="Add someone">
-            <Input value={name} onChangeText={setName} placeholder="Name, e.g. Madeline" autoCapitalize="words" onSubmitEditing={() => void add()} />
-            <Button title="Add" compact secondary disabled={!name.trim()} style={{ alignSelf: "flex-start" }} onPress={() => void add()} />
-          </Section>}
+          <Card style={{ gap: 4 }}>
+            <Txt muted size={13}>
+              Total owed to you
+            </Txt>
+            <Txt bold size={34} style={{ lineHeight: 42 }}>
+              {money(data.data.outstanding)}
+            </Txt>
+            <Txt muted size={13}>
+              across {plural(people.length, "person", "people")}
+            </Txt>
+          </Card>
+          <View style={{ gap: 10 }}>
+            {people.map((entry) => {
+              const settled = entry.outstanding < 0.005;
+              return (
+                <Card
+                  key={entry.person.id}
+                  accessibilityLabel={entry.person.name}
+                  onPress={() => navigation.navigate("ReimbursementPerson", { id: entry.person.id, name: entry.person.name })}
+                  style={{ gap: 10 }}
+                >
+                  <View style={[styles.row, { gap: 12 }]}>
+                    <Avatar name={entry.person.name} />
+                    <View style={{ flex: 1 }}>
+                      <Txt bold size={16} numberOfLines={1}>
+                        {entry.person.name}
+                      </Txt>
+                      <Txt muted size={12}>
+                        {settled ? "All settled" : plural(entry.openItems, "open item")}
+                      </Txt>
+                    </View>
+                    <Txt bold size={18} tone={settled ? "green" : undefined}>
+                      {money(entry.outstanding)}
+                    </Txt>
+                    <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                  </View>
+                  <View style={{ gap: 4 }}>
+                    <Progress value={entry.owed > 0 ? entry.repaid / entry.owed : 0} color={colors.green} height={6} />
+                    <Txt muted size={11}>
+                      Repaid {money(entry.repaid)} of {money(entry.owed)} spent for them
+                    </Txt>
+                  </View>
+                </Card>
+              );
+            })}
+          </View>
+          <Button title="Review past items" compact secondary icon="time-outline" onPress={() => navigation.navigate("ReimbursableBackfill", { person: people[0]?.person.name || "" })} />
+          <Button title={adding ? "Cancel" : "Add someone"} compact ghost icon={adding ? undefined : "add"} onPress={() => setAdding(!adding)} />
+          {adding && addForm}
         </>
       )}
     </Screen>
@@ -383,7 +471,6 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
   const { call } = useApi();
   const id = route.params.id;
   const [show, setShow] = useState<"open" | "all">("open");
-  const [showMonths, setShowMonths] = useState(false);
   const [showNames, setShowNames] = useState(false);
   const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { person: id, items: show });
   const proposals = useResource<{ proposals: RepaymentProposalWithRepayment[] }>("getRepaymentProposals", { person: id });
@@ -405,76 +492,136 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
       </Screen>
     );
   const person = balance.person;
+  const { colors } = useTheme();
+  const groups: { month: string; items: NonNullable<PersonBalance["items"]> }[] = [];
+  for (const item of [...(balance.items || [])].reverse()) {
+    const month = item.date.slice(0, 7);
+    const last = groups[groups.length - 1];
+    if (last && last.month === month) last.items.push(item);
+    else groups.push({ month, items: [item] });
+  }
+  const monthStats = new Map(balance.months.map((m) => [m.month, m]));
+  const settled = balance.outstanding < 0.005;
   return (
     <Screen refreshControl={<RefreshControl refreshing={data.loading} onRefresh={reload} />}>
-      <StatGrid>
-        <Stat label={`${person.name} owes`} value={money(balance.outstanding)} tone={balance.outstanding > 0 ? "purple" : undefined} detail={plural(balance.openItems, "open item")} />
-        <Stat label="Repaid" value={money(balance.repaid)} tone="green" detail={`of ${money(balance.owed)} spent for them`} />
-      </StatGrid>
+      <Card style={{ gap: 12 }}>
+        <View style={{ gap: 2 }}>
+          <Txt muted size={13}>
+            {person.name} owes you
+          </Txt>
+          <Txt bold size={36} tone={settled ? "green" : undefined} style={{ lineHeight: 44 }}>
+            {money(balance.outstanding)}
+          </Txt>
+          <Txt muted size={13}>
+            {settled ? "Everything is settled" : plural(balance.openItems, "open item")}
+          </Txt>
+        </View>
+        <View style={{ gap: 6 }}>
+          <Progress value={balance.owed > 0 ? balance.repaid / balance.owed : 0} color={colors.green} height={8} />
+          <View style={styles.between}>
+            <Txt size={12} tone="green">
+              Repaid {money(balance.repaid)}
+            </Txt>
+            <Txt muted size={12}>
+              of {money(balance.owed)} spent for them
+            </Txt>
+          </View>
+        </View>
+      </Card>
       {proposals.error && <State {...proposals} />}
       {!!proposals.data?.proposals.length && (
-        <Section title="Possible repayments">
+        <Section title={`Waiting for your confirmation (${proposals.data.proposals.length})`}>
           {proposals.data.proposals.map((proposal) => (
-            <View key={proposal.transactionId} style={{ gap: 6 }}>
-              <View style={[styles.between, { paddingHorizontal: 4 }]}>
-                <Txt size={13} numberOfLines={1} style={{ flex: 1 }}>
-                  {fmtDate(proposal.repayment.date)} · {proposal.repayment.label || proposal.repayment.description}
-                </Txt>
-                <Txt mono size={13} tone="green">
-                  +{money(proposal.repayment.amountIn)}
-                </Txt>
-              </View>
-              <RepaymentProposalCard proposal={proposal} markReviewed={proposal.repayment.reviewStatus === "to_review"} onConfirmed={reload} />
-            </View>
+            <RepaymentProposalCard
+              key={proposal.transactionId}
+              proposal={proposal}
+              repayment={proposal.repayment}
+              markReviewed={proposal.repayment.reviewStatus === "to_review"}
+              onConfirmed={reload}
+            />
           ))}
         </Section>
       )}
       <Section title={show === "open" ? "Open items" : "All items"}>
         <Segmented values={["open", "all"]} labels={{ open: "Open", all: "All" }} value={show} onChange={(v) => setShow(v as "open" | "all")} />
-        {balance.items?.length ? (
-          <Group>
-            {[...balance.items].reverse().map((item) => (
-              <ListItem
-                key={item.id}
-                color={item.category?.color}
-                icon="ellipse"
-                title={item.label || item.description}
-                subtitle={`${fmtDate(item.date)} · ${money(item.amountOut)}, owes ${describeShare(item.share)}${item.repaid > 0.005 ? ` · ${money(item.repaid)} repaid` : ""}`}
-                value={money(item.outstanding)}
-                chevron
-                onPress={() => navigation.navigate("Transaction", { id: item.id })}
-              />
-            ))}
-          </Group>
+        {groups.length ? (
+          groups.map((group) => {
+            const stats = monthStats.get(group.month);
+            return (
+              <View key={group.month} style={{ gap: 6 }}>
+                <View style={[styles.between, { paddingHorizontal: 4, marginTop: 4 }]}>
+                  <Txt bold muted size={12} style={{ textTransform: "uppercase", letterSpacing: 0.5 }}>
+                    {fmtMonth(group.month)}
+                  </Txt>
+                  {!!stats && (
+                    <Txt size={12} muted>
+                      {money(stats.owed)} spent ·{" "}
+                      <Txt size={12} bold tone={stats.outstanding > 0.005 ? "purple" : undefined}>
+                        {money(stats.outstanding)} left
+                      </Txt>
+                    </Txt>
+                  )}
+                </View>
+                <Group>
+                  {group.items.map((item) => {
+                    const done = item.outstanding < 0.005;
+                    return (
+                      <Pressable
+                        key={item.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={item.label || item.description}
+                        onPress={() => navigation.navigate("Transaction", { id: item.id })}
+                        style={({ pressed }) => ({ flexDirection: "row", gap: 12, padding: 12, backgroundColor: pressed ? colors.sunken : "transparent" })}
+                      >
+                        <View style={{ width: 34, alignItems: "center" }}>
+                          <Txt bold size={18} style={{ lineHeight: 22 }}>
+                            {item.date.slice(8, 10).replace(/^0/, "")}
+                          </Txt>
+                          <Txt muted size={10} style={{ textTransform: "uppercase" }}>
+                            {fmtMonth(item.date.slice(0, 7), true).split(" ")[0]}
+                          </Txt>
+                        </View>
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Txt bold size={15} numberOfLines={1}>
+                            {item.label || item.description}
+                          </Txt>
+                          <View style={[styles.row, { gap: 5 }]}>
+                            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: item.category?.color || colors.faint }} />
+                            <Txt muted size={12} numberOfLines={1} style={{ flexShrink: 1 }}>
+                              {item.category?.name || "Uncategorized"} · owes {describeShare(item.share)} of {money(item.amountOut)}
+                            </Txt>
+                          </View>
+                          {item.repaid > 0.005 && (
+                            <View style={{ gap: 3, marginTop: 2 }}>
+                              <Progress value={item.owed > 0 ? item.repaid / item.owed : 0} color={colors.green} height={4} />
+                              <Txt size={11} tone="green">
+                                Repaid {money(item.repaid)}
+                              </Txt>
+                            </View>
+                          )}
+                        </View>
+                        <View style={{ alignItems: "flex-end", gap: 2 }}>
+                          {done ? <Pill label="Settled" tone="green" /> : <Txt bold size={15}>{money(item.outstanding)}</Txt>}
+                          <Txt muted size={11}>
+                            {done ? money(item.owed) : `of ${money(item.owed)}`}
+                          </Txt>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </Group>
+              </View>
+            );
+          })
         ) : (
           <Card>
-            <Empty icon="checkmark-done-outline" title={show === "open" ? `${person.name} owes nothing right now` : "No items"} />
+            <Empty
+              icon="checkmark-done-outline"
+              title={show === "open" ? `${person.name} owes nothing right now` : balance.months.length ? "No items" : `Nothing marked for ${person.name} yet`}
+            />
           </Card>
         )}
       </Section>
-      <Button title={showMonths ? "Hide monthly breakdown" : "Monthly breakdown"} compact secondary onPress={() => setShowMonths(!showMonths)} />
-      {showMonths && (
-      <Section title="By month">
-        {balance.months.length ? (
-          <Group>
-            {[...balance.months].reverse().map((month) => (
-              <ListItem
-                key={month.month}
-                icon="calendar-outline"
-                title={fmtMonth(month.month)}
-                subtitle={`${money(month.owed)} spent · ${money(month.repaid)} repaid`}
-                value={money(month.outstanding)}
-                valueTone={month.outstanding > 0.005 ? "purple" : undefined}
-              />
-            ))}
-          </Group>
-        ) : (
-          <Card>
-            <Empty icon="receipt-outline" title={`Nothing marked for ${person.name} yet`} />
-          </Card>
-        )}
-      </Section>
-      )}
       <Button title={showNames ? "Hide names" : "Manage names"} compact secondary onPress={() => setShowNames(!showNames)} />
       {showNames && (
       <Section title="Names" hint="Money in naming them, or one of these other names (e.g. the full name on a PayNow transfer), is offered as their repayment.">
