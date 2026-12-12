@@ -168,6 +168,26 @@ Scopes (Settings → API Tokens, web or phone):
   `questions`. The same `externalId` updates it instead of adding a second
   row, so retries and re-reads are safe. Optional `sourceId` (from
   `get_entry_sources`) and `sender` (an email's From).
+- Foreign purchases (e.g. MariBank's JPY or HKD alerts): send what was
+  charged as `originalCurrency` and `originalAmount`, and `amountOut` (or
+  `amountIn`) only when the message gives the SGD amount. Never convert or
+  guess it. Without one, Fortuna estimates it from the rate implied by the
+  user's own recent transactions in that currency (`sgdAmountStatus:
+  "estimated"`, how in `sgdEstimate`), or leaves both amounts empty
+  (`"missing"`, nothing to estimate from), and adds an `SGD amount?` question
+  (field `sgdAmount`, the estimate in its `context` and as option
+  `estimate`). Answer it with `answer_question` (`value: "8.28"`,
+  `amountSource: user | app | statement`), `correct_transactions`
+  (`sgdAmount`, `sgdAmountSource`, one id) or `update_transaction`
+  (`amountOut` with `sgdAmountSource`): the amount becomes known and the
+  other estimates in that currency are refreshed. A reconciled statement row's
+  SGD amount replaces an estimate or an answer (the old one stays in
+  `metadata.previousSgdAmount`), and is matched by the original amount and
+  date as well as by SGD amount. Entries carry `originalCurrency`,
+  `originalAmount`, `sgdAmountStatus` and `sgdAmountSource`
+  (`message | user | app | statement | estimate`); the queue's reason is
+  `sgd_amount`. Estimated amounts count in analytics; missing ones are counted
+  on the dashboard's Needs attention.
 - `get_entry_sources`: the enabled sources grouped by kind. `list_sources`
   lists every source, enabled or not, and optionally Fortuna's suggestions.
 - `get_transaction`, `update_transaction`, `delete_transaction` (needs
@@ -186,7 +206,7 @@ Scopes (Settings → API Tokens, web or phone):
   `instructions` and, per entry, `instructionIds`: only what applies.
 - Review (`transactions:review`): `list_review_queue` (with `newRules`),
   `answer_question`, `correct_transactions` (category, account, label, merchant
-  or `transactionType` on up to 200 rows; `createRule { matchValue, origin, reason }` also saves a rule),
+  or `transactionType` on up to 200 rows, or one foreign entry's `sgdAmount`; `createRule { matchValue, origin, reason }` also saves a rule),
   `set_review_status`, `undo_rule`, `confirm_account`, `merge_account`
   (`confirmed: true`).
 - Rules (`rules:write`): `list_rules`, `create_rule`, `update_rule`,
