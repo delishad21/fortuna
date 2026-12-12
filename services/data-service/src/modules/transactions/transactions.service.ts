@@ -1668,14 +1668,16 @@ export class TransactionService {
 
       await TransactionRepository.update(id, userId, next);
 
-      // A new amount on a foreign purchase is its real local amount now.
+      // A new amount on a foreign purchase is its real local amount now. An
+      // edit that resends an estimate unchanged doesn't confirm it; an answer
+      // (which names its source) does.
       const newAmount = Number(data.amountOut ?? 0) || Number(data.amountIn ?? 0);
       if (existing.originalCurrency && newAmount > 0 && !options.callerSetsSgdAmount) {
         const previous = Number(existing.amountOut ?? 0) || Number(existing.amountIn ?? 0);
-        if (existing.sgdAmountStatus !== "known" || Math.round(previous * 100) !== Math.round(newAmount * 100)) {
+        if (options.sgdAmountSource || Math.round(previous * 100) !== Math.round(newAmount * 100)) {
           await db.transaction.update({
             where: { id },
-            data: knownAmountPatch(existing, options.sgdAmountSource ?? "user"),
+            data: knownAmountPatch(existing, options.sgdAmountSource ?? "user", new Date(), {}, newAmount),
           });
           await refreshEstimates(userId, existing.originalCurrency);
         }

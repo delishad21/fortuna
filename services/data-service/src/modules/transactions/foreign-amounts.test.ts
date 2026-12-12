@@ -466,3 +466,32 @@ test("the migration moves metadata and foreign-currency amounts into the columns
     assert.deepEqual([e.originalCurrency, e.sgdAmountStatus, Number(e.amountOut)], [null, "known", 4.5]);
     assert.deepEqual(e.metadata, { note: "kopi" });
   }));
+
+test("editing a transaction confirms its SGD amount only when the amount changes", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "fx-edit");
+      const { TransactionService } = await import("./transactions.service");
+      const entry = await db.transaction.create({
+        data: {
+          userId: user.id, date: day("2026-12-09"), description: "LAWSON", amountOut: 6.3, accountIdentifier: "MARI-2124",
+          entrySource: "assistant", originalCurrency: "JPY", originalAmount: 777, sgdAmountStatus: "estimated", sgdAmountSource: "estimate",
+          reviewReasons: ["sgd_amount", "question"],
+          questions: [{ id: "q1", field: "sgdAmount", prompt: "SGD amount?", options: [], allowOther: true, source: "sgd_amount", createdAt: "2026-12-09T00:00:00Z" }],
+        },
+      });
+      // The edit form sends the amount back unchanged with another field.
+      await TransactionService.updateTransaction(entry.id, user.id, { label: "Snacks", amountOut: 6.3, amountIn: null });
+      let saved = await db.transaction.findUniqueOrThrow({ where: { id: entry.id } });
+      assert.equal(saved.sgdAmountStatus, "estimated");
+      assert.equal((saved.questions as unknown[]).length, 1);
+
+      await TransactionService.updateTransaction(entry.id, user.id, { amountOut: 6.24, amountIn: null });
+      saved = await db.transaction.findUniqueOrThrow({ where: { id: entry.id } });
+      assert.equal(saved.sgdAmountStatus, "known");
+      assert.equal(saved.sgdAmountSource, "user");
+      assert.deepEqual(saved.questions, []);
+      assert.deepEqual(saved.reviewReasons, []);
+      assert.equal((saved.metadata as any).previousSgdAmount.amount, 6.3);
+    }),
+  ));
