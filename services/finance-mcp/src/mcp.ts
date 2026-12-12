@@ -548,7 +548,14 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
         label: z.string().max(200).nullable().optional(),
         merchant: z.string().max(200).nullable().optional().describe("The merchant's clean name, e.g. 'Kopitiam'; null clears it"),
         transactionType: z.enum(TRANSACTION_TYPES).optional(),
-        sgdAmount: z.number().positive().optional().describe("The SGD amount of one foreign entry (ids must name one), as the user gave it; it becomes known"),
+        sgdAmount: z
+          .number()
+          .positive()
+          .nullable()
+          .optional()
+          .describe(
+            "The SGD amount of one foreign entry (ids must name one), as the user gave it; it becomes known. null undoes an amount the user or app gave: Fortuna estimates it again (or leaves it missing), asks for it again and keeps the entry in the queue",
+          ),
         sgdAmountSource: z.enum(["user", "app", "statement"]).optional().describe("Who gave sgdAmount: the user (default), the bank's app, or a statement"),
         markReviewed: z.boolean().default(true),
         createRule: z

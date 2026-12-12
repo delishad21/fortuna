@@ -223,8 +223,11 @@ export const CorrectionSchema = z
     /**
      * The local (SGD) amount of one foreign purchase (ids must name one entry
      * with an originalCurrency). It becomes known, with sgdAmountSource.
+     * null puts an amount the user or the bank's app gave back to an estimate
+     * (or missing): the "SGD amount?" question comes back and the entry stays
+     * in the queue (markReviewed doesn't apply).
      */
-    sgdAmount: z.number().finite().positive().max(9_999_999_999.99).optional(),
+    sgdAmount: z.number().finite().positive().max(9_999_999_999.99).nullable().optional(),
     /** Who gave sgdAmount: the user (default), the bank's app, or a statement. */
     sgdAmountSource: z.enum(SGD_ANSWER_SOURCES).optional(),
     /** Corrected entries are reviewed unless this is false. */
@@ -261,6 +264,7 @@ export const CorrectionSchema = z
     "Give category, account, label, merchant, transactionType or sgdAmount",
   )
   .refine((value) => value.sgdAmount === undefined || value.ids.length === 1, "sgdAmount corrects one entry at a time")
+  .refine((value) => !(value.sgdAmount === null && value.sgdAmountSource), "sgdAmountSource goes with an amount, not with sgdAmount: null")
   .refine(
     (value) =>
       !value.createRule ||

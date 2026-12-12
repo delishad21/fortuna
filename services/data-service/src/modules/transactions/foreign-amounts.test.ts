@@ -302,6 +302,95 @@ test("answering the SGD amount question makes it known, records the source, and 
     }
   }));
 
+test("sgdAmount: null puts an answered SGD amount back to an estimate, or missing", () =>
+  withChatDb(async (db) => {
+    const { user, writer, reviewer } = await setup(db, "fx-undo");
+    const { server, call } = await serve(db);
+    const undo = (id: string, extra: Record<string, unknown> = {}) =>
+      call("POST", `${ENTRIES}/review/correct`, reviewer, { ids: [id], sgdAmount: null, ...extra });
+    const answer = async (entry: any, value: string, amountSource = "user") => {
+      const asked = entry.questions.find((item: any) => item.field === "sgdAmount");
+      const answered = await call("POST", `${ENTRIES}/review/questions/answer`, reviewer, {
+        transactionId: entry.id, questionId: asked.id, value, amountSource, markReviewed: true,
+      });
+      assert.equal(answered.status, 200, JSON.stringify(answered.body));
+      return answered.body.transaction;
+    };
+    const stored = (id: string) => db.transaction.findUniqueOrThrow({ where: { id } });
+    try {
+      // HKD: the only known amount is the answer, so undoing it leaves no rate.
+      const first = (await call("POST", ENTRIES, writer, foreignEntry("fx-u1", { description: "CHAGEE", originalCurrency: "HKD", originalAmount: 32 }))).body.transaction;
+      const second = (await call("POST", ENTRIES, writer, foreignEntry("fx-u2", { description: "TAXI", originalCurrency: "HKD", originalAmount: 64 }))).body.transaction;
+      await answer(first, "5.28", "app");
+      assert.equal((await stored(second.id)).sgdAmountStatus, "estimated");
+
+      const reset = await undo(first.id);
+      assert.equal(reset.status, 200, JSON.stringify(reset.body));
+      const missing = reset.body.transactions[0];
+      assert.equal(missing.sgdAmountStatus, "missing");
+      assert.equal(missing.sgdAmountSource, null);
+      assert.equal(missing.amountOut, null);
+      assert.equal(missing.direction, "out");
+      assert.equal(missing.reviewStatus, "to_review");
+      assert.ok(missing.reviewReasons.includes("sgd_amount"));
+      const askedAgain = missing.questions.find((item: any) => item.field === "sgdAmount");
+      assert.equal(askedAgain.context.estimate, null);
+      // It had no previousSgdAmount before the answer.
+      assert.equal((record((await stored(first.id)).metadata) as any).previousSgdAmount, undefined);
+      // The other HKD entry's estimate came from that answer: it is missing too.
+      const other = await stored(second.id);
+      assert.equal(other.sgdAmountStatus, "missing");
+      assert.equal(other.amountOut, null);
+      assert.equal((other.metadata as any).direction, "out");
+      assert.equal((other.metadata as any).sgdEstimate, undefined);
+
+      // JPY: a statement row makes the rate; the entry itself isn't a sample.
+      await db.transaction.create({
+        data: {
+          userId: user.id, date: day("2026-11-30"), description: "DON QUIJOTE", amountOut: 21.83, accountIdentifier: "MARI-2124",
+          entrySource: "statement", reconciled: true, originalCurrency: "JPY", originalAmount: 2717, sgdAmountSource: "statement",
+        },
+      });
+      const jpy = (await call("POST", ENTRIES, writer, foreignEntry("fx-u3"))).body.transaction;
+      const estimate = jpy.amountOut;
+      await answer(jpy, "6.00", "app");
+      const changed = await call("POST", `${ENTRIES}/review/correct`, reviewer, { ids: [jpy.id], sgdAmount: 6.5, markReviewed: true });
+      assert.equal(changed.status, 200, JSON.stringify(changed.body));
+      assert.equal((record((await stored(jpy.id)).metadata) as any).previousSgdAmount.previous.status, "estimated");
+
+      const back = await undo(jpy.id, { markReviewed: true });
+      assert.equal(back.status, 200, JSON.stringify(back.body));
+      const estimated = back.body.transactions[0];
+      assert.equal(estimated.sgdAmountStatus, "estimated");
+      assert.equal(estimated.sgdAmountSource, "estimate");
+      assert.equal(estimated.amountOut, estimate);
+      assert.equal(estimated.reviewStatus, "to_review");
+      assert.equal(estimated.questions.filter((item: any) => item.field === "sgdAmount").length, 1);
+      assert.equal(estimated.questions.find((item: any) => item.field === "sgdAmount").context.estimate, estimate);
+      // previousSgdAmount is the app answer's record again, as it was before the user's correction.
+      const meta = (await stored(jpy.id)).metadata as any;
+      assert.equal(meta.previousSgdAmount.replacedBy, "app");
+      assert.equal(meta.previousSgdAmount.status, "estimated");
+      assert.equal(meta.previousSgdAmount.previous, undefined);
+      assert.equal(meta.sgdEstimate.samples, 1);
+
+      // Amounts from the message or a statement are the real amount.
+      const given = (await call("POST", ENTRIES, writer, foreignEntry("fx-u4", { originalAmount: 821, amountOut: 6.58 }))).body.transaction;
+      assert.equal((await undo(given.id)).status, 400);
+      const statementRow = await db.transaction.findFirstOrThrow({ where: { userId: user.id, description: "DON QUIJOTE" } });
+      assert.equal((await undo(statementRow.id)).status, 400);
+      // One entry at a time, a foreign one, and no source.
+      assert.equal((await undo(jpy.id, { ids: [jpy.id, first.id] })).status, 400);
+      assert.equal((await undo(jpy.id, { sgdAmountSource: "user" })).status, 400);
+      const local = (await call("POST", ENTRIES, writer, { externalId: "fx-u5", date: "2026-12-09", description: "KOPI", account: "MARI-2124", amountOut: 2 })).body.transaction;
+      assert.equal((await undo(local.id)).status, 400);
+    } finally {
+      server.close();
+    }
+  }));
+
+const record = (value: unknown) => (value && typeof value === "object" ? value : {});
+
 type Payload = Record<string, unknown>;
 
 function stage(db: PrismaClient, userId: string, payloads: Payload[]) {

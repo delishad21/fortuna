@@ -202,6 +202,18 @@ export function entryDirection(entry: { amountIn: unknown; amountOut: unknown; m
   return record(entry.metadata).direction === "in" ? "in" : "out";
 }
 
+/**
+ * metadata.previousSgdAmount for a replaced local amount. The record it
+ * replaces rides along one level deep as `previous`, so putting the amount
+ * back to an estimate (resetSgdAmount) can restore it.
+ */
+function replacedAmount(metadata: Record<string, unknown>, replaced: Record<string, unknown>) {
+  const earlier = record(metadata.previousSgdAmount);
+  if (!Object.keys(earlier).length) return replaced;
+  const { previous: _older, ...rest } = earlier;
+  return { ...replaced, previous: rest };
+}
+
 type AmountRow = {
   amountIn: Prisma.Decimal | number | null;
   amountOut: Prisma.Decimal | number | null;
@@ -231,13 +243,13 @@ export function knownAmountPatch(
   const unchanged =
     row.sgdAmountStatus === "known" && previous !== null && nextAmount !== undefined && Math.round(previous * 100) === Math.round(nextAmount * 100);
   if (!unchanged && (previous !== null || row.sgdAmountStatus !== "known"))
-    metadata.previousSgdAmount = {
+    metadata.previousSgdAmount = replacedAmount(metadata, {
       amount: previous,
       status: row.sgdAmountStatus,
       source: row.sgdAmountSource,
       replacedBy: source,
       at: now.toISOString(),
-    };
+    });
   delete metadata.direction;
   const questions = Array.isArray(row.questions)
     ? (row.questions as Array<{ source?: string }>).filter((item) => item?.source !== "sgd_amount")
@@ -255,6 +267,8 @@ export function knownAmountPatch(
  * Estimates again the entries in a currency whose local amount isn't known,
  * after a known amount in it changed the implied rate: missing ones get an
  * estimate, estimated ones the new one, and their question its new prefill.
+ * When no rate is left (the only known amount was put back to an estimate),
+ * estimated ones go back to missing.
  */
 export async function refreshEstimates(userId: string, currency: string, now = new Date()) {
   const local = await localCurrency(userId);
@@ -278,6 +292,7 @@ export async function refreshEstimates(userId: string, currency: string, now = n
       metadata: true,
       questions: true,
       reviewReasons: true,
+      sgdAmountStatus: true,
     },
     take: 500,
   });
@@ -285,12 +300,18 @@ export async function refreshEstimates(userId: string, currency: string, now = n
   for (const row of rows) {
     const originalAmount = Number(row.originalAmount);
     const estimate = await estimateLocal(userId, currency, originalAmount, row.date, [row.id]);
-    if (!estimate) continue;
+    if (!estimate && row.sgdAmountStatus !== "estimated") continue;
     const current = Number(row.amountOut ?? 0) || Number(row.amountIn ?? 0);
-    if (Math.round(current * 100) === Math.round(estimate.amount * 100)) continue;
+    if (estimate && Math.round(current * 100) === Math.round(estimate.amount * 100)) continue;
     const direction = entryDirection(row);
-    const metadata: Record<string, unknown> = { ...record(row.metadata), sgdEstimate: estimateRecord(estimate, now) };
-    delete metadata.direction;
+    const metadata: Record<string, unknown> = { ...record(row.metadata) };
+    if (estimate) {
+      metadata.sgdEstimate = estimateRecord(estimate, now);
+      delete metadata.direction;
+    } else {
+      delete metadata.sgdEstimate;
+      metadata.direction = direction;
+    }
     const asked = sgdAmountQuestion({ local, originalCurrency: currency, originalAmount, estimate }, now);
     const questions = Array.isArray(row.questions) ? (row.questions as EntryQuestion[]) : [];
     const previous = questions.find((item) => item?.source === "sgd_amount");
@@ -301,9 +322,13 @@ export async function refreshEstimates(userId: string, currency: string, now = n
     await prisma.transaction.update({
       where: { id: row.id },
       data: {
-        ...(direction === "in" ? { amountIn: estimate.amount, amountOut: null } : { amountOut: estimate.amount, amountIn: null }),
-        sgdAmountStatus: "estimated",
-        sgdAmountSource: "estimate",
+        ...(!estimate
+          ? { amountIn: null, amountOut: null }
+          : direction === "in"
+            ? { amountIn: estimate.amount, amountOut: null }
+            : { amountOut: estimate.amount, amountIn: null }),
+        sgdAmountStatus: estimate ? "estimated" : "missing",
+        sgdAmountSource: estimate ? "estimate" : null,
         questions: nextQuestions as unknown as Prisma.InputJsonValue,
         reviewReasons: Array.from(new Set([...row.reviewReasons, "sgd_amount", "question"])),
         metadata: metadata as Prisma.InputJsonValue,
@@ -523,13 +548,13 @@ export async function foreignUpdate(
         const result = { ...record(metadata) };
         delete result.direction;
         if (changed && (previous !== null || existing.sgdAmountStatus !== "known"))
-          result.previousSgdAmount = {
+          result.previousSgdAmount = replacedAmount(result, {
             amount: previous,
             status: existing.sgdAmountStatus,
             source: existing.sgdAmountSource,
             replacedBy: source,
             at: now.toISOString(),
-          };
+          });
         return result;
       },
       knownCurrency: originalCurrency,

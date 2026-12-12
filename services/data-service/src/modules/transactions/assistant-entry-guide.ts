@@ -152,7 +152,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       },
       correct: {
         ...step("correct_transactions", "POST /api/agent/transactions/review/correct"),
-        use: "Set category, account (an existing one) or label on up to 200 transactions at once, including statement-imported ones. A category you set stands: Fortuna won't reclassify it on later updates. Corrected entries are marked reviewed unless markReviewed is false; questions about what was corrected are settled. sgdAmount (with sgdAmountSource user, app or statement) sets the SGD amount of one foreign entry, like answering its question.",
+        use: "Set category, account (an existing one) or label on up to 200 transactions at once, including statement-imported ones. A category you set stands: Fortuna won't reclassify it on later updates. Corrected entries are marked reviewed unless markReviewed is false; questions about what was corrected are settled. sgdAmount (with sgdAmountSource user, app or statement) sets the SGD amount of one foreign entry, like answering its question. sgdAmount: null undoes an amount the user or the app gave (not one from the message or a statement): Fortuna estimates it again (or leaves it missing), asks again and keeps the entry in the queue.",
         rule: "createRule { matchValue, origin, reason } also saves a rule (matchValue must appear in every corrected description). origin assistant_on_request when the user asked for it in this conversation; assistant_detected needs the examples above (the corrected entries count).",
       },
       markReviewed: {

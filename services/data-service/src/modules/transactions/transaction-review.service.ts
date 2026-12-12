@@ -38,7 +38,15 @@ import { parseExternalId, SourceInputSchema } from "../sources/sources";
 import { createSource } from "../sources/sources.service";
 import { runInTransaction as runAccountTransaction } from "../accounts/accounts.service";
 import { answerReimbursable, proposeRepayments } from "../reimbursements/reimbursables.service";
-import { entryDirection, parseLocalAmount, type SgdAnswerSource } from "./foreign-amounts";
+import {
+  entryDirection,
+  foreignState,
+  localCurrency,
+  parseLocalAmount,
+  refreshEstimates,
+  type SgdAnswerSource,
+  withForeignMetadata,
+} from "./foreign-amounts";
 
 /**
  * The review queue behind /api/agent/transactions/review (scope
@@ -220,6 +228,81 @@ async function setSgdAmount(
   return { amount, direction, source, originalCurrency: entry.originalCurrency, originalAmount: Number(entry.originalAmount) };
 }
 
+/**
+ * Puts a foreign purchase's local amount back to an estimate (the Undo of an
+ * answer): estimated again from the user's own rate in the currency, leaving
+ * the entry itself out, or missing when there's no rate. The "SGD amount?"
+ * question and the sgd_amount reason come back, the entry waits in the
+ * queue, and metadata.previousSgdAmount goes back to what it was before the
+ * answer. Only an amount the user or the bank's app gave can be put back; one
+ * from the message or a statement is the real amount.
+ */
+async function resetSgdAmount(
+  userId: string,
+  entry: Awaited<ReturnType<typeof loadOwned>>[number],
+  actor: EntryActor,
+  now: Date,
+) {
+  if (!entry.originalCurrency || entry.originalAmount == null)
+    throw new EntryError(400, "This isn't a foreign purchase (it has no originalCurrency), so it has no estimate to go back to");
+  if (entry.sgdAmountStatus === "known" && entry.sgdAmountSource !== "user" && entry.sgdAmountSource !== "app")
+    throw new EntryError(
+      400,
+      `This SGD amount came from the ${entry.sgdAmountSource ?? "entry"}, not from an answer, so it can't be put back to an estimate`,
+    );
+  const local = await localCurrency(userId);
+  const state = await foreignState(
+    userId,
+    local,
+    { originalCurrency: entry.originalCurrency, originalAmount: Number(entry.originalAmount), direction: entryDirection(entry) },
+    entry.date,
+    { excludeIds: [entry.id], now },
+  );
+  const metadata = { ...record(entry.metadata) };
+  const replaced = record(metadata.previousSgdAmount);
+  // The record the answer wrote goes; the one it replaced (if any) comes back.
+  if (entry.sgdAmountStatus === "known" && replaced.replacedBy === entry.sgdAmountSource) {
+    if (Object.keys(record(replaced.previous)).length) metadata.previousSgdAmount = replaced.previous;
+    else delete metadata.previousSgdAmount;
+  }
+  const questions = [
+    ...storedQuestions(entry.questions).filter((item) => item.source !== "sgd_amount"),
+    ...(state.question ? [state.question] : []),
+  ];
+  await TransactionService.updateTransaction(
+    entry.id,
+    userId,
+    { amountIn: state.amountIn, amountOut: state.amountOut } as never,
+    { callerSetsSgdAmount: true },
+  );
+  await prisma.transaction.update({
+    where: { id: entry.id },
+    data: {
+      sgdAmountStatus: state.sgdAmountStatus,
+      sgdAmountSource: state.sgdAmountSource,
+      questions: questions as unknown as Prisma.InputJsonValue,
+      reviewReasons: Array.from(new Set([...entry.reviewReasons, "sgd_amount", "question"])),
+      reviewStatus: "to_review",
+      reviewedAt: null,
+      metadata: withForeignMetadata(metadata, state) as Prisma.InputJsonValue,
+    },
+  });
+  await audit(userId, actor, "reset_sgd_amount", entry.id, {
+    beforeValue: {
+      amount: Number(entry.amountOut ?? 0) || Number(entry.amountIn ?? 0) || null,
+      status: entry.sgdAmountStatus,
+      source: entry.sgdAmountSource,
+    },
+    afterValue: {
+      amount: state.amountOut ?? state.amountIn,
+      status: state.sgdAmountStatus,
+      source: state.sgdAmountSource,
+    },
+  });
+  // Without this entry's answer the rate may differ for the others too.
+  await refreshEstimates(userId, entry.originalCurrency, now);
+}
+
 /** metadata with merchant set (a name), cleared (null or ""), or left as it was (undefined). */
 function withMerchant(metadata: Record<string, unknown>, merchant: string | null | undefined) {
   if (merchant === undefined) return metadata;
@@ -316,11 +399,17 @@ export const TransactionReview = {
           (item) => item.accountIdentifier,
         ),
       });
+    const now = new Date();
     let rows = await loadOwned(userId, input.ids);
-    if (input.sgdAmount !== undefined) {
+    if (input.sgdAmount === null) {
+      await resetSgdAmount(userId, rows[0], actor, now);
+      rows = await loadOwned(userId, input.ids);
+    } else if (input.sgdAmount !== undefined) {
       await setSgdAmount(userId, rows[0], input.sgdAmount, input.sgdAmountSource ?? "user", actor);
       rows = await loadOwned(userId, input.ids);
     }
+    // An amount put back to an estimate waits for its answer in the queue.
+    const markReviewed = input.markReviewed && input.sgdAmount !== null;
     if (category?.name === RESERVED.reimbursement && rows.some((row) => !(Number(row.amountIn ?? 0) > 0)))
       throw new EntryError(400, "Only money in can be a Reimbursement");
     if (input.createRule) {
@@ -332,7 +421,6 @@ export const TransactionReview = {
         });
     }
 
-    const now = new Date();
     const updated = await runInTransaction(async () => {
       const results = [];
       for (const existing of rows) {
@@ -384,7 +472,7 @@ export const TransactionReview = {
                   }
                 : {}),
             } as Prisma.InputJsonValue,
-            ...(input.markReviewed
+            ...(markReviewed
               ? { reviewStatus: "reviewed", reviewReasons: [], reviewedAt: now, questions: [] }
               : { reviewReasons: reasons, questions: questions as unknown as Prisma.InputJsonValue }),
           },
@@ -399,7 +487,7 @@ export const TransactionReview = {
       return results;
     });
 
-    if (input.markReviewed) await Rules.acknowledge(userId, now);
+    if (markReviewed) await Rules.acknowledge(userId, now);
 
     let rule = null;
     if (input.createRule) {
@@ -431,7 +519,7 @@ export const TransactionReview = {
               ? "The user agreed to it in conversation"
               : null),
         // The corrected entries are reviewed examples now, besides any it names.
-        exampleTransactionIds: [...new Set([...(input.markReviewed ? input.ids : []), ...(input.createRule.exampleIds ?? [])])],
+        exampleTransactionIds: [...new Set([...(markReviewed ? input.ids : []), ...(input.createRule.exampleIds ?? [])])],
         recurringBill: null,
       };
       await assertAssistantRule(userId, fields);
