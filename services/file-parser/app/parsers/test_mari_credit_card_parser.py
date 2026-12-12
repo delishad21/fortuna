@@ -143,3 +143,48 @@ def test_overseas_flag_and_rows_from_last_year(monkeypatch):
 def test_statement_without_a_date_is_rejected(monkeypatch):
     with pytest.raises(ValueError, match="statement date"):
         _parse_pages(monkeypatch, ["MARI CREDIT CARD STATEMENT\nACCOUNT: 532392****2124"])
+
+
+# The layout of the November 2026 statement, with made-up rows: a description
+# that wraps onto the date line, and a foreign-currency row whose type sits on
+# the date line with the original amount under it.
+NOVEMBER = [
+    _summary_page("20 NOV 2026", "0.00 0.00 0.00 79.18 0.00 0.00 0.00 0.00 0.00"),
+    _header("20 NOV 2026") + "\n".join([
+        "TRANSACTION DETAILS",
+        "POSTED DATE TRANSACTION DATE DESCRIPTION AMOUNT (SGD)",
+        "Purchase",
+        "GAME KEYS.COM",
+        "12 NOV 11 NOV Card Payment -3.53",
+        "USD 2.75",
+        "CORNER BAKERY",
+        "09 NOV 08 NOV -4.50",
+        "Card Payment",
+        "NORTHPOINT KOREAN TOFU",
+        "25 OCT 24 OCT HOUSE -62.15",
+        "Card Payment",
+        "WWW.SHOP.S*",
+        "25 OCT 24 OCT OD Card Payment -9.00",
+        "EUR 6.20",
+        "page 2 of 2",
+    ]),
+]
+
+
+def test_wrapped_descriptions_and_foreign_currency_rows(monkeypatch):
+    rows = _parse_pages(monkeypatch, NOVEMBER)
+
+    assert [(r["date"], r["description"], r["amountOut"]) for r in rows] == [
+        ("2026-11-11", "GAME KEYS.COM", 3.53),
+        ("2026-11-08", "CORNER BAKERY", 4.50),
+        ("2026-10-24", "NORTHPOINT KOREAN TOFU HOUSE", 62.15),
+        ("2026-10-24", "WWW.SHOP.S*", 9.00),
+    ]
+    assert all(r["metadata"]["entryType"] == "card_payment" for r in rows)
+    assert rows[0]["metadata"]["foreignCurrency"] == "USD"
+    assert rows[0]["metadata"]["foreignAmount"] == 2.75
+    assert rows[3]["metadata"]["foreignCurrency"] == "EUR"
+    assert rows[3]["metadata"]["foreignAmount"] == 6.20
+    assert "foreignCurrency" not in rows[1]["metadata"]
+    assert all(r["currency"] == "SGD" for r in rows)
+    assert all("parseWarning" not in r["metadata"] for r in rows)

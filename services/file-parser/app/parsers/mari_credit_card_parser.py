@@ -7,6 +7,20 @@ heading (Purchase, Repayment/Conversion, Cashback):
     06 OCT 04 OCT -18.85            posted date, transaction date, signed amount
     Card Payment                    type
 
+When the description wraps, pdfplumber puts its second line on the date line,
+between the transaction date and the amount:
+
+    SBCD KOREAN TOFU
+    25 OCT 24 OCT HOUSE -62.15
+    Card Payment
+
+A foreign-currency row puts its type on the date line and the original amount
+on the line below it:
+
+    G2A.COM
+    12 NOV 11 NOV Card Payment -3.53
+    USD 2.75
+
 "+" amounts are credits to the card (repayments, refunds, cashback) and "-"
 amounts are charges. An "OD" flag may follow the transaction date.
 
@@ -33,8 +47,10 @@ MONTHS = {
 STATEMENT_DATE = re.compile(r"S/N\s+\S+\s+(\d{1,2})\s+([A-Z]{3})\s+(\d{4})")
 ACCOUNT = re.compile(r"\b(\d{6}\*{4}\d{4})\b")
 ROW = re.compile(
-    r"^(\d{1,2}\s+[A-Z]{3})\s+(\d{1,2}\s+[A-Z]{3})(?:\s+OD)?\s+([+-])\s?([\d,]+\.\d{2})$"
+    r"^(\d{1,2}\s+[A-Z]{3})\s+(\d{1,2}\s+[A-Z]{3})(?:\s+OD)?\s+(?:(.+?)\s+)?([+-])\s?([\d,]+\.\d{2})$"
 )
+# The original amount of a foreign-currency row, on the line below its date line.
+FOREIGN = re.compile(r"^([A-Z]{3})\s+([\d,]+\.\d{2})$")
 # PREVIOUS OUTSTANDING (A), REPAYMENT/CONVERSION (B), WAIVER/REFUND (C), PURCHASE (D),
 # LOANS (E), CASHBACK (F), BANK CHARGE (G), SPLIT BILL (H), OTHERS (I).
 SUMMARY = re.compile(r"\(A\)\s+\(B\).*?\(I\)\s+((?:-?[\d,]+\.\d{2}\s+){8}-?[\d,]+\.\d{2})", re.S)
@@ -92,18 +108,32 @@ def parse(content):
         description = lines[index - 1]
         if NOT_DESCRIPTION.match(description) or ROW.match(description):
             raise ValueError(f"Mari row without a description: {lines[index]}")
+        posted_text, transaction_text, inline_text, sign, amount_text = match.groups()
         following = lines[index + 1] if index + 1 < len(lines) else ""
-        # The type line is absent only if the next line already starts another row.
-        next_is_row = index + 2 < len(lines) and ROW.match(lines[index + 2])
-        transaction_type = "" if next_is_row or ROW.match(following) else following
+        foreign = FOREIGN.match(following)
+        if inline_text and (foreign or inline_text.lower() in ENTRY_TYPES):
+            transaction_type = inline_text
+        else:
+            if inline_text:
+                description = f"{description} {inline_text}"
+            # The type line is absent only if the next line already starts another row.
+            next_is_row = index + 2 < len(lines) and ROW.match(lines[index + 2])
+            transaction_type = "" if next_is_row or ROW.match(following) else following
         entry_type = ENTRY_TYPES.get(
             transaction_type.lower(),
             re.sub(r"[^a-z]+", "_", transaction_type.lower()).strip("_") or "unknown",
         )
-        posted_text, transaction_text, sign, amount_text = match.groups()
         amount = _money(amount_text)
         if entry_type == "repayment":
             description = f"Repayment - {description}"
+        metadata = {
+            "postedDate": _iso_date(posted_text, statement_date),
+            "entryType": entry_type,
+            "statementDate": statement_date.isoformat(),
+        }
+        if foreign:
+            metadata["foreignCurrency"] = foreign.group(1)
+            metadata["foreignAmount"] = _money(foreign.group(2))
         transactions.append({
             "date": _iso_date(transaction_text, statement_date),
             "description": description,
@@ -111,11 +141,7 @@ def parse(content):
             "amountOut": amount if sign == "-" else None,
             "currency": "SGD",
             "accountIdentifier": account_identifier,
-            "metadata": {
-                "postedDate": _iso_date(posted_text, statement_date),
-                "entryType": entry_type,
-                "statementDate": statement_date.isoformat(),
-            },
+            "metadata": metadata,
         })
 
     if not transactions:
