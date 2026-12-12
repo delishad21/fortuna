@@ -103,7 +103,7 @@ test("rules decide before the assistant's suggestion; a disagreement becomes a q
     }
   }));
 
-test("an unknown card is a question; only an entry naming nothing gets an account Fortuna creates", () =>
+test("an unknown card, account name or no account at all is a question; Fortuna makes up no account", () =>
   withChatDb(async (db) => {
     const { user } = await setup(db, "review-accounts");
     await db.accountIdentifier.create({ data: { userId: user.id, accountIdentifier: "4265-****-****-4591", label: "UOB One" } });
@@ -158,20 +158,60 @@ test("an unknown card is a question; only an entry naming nothing gets an accoun
       assert.equal(third.body.transaction.accountId, created.id);
       assert.deepEqual(third.body.transaction.questions, []);
 
-      // Neither account nor card: the fallback still makes one shared unassigned account.
-      const bare = await call("POST", "", writer, entry("a-4", { account: undefined, amountOut: 2 }));
-      assert.equal(bare.body.transaction.account, "Assistant: no account");
-      assert.equal(bare.body.accountCreated.autoCreated, true);
-      assert.ok(bare.body.transaction.reviewReasons.includes("new_account"));
+      // An account name alone that matches nothing: no account is made up either.
+      const accountsBefore = await db.financialAccount.count({ where: { userId: user.id } });
+      const named = await call("POST", "", writer, entry("a-5", { account: undefined, accountName: "PayLah! Wallet" }));
+      assert.equal(named.status, 201);
+      assert.equal(named.body.accountCreated, undefined);
+      assert.equal(named.body.transaction.accountId, null);
+      assert.ok(named.body.transaction.reviewReasons.includes("unknown_account"));
+      const [byName] = named.body.transaction.questions;
+      assert.equal(byName.key, "unknown_account_name:paylah! wallet");
+      assert.ok(byName.options.some((option: any) => option.id === "new_account:other"));
+      const dbs = await db.financialAccount.findFirstOrThrow({ where: { userId: user.id, name: "DBS Savings" } });
+      assert.ok(byName.options.some((option: any) => option.id === `link:${dbs.id}`));
 
-      // Merging it into a real account moves its entries.
+      // Neither account, card nor name: each entry asks for itself.
+      const bare = await call("POST", "", writer, entry("a-4", { account: undefined, amountOut: 2 }));
+      const other = await call("POST", "", writer, entry("a-6", { account: undefined, amountOut: 3 }));
+      assert.equal(bare.body.accountCreated, undefined);
+      assert.equal(bare.body.transaction.accountId, null);
+      assert.ok(bare.body.transaction.reviewReasons.includes("unknown_account"));
+      assert.ok(!bare.body.transaction.reviewReasons.includes("new_account"));
+      assert.equal(bare.body.transaction.questions[0].key, "no_account:a-4");
+      assert.equal(other.body.transaction.questions[0].key, "no_account:a-6");
+      assert.equal(await db.financialAccount.count({ where: { userId: user.id } }), accountsBefore);
+
+      // Answering books only that entry, and adds no entry source for a bare sender.
+      const sourcesBefore = await db.transactionSource.count({ where: { userId: user.id } });
+      const placed = await call("POST", "/review/questions/answer", reviewer, {
+        transactionId: bare.body.transaction.id,
+        questionId: bare.body.transaction.questions[0].id,
+        option: `link:${dbs.id}`,
+      });
+      assert.equal(placed.status, 200, JSON.stringify(placed.body));
+      assert.equal(placed.body.transaction.accountId, dbs.id);
+      assert.equal((await db.transaction.findFirstOrThrow({ where: { userId: user.id, externalId: "a-6" } })).accountId, null);
+      assert.equal(await db.transactionSource.count({ where: { userId: user.id } }), sourcesBefore);
+
+      // An unassigned account made before this still merges into a real account.
+      await db.financialAccount.create({
+        data: {
+          userId: user.id,
+          name: "Unassigned assistant entries",
+          autoCreated: true,
+          identifiers: { create: { userId: user.id, accountIdentifier: "Assistant: no account" } },
+        },
+      });
+      const legacy = await call("POST", "", writer, entry("a-7", { account: "Assistant: no account", amountOut: 2 }));
+      assert.ok(legacy.body.transaction.reviewReasons.includes("new_account"));
       const merged = await call("POST", `/review/accounts/${encodeURIComponent("Assistant: no account")}/merge`, reviewer, {
         into: "DBS Savings",
         confirmed: true,
       });
       assert.equal(merged.status, 200);
       assert.equal(merged.body.transactionsMoved, 1);
-      const moved = await db.transaction.findFirstOrThrow({ where: { userId: user.id, externalId: "a-4" } });
+      const moved = await db.transaction.findFirstOrThrow({ where: { userId: user.id, externalId: "a-7" } });
       assert.equal(moved.accountIdentifier, "DBS 123");
       assert.ok(!moved.reviewReasons.includes("new_account"));
     } finally {
@@ -414,8 +454,16 @@ test("the apps' To review screen works the same queue as the trusted frontend", 
     const app = { "x-internal-service-token": "review-test-internal", "x-authenticated-user-id": user.id, "Content-Type": "application/json" };
     const { server, call } = await serve(db);
     try {
-      // An unknown account name is a question now; the queue still finds the entry by account once booked.
-      const created = await call("POST", "", writer, entry("f-1", { account: undefined }));
+      // An account Fortuna made up before it asked instead: the queue finds its entries by account.
+      await db.financialAccount.create({
+        data: {
+          userId: user.id,
+          name: "Unassigned assistant entries",
+          autoCreated: true,
+          identifiers: { create: { userId: user.id, accountIdentifier: "Assistant: no account" } },
+        },
+      });
+      const created = await call("POST", "", writer, entry("f-1", { account: "Assistant: no account" }));
       assert.equal(created.status, 201);
       const autoAccountId = created.body.transaction.accountId;
       assert.ok(autoAccountId);

@@ -38,7 +38,7 @@ export const REVIEW_REASON_LABELS: Record<string, string> = {
   possible_duplicate: "Possible duplicate",
   question: "Question",
   low_confidence: "Unsure",
-  unknown_account: "Unknown card",
+  unknown_account: "Unknown account",
   rule_undone: "Rule undone",
   sgd_amount: "SGD amount",
 };

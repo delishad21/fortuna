@@ -163,8 +163,9 @@ async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: 
 
   // The message's channel becomes an entry source for the new card or account.
   let source: { id: string } | null = null;
+  // Only with a card or identifier to tell it by: a sender alone would claim all its messages.
   const report = same.flatMap((row) => row.sourceReports).find((item) => !item.sourceId && item.kind !== "other");
-  if (report) {
+  if (report && (context.last4 || context.identifier)) {
     const parsed = parseExternalId(report.externalId);
     const sender =
       parsed.kind === "notification" ? parsed.package : (record(report.facts).sender as string | undefined) ?? null;

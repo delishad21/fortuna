@@ -106,8 +106,12 @@ export type ResolvedAccount = {
   unknown: UnknownAccount | null;
 };
 
-/** What an entry said about a card or account Fortuna doesn't know. */
-export type UnknownAccount = { last4?: string; identifier?: string; name?: string };
+/**
+ * What an entry said about a card or account Fortuna doesn't know. entry (its
+ * externalId) is set only when it named nothing at all: that question is the
+ * entry's own, so answering it moves no other entry.
+ */
+export type UnknownAccount = { last4?: string; identifier?: string; name?: string; entry?: string };
 
 /**
  * The user's statement identifiers as accounts: each with its account's name
@@ -169,10 +173,11 @@ export async function findAccount(
  * identifier ending in them, each only when exactly one matches. A card or
  * account the entry names that matches nothing is unknown: the entry is
  * booked to no account and a question asks where it belongs (a card under an
- * existing account, a new account, or linking the identifier to one), unless
- * unknown is "create" (then Fortuna creates it, flagged autoCreated, as it
- * used to). Only when the entry names neither does Fortuna fall back to one
- * shared unassigned account it creates itself.
+ * existing account, a new account, or linking the identifier to one). So does
+ * an entry naming only an account name that matches nothing, or nothing at
+ * all. Only when unknown is "create" does Fortuna create the account itself,
+ * flagged autoCreated, as it used to (one shared unassigned account for an
+ * entry naming nothing).
  */
 export async function resolveAccount(
   userId: string,
@@ -254,8 +259,8 @@ export async function resolveAccount(
     if (named) return found(named);
   }
 
-  // Something usable that matches nothing: ask where it belongs.
-  if (unknown === "ask" && (card?.last4 || account?.trim()))
+  // Nothing matched (or nothing was named): ask where it belongs.
+  if (unknown === "ask")
     return {
       accountIdentifier: null,
       accountId: null,
@@ -267,6 +272,7 @@ export async function resolveAccount(
         ...(card?.last4 ? { last4: card.last4 } : {}),
         ...(account?.trim() ? { identifier: account.trim() } : {}),
         ...(accountName?.trim() ? { name: accountName.trim() } : {}),
+        ...(!card?.last4 && !account?.trim() && !accountName?.trim() ? { entry: input.externalId ?? "entry" } : {}),
       },
     };
 
@@ -372,7 +378,34 @@ export async function accountQuestion(userId: string, unknown: UnknownAccount, n
       },
       now,
     );
-  const identifier = unknown.identifier ?? "";
+  if (!unknown.identifier)
+    return unknown.name
+      ? question(
+          {
+            key: `unknown_account_name:${unknown.name.toLowerCase()}`,
+            field: "account",
+            prompt: `The account “${unknown.name}” isn't one Fortuna knows. Which account is it?`,
+            options: [
+              ...accounts.map((account) => ({ id: `link:${account.id}`, label: `It's ${account.name}` })),
+              { id: "new_account:other", label: `New account “${unknown.name}”` },
+            ],
+            source: "unknown_account",
+            context: unknown,
+          },
+          now,
+        )
+      : question(
+          {
+            key: `no_account:${unknown.entry ?? "entry"}`,
+            field: "account",
+            prompt: "The message doesn't say which account this was. Which account is it?",
+            options: accounts.map((account) => ({ id: `link:${account.id}`, label: `It's ${account.name}` })),
+            source: "unknown_account",
+            context: unknown,
+          },
+          now,
+        );
+  const identifier = unknown.identifier;
   return question(
     {
       key: `unknown_account:${identifier.toLowerCase()}`,
