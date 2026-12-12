@@ -386,6 +386,7 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
   const projectionChange = m.projected != null && previous.hasData ? m.projected - previous.spentTotal : null;
   const categories = (m.categories || []) as any[];
   const unreconciled = attention.unreconciledPastMonths;
+  const sgdAmounts = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
   const monthStart = `${m.month}-01`;
   const dayBefore = (() => {
     const d = new Date(`${monthStart}T12:00:00`);
@@ -401,6 +402,22 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
         title="To review"
         subtitle="Entries the assistant logged, waiting for a check"
         value={String(attention.toReview)}
+        chevron
+        onPress={() => navigation.navigate("Review")}
+      />
+    ),
+    sgdAmounts.missing + sgdAmounts.estimated > 0 && (
+      <ListItem
+        key="sgd-amounts"
+        icon="cash-outline"
+        tone="amber"
+        title={sgdAmounts.missing > 0 ? "Without an SGD amount" : "Estimated SGD amounts"}
+        subtitle={
+          sgdAmounts.missing > 0
+            ? `Foreign purchases not counted yet${sgdAmounts.estimated ? ` · ${sgdAmounts.estimated} more estimated` : ""}`
+            : "Confirm them from the bank's app, or the statement fills them in"
+        }
+        value={String(sgdAmounts.missing > 0 ? sgdAmounts.missing : sgdAmounts.estimated)}
         chevron
         onPress={() => navigation.navigate("Review")}
       />

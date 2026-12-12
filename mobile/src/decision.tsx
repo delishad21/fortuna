@@ -1,7 +1,14 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { useApi } from "./api";
-import { Button, fmtDate, Input, KeyValue, money, notice, plural, styles, toast, Txt } from "./ui";
+import { Button, Chips, fmtDate, Input, KeyValue, money, notice, plural, styles, toast, Txt } from "./ui";
+import {
+  formatOriginal,
+  parseSgdAmount,
+  questionEstimate,
+  SGD_ANSWER_SOURCES,
+  type SgdAnswerSource,
+} from "../../frontend/shared/foreignAmounts";
 import { decidedByLabel } from "../../frontend/shared/entrySource";
 import {
   transactionTypeLabel,
@@ -87,6 +94,28 @@ function Question({
   const { call } = useApi();
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  if (question.field === "sgdAmount") {
+    const context = question.context as { originalCurrency?: string; originalAmount?: number } | undefined;
+    return (
+      <SgdAmountEditor
+        title={
+          context?.originalCurrency && context.originalAmount != null
+            ? `${question.prompt} ${formatOriginal(context.originalCurrency, context.originalAmount)} charged`
+            : question.prompt
+        }
+        initial={questionEstimate(question)}
+        onSave={async (amount, source) => {
+          await call("answerReviewQuestion", {
+            transactionId,
+            questionId: question.id,
+            value: amount.toFixed(2),
+            amountSource: source,
+          });
+          await onAnswered();
+        }}
+      />
+    );
+  }
   const answer = async (key: string, body: { option?: string; value?: string }) => {
     setBusy(key);
     try {
@@ -159,6 +188,61 @@ export function Questions({
       {questions.map((q) => (
         <Question key={q.id} transactionId={transactionId} question={q} onAnswered={onAnswered} />
       ))}
+    </View>
+  );
+}
+
+const SOURCE_LABELS = Object.fromEntries(SGD_ANSWER_SOURCES.map((item) => [item.value, item.label]));
+
+/**
+ * The SGD amount of a foreign purchase: a field prefilled with the estimate,
+ * and who gave it (you, the bank's app, or a statement).
+ */
+export function SgdAmountEditor({
+  title,
+  initial,
+  onSave,
+}: {
+  title: string;
+  initial: number | null;
+  onSave: (amount: number, source: SgdAnswerSource) => Promise<any>;
+}) {
+  const [value, setValue] = useState(initial ? initial.toFixed(2) : "");
+  const [source, setSource] = useState<SgdAnswerSource>("user");
+  const [busy, setBusy] = useState(false);
+  const amount = parseSgdAmount(value);
+  const save = async () => {
+    if (!amount) return;
+    setBusy(true);
+    try {
+      await onSave(amount, source);
+      toast("SGD amount saved");
+    } catch (error) {
+      notice(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <Txt size={14} bold>
+        {title}
+      </Txt>
+      <View style={[styles.row, { gap: 6, alignItems: "flex-end" }]}>
+        <View style={{ flex: 1 }}>
+          <Input value={value} onChangeText={setValue} placeholder="0.00" keyboardType="decimal-pad" />
+        </View>
+        <Button title="Save" compact loading={busy} disabled={busy || !amount} onPress={() => void save()} />
+      </View>
+      <Chips
+        values={SGD_ANSWER_SOURCES.map((item) => item.value)}
+        value={source}
+        labels={SOURCE_LABELS}
+        onChange={(next) => setSource(next as SgdAnswerSource)}
+      />
+      <Txt muted size={12}>
+        {initial ? "Prefilled with Fortuna's estimate from your own transactions in that currency." : "Nothing to estimate it from yet; it counts as nothing until it's filled in."}
+      </Txt>
     </View>
   );
 }

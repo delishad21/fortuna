@@ -31,6 +31,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { entrySourceLabel, reconciledLabel } from "../../frontend/shared/entrySource";
+import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 
 const light = {
   bg: "#F3F4F6",
@@ -2182,6 +2183,10 @@ export function TransactionRow({
   const paidFor = !tripEntry && (item.reimbursablePerson?.name || item.reimbursable?.person);
   if (paidFor) badges.push({ label: `For ${paidFor}`, tone: "purple" });
   if (!tripEntry && item.reviewStatus === "to_review") badges.unshift({ label: "To review", tone: "amber" });
+  // A foreign purchase whose SGD amount is Fortuna's estimate, or not known yet.
+  const foreign = !tripEntry && item.originalCurrency && item.originalAmount != null;
+  const missingAmount = foreign && item.sgdAmountStatus === "missing";
+  if (foreign && item.sgdAmountStatus === "estimated") badges.push({ label: "Estimated", tone: "amber" });
   // Where a ledger row came from, ticked once a statement has confirmed it.
   const source = !tripEntry && item.entrySource ? entrySourceLabel(item.entrySource) : null;
   const amount = tripEntry ? item.localAmount : income ? item.amountIn : item.amountOut;
@@ -2250,9 +2255,13 @@ export function TransactionRow({
           size={14}
           style={{ color: internal ? colors.muted : income ? colors.green : colors.red }}
         >
-          {income ? "+" : "-"}
-          {moneyCode(amount, currency)}
+          {missingAmount ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(amount, currency)}`}
         </Txt>
+        {foreign && (
+          <Txt muted size={11}>
+            {formatOriginal(item.originalCurrency, item.originalAmount)}
+          </Txt>
+        )}
         {tripEntry && baseCurrency && item.baseAmount != null && item.localCurrency !== baseCurrency && (
           <Txt muted size={11}>
             {moneyCode(item.baseAmount, baseCurrency)}

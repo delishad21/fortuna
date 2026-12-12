@@ -54,11 +54,18 @@ import {
 } from "./ui";
 import { shareCsv } from "./sharing";
 import { ReimbursableSection, ReimbursableSheet } from "./reimbursables";
-import { DecisionBlock } from "./decision";
+import { DecisionBlock, SgdAmountEditor } from "./decision";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
 import { accountDisplay, accountName } from "../../frontend/shared/accounts";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
 import { monthOfRange, monthOptions, monthRange } from "../../frontend/shared/months";
+import {
+  isAmountMissing,
+  isAmountUnknown,
+  isEstimated,
+  originalAmountText,
+  sgdAmountNote,
+} from "../../frontend/shared/foreignAmounts";
 import {
   ENTRY_SOURCES,
   ENTRY_SOURCE_LABELS,
@@ -703,10 +710,16 @@ export function TransactionScreen({ navigation, route }: any) {
               </Txt>
             )}
           </View>
-          <Txt mono size={20} style={{ color: kind === "internal" ? colors.muted : income ? colors.green : colors.red }}>
-            {income ? "+" : "-"}
-            {moneyCode(income ? amountIn : amountOut, t.currency || "SGD")}
-          </Txt>
+          <View style={{ alignItems: "flex-end", gap: 2 }}>
+            <Txt mono size={20} style={{ color: kind === "internal" ? colors.muted : income ? colors.green : colors.red }}>
+              {isAmountMissing(t) ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(income ? amountIn : amountOut, t.currency || "SGD")}`}
+            </Txt>
+            {!!originalAmountText(t) && (
+              <Txt muted size={12}>
+                {originalAmountText(t)}
+              </Txt>
+            )}
+          </View>
         </View>
         <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
           <Dot color={category?.color || colors.faint} size={8} />
@@ -719,8 +732,39 @@ export function TransactionScreen({ navigation, route }: any) {
           {t.metadata?.splitFromTransactionId && <Pill tone="amber" label="Split" />}
           {!!t.entrySource && <EntrySourcePill entrySource={t.entrySource} reconciled={t.reconciled} />}
           {t.reviewStatus === "to_review" && <Pill tone="amber" label="To review" />}
+          {isEstimated(t) && <Pill tone="amber" label="Estimated" />}
+          {isAmountMissing(t) && <Pill tone="amber" label="No SGD amount" />}
         </View>
       </Card>
+      {!!t.originalCurrency && (
+        <Section title="SGD amount">
+          <Card style={{ gap: 12 }}>
+            <KeyValue label="Charged" mono value={originalAmountText(t)} />
+            {!isAmountMissing(t) && (
+              <KeyValue label={isEstimated(t) ? "SGD (estimated)" : "SGD"} mono value={money(income ? amountIn : amountOut)} />
+            )}
+            {!!sgdAmountNote({ ...t, sgdEstimate: t.metadata?.sgdEstimate }) && (
+              <Txt muted size={12}>
+                {sgdAmountNote({ ...t, sgdEstimate: t.metadata?.sgdEstimate })}
+              </Txt>
+            )}
+            <SgdAmountEditor
+              key={`${t.id}:${t.updatedAt}`}
+              title={isAmountUnknown(t) ? "Enter the SGD amount" : "Change the SGD amount"}
+              initial={income ? amountIn || null : amountOut || null}
+              onSave={async (amount, source) => {
+                await call("correctReviewEntries", {
+                  ids: [t.id],
+                  sgdAmount: amount,
+                  sgdAmountSource: source,
+                  markReviewed: false,
+                });
+                await reload();
+              }}
+            />
+          </Card>
+        </Section>
+      )}
       <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
         {t.reviewStatus === "to_review" && (
           <Button
@@ -927,8 +971,8 @@ export function TransactionScreen({ navigation, route }: any) {
             { key: "description", label: "Description", required: true },
             { key: "label", label: "Label", placeholder: "A friendlier name" },
             { key: "date", label: "Date", type: "date", required: true },
-            { key: "amountIn", label: "Money in", type: "number" },
-            { key: "amountOut", label: "Money out", type: "number" },
+            { key: "amountIn", label: t.originalCurrency ? "Money in (SGD)" : "Money in", type: "number" },
+            { key: "amountOut", label: t.originalCurrency ? "Money out (SGD)" : "Money out", type: "number" },
             {
               key: "categoryId",
               label: "Category",
