@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
 
+from . import citi_credit_card_parser
 from . import csv_parser
 from . import dbs_paylah_parser
 from . import dbs_paylah_new_parser
@@ -15,6 +16,7 @@ from . import youtrip_statement_parser
 
 # Map parser IDs to their respective modules
 PARSER_MAP = {
+    "citi_credit_card_pdf": citi_credit_card_parser.parse,
     "generic_csv": csv_parser.parse,
     "dbs_paylah_statement": dbs_paylah_parser.parse,
     "dbs_paylah_statement_new": dbs_paylah_new_parser.parse,
@@ -40,6 +42,7 @@ PARSER_VERSIONS = {parser_id: _source_version(parse) for parser_id, parse in PAR
 __all__ = [
     "PARSER_MAP",
     "PARSER_VERSIONS",
+    "citi_credit_card_parser",
     "csv_parser",
     "dbs_paylah_parser",
     "dbs_paylah_new_parser",

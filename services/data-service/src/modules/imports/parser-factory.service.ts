@@ -8,6 +8,7 @@ const fail = (status: number, message: string): never => {
   throw Object.assign(new Error(message), { status });
 };
 const builtin = new Set([
+  "citi_credit_card_pdf",
   "generic_csv",
   "dbs_paylah_statement",
   "dbs_paylah_statement_new",

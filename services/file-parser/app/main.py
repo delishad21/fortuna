@@ -148,6 +148,13 @@ def get_parsers():
             "mode": "bank",
         },
         {
+            "id": "citi_credit_card_pdf",
+            "name": "Citi Credit Card Statement",
+            "fileType": "pdf",
+            "description": "Parser for Citibank Singapore credit card statements (Citi Cash Back+), including payments, credits and conversion fees",
+            "mode": "bank",
+        },
+        {
             "id": "uob_one_credit_card_pdf",
             "name": "UOB One Credit Card Statement",
             "fileType": "pdf",
