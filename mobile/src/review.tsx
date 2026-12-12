@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Platform, RefreshControl, View } from "react-native";
 import { useApi, usePaged, useResource } from "./api";
 import {
@@ -307,6 +307,7 @@ function CorrectSheet({
 export function ReviewScreen({ navigation }: any) {
   const { call } = useApi();
   const [status, setStatus] = useState("to_review");
+  const [showFilters, setShowFilters] = useState(false);
   const [reason, setReason] = useState("");
   const [source, setSource] = useState("");
   const [account, setAccount] = useState("");
@@ -331,6 +332,7 @@ export function ReviewScreen({ navigation }: any) {
     [filters],
     50,
   );
+  useEffect(() => { setSelected([]); setSelecting(false); }, [status, reason, source, account]);
   const byId = useMemo(() => new Map((accounts.data || []).map((a) => [a.id, a])), [accounts.data]);
   const chosen = queue.items.filter((e) => selected.includes(e.id));
   const toggle = (id: string) =>
@@ -400,6 +402,9 @@ export function ReviewScreen({ navigation }: any) {
     >
       <NewRules rules={counts.data?.newRules || []} onChanged={reload} />
       <NewAccounts accounts={accounts.data || []} onChanged={reload} />
+      <Button title={showFilters ? "Hide filters" : `Filters${status !== "to_review" || reason || source || account ? " · active" : ""}`} compact secondary onPress={() => setShowFilters(!showFilters)} />
+      {showFilters && (
+        <View style={{ gap: 10 }}>
       <Chips values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
       <Chips
         values={["", ...REVIEW_REASONS]}
@@ -434,6 +439,8 @@ export function ReviewScreen({ navigation }: any) {
           />
         </View>
       </View>
+        </View>
+      )}
       <State loading={queue.loading} error={queue.error} reload={queue.reload} data={queue.loaded || null} />
       {queue.loaded && (
         <Section
@@ -443,7 +450,7 @@ export function ReviewScreen({ navigation }: any) {
         >
           {queue.items.length === 0 ? (
             <Card>
-              <Empty icon="checkmark-done-outline" title={status === "to_review" ? "Nothing waiting for review" : "No entries"} />
+              <Empty icon="checkmark-done-outline" title={status === "to_review" && !reason && !source && !account ? "Nothing waiting for review" : "No entries match these filters"} />
             </Card>
           ) : (
             <Card style={{ paddingVertical: 6, gap: 0 }}>

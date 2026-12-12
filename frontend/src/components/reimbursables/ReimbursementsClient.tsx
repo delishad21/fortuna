@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import {
@@ -39,27 +39,34 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const requestId = useRef(0);
 
   const fail = (err: unknown, fallback: string) => setError(err instanceof Error ? err.message : fallback);
 
   const loadPerson = useCallback(async (id: string, items: "open" | "all") => {
+    const request = ++requestId.current;
     if (!id) {
       setDetail(null);
       setProposals([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
+    setError(null);
+    setDetail(null);
+    setProposals([]);
     try {
       const [balance, repayments] = await Promise.all([
         getOutstandingReimbursements({ person: id, items }),
         getRepaymentProposals({ person: id }),
       ]);
+      if (request !== requestId.current) return;
       setDetail(balance.people[0] || null);
       setProposals(repayments.proposals);
     } catch (err) {
-      fail(err, "Failed to load");
+      if (request === requestId.current) fail(err, "Failed to load");
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, []);
 
@@ -103,9 +110,7 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
 
       <Card className="flex flex-col gap-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-dark-5 dark:text-dark-6">
-            Owed to you in total: <span className="font-semibold tabular-nums text-dark dark:text-white">{formatCurrency(summary.outstanding)}</span>
-          </p>
+          <div><p className="text-sm text-dark-5 dark:text-dark-6">Total owed to you</p><p className="text-2xl font-semibold tabular-nums text-dark dark:text-white">{formatCurrency(summary.outstanding)}</p></div>
           <Link
             href={`/reimbursements/backfill${detail ? `?person=${encodeURIComponent(detail.person.name)}` : ""}`}
             className="text-sm font-medium text-primary"
@@ -119,6 +124,7 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
               key={entry.person.id}
               type="button"
               onClick={() => setPersonId(entry.person.id)}
+              aria-pressed={entry.person.id === personId}
               className={cn(
                 "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition",
                 entry.person.id === personId
@@ -130,7 +136,7 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
               <span className="tabular-nums text-xs">{formatCurrency(entry.outstanding)}</span>
             </button>
           ))}
-          <div className="flex items-center gap-2">
+          <details className="w-full"><summary className="cursor-pointer text-sm font-medium text-primary">Add someone</summary><div className="mt-2 flex items-center gap-2">
             <div className="w-44">
               <TextInput
                 value={newName}
@@ -144,7 +150,7 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
             <Button variant="secondary" size="sm" disabled={!newName.trim()} onClick={() => void addPerson()}>
               Add
             </Button>
-          </div>
+          </div></details>
         </div>
         {summary.people.length === 0 ? (
           <p className="text-sm text-dark-5 dark:text-dark-6">
@@ -153,6 +159,7 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
         ) : null}
       </Card>
 
+      {loading && !detail ? <p role="status" className="text-sm text-dark-5">Loading balance…</p> : error && !detail && personId ? <button type="button" className="self-start text-sm font-medium text-primary" onClick={() => void loadPerson(personId, show)}>Retry loading balance</button> : null}
       {detail ? (
         <div className={cn("flex flex-col gap-6", loading && "opacity-60")}>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -184,35 +191,6 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
               </div>
             </SectionCard>
           ) : null}
-
-          <SectionCard title="By month">
-            {detail.months.length === 0 ? (
-              <EmptyText>Nothing marked for {detail.person.name} yet.</EmptyText>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    <th className="py-2 font-semibold">Month</th>
-                    <th className="py-2 text-right font-semibold">Spent for them</th>
-                    <th className="py-2 text-right font-semibold">Repaid</th>
-                    <th className="py-2 text-right font-semibold">Outstanding</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stroke dark:divide-stroke-dark">
-                  {[...detail.months].reverse().map((month) => (
-                    <tr key={month.month} className="text-dark dark:text-white">
-                      <td className="py-2">{formatMonth(month.month)}</td>
-                      <td className="py-2 text-right tabular-nums">{formatCurrency(month.owed)}</td>
-                      <td className="py-2 text-right tabular-nums text-green">{formatCurrency(month.repaid)}</td>
-                      <td className={cn("py-2 text-right font-medium tabular-nums", month.outstanding > 0.005 && "text-primary")}>
-                        {formatCurrency(month.outstanding)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </SectionCard>
 
           <SectionCard
             title={show === "open" ? "Open items" : "All items"}
@@ -271,6 +249,39 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
             )}
           </SectionCard>
 
+          <details className="rounded-lg border border-stroke p-4 dark:border-stroke-dark"><summary className="cursor-pointer text-sm font-semibold">Monthly breakdown</summary>
+          <SectionCard title="By month">
+            {detail.months.length === 0 ? (
+              <EmptyText>Nothing marked for {detail.person.name} yet.</EmptyText>
+            ) : (
+              <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <th className="py-2 font-semibold">Month</th>
+                    <th className="py-2 text-right font-semibold">Spent for them</th>
+                    <th className="py-2 text-right font-semibold">Repaid</th>
+                    <th className="py-2 text-right font-semibold">Outstanding</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stroke dark:divide-stroke-dark">
+                  {[...detail.months].reverse().map((month) => (
+                    <tr key={month.month} className="text-dark dark:text-white">
+                      <td className="py-2">{formatMonth(month.month)}</td>
+                      <td className="py-2 text-right tabular-nums">{formatCurrency(month.owed)}</td>
+                      <td className="py-2 text-right tabular-nums text-green">{formatCurrency(month.repaid)}</td>
+                      <td className={cn("py-2 text-right font-medium tabular-nums", month.outstanding > 0.005 && "text-primary")}>
+                        {formatCurrency(month.outstanding)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            )}
+          </SectionCard>
+
+          </details>
+
+          <details className="rounded-lg border border-stroke p-4 dark:border-stroke-dark"><summary className="cursor-pointer text-sm font-semibold">Manage names</summary>
           <PersonSettings
             key={detail.person.id}
             balance={detail}
@@ -283,6 +294,7 @@ export function ReimbursementsClient({ initial }: { initial: OutstandingReimburs
             }}
             onError={(err) => fail(err, "Failed to save")}
           />
+          </details>
         </div>
       ) : null}
     </div>

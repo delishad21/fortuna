@@ -323,6 +323,7 @@ export function ReimbursementsScreen({ navigation }: any) {
   const { call } = useApi();
   const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { items: "none" });
   const [name, setName] = useState("");
+  const [adding, setAdding] = useState(false);
   const add = async () => {
     if (!name.trim()) return;
     try {
@@ -366,10 +367,11 @@ export function ReimbursementsScreen({ navigation }: any) {
               </Card>
             )}
           </Section>
-          <Section title="Add someone">
+          <Button title={adding ? "Cancel" : "Add someone"} compact secondary onPress={() => setAdding(!adding)} />
+          {adding && <Section title="Add someone">
             <Input value={name} onChangeText={setName} placeholder="Name, e.g. Madeline" autoCapitalize="words" onSubmitEditing={() => void add()} />
             <Button title="Add" compact secondary disabled={!name.trim()} style={{ alignSelf: "flex-start" }} onPress={() => void add()} />
-          </Section>
+          </Section>}
         </>
       )}
     </Screen>
@@ -381,6 +383,8 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
   const { call } = useApi();
   const id = route.params.id;
   const [show, setShow] = useState<"open" | "all">("open");
+  const [showMonths, setShowMonths] = useState(false);
+  const [showNames, setShowNames] = useState(false);
   const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { person: id, items: show });
   const proposals = useResource<{ proposals: RepaymentProposalWithRepayment[] }>("getRepaymentProposals", { person: id });
   const balance = data.data?.people[0];
@@ -407,6 +411,7 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
         <Stat label={`${person.name} owes`} value={money(balance.outstanding)} tone={balance.outstanding > 0 ? "purple" : undefined} detail={plural(balance.openItems, "open item")} />
         <Stat label="Repaid" value={money(balance.repaid)} tone="green" detail={`of ${money(balance.owed)} spent for them`} />
       </StatGrid>
+      {proposals.error && <State {...proposals} />}
       {!!proposals.data?.proposals.length && (
         <Section title="Possible repayments">
           {proposals.data.proposals.map((proposal) => (
@@ -424,26 +429,6 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
           ))}
         </Section>
       )}
-      <Section title="By month">
-        {balance.months.length ? (
-          <Group>
-            {[...balance.months].reverse().map((month) => (
-              <ListItem
-                key={month.month}
-                icon="calendar-outline"
-                title={fmtMonth(month.month)}
-                subtitle={`${money(month.owed)} spent · ${money(month.repaid)} repaid`}
-                value={money(month.outstanding)}
-                valueTone={month.outstanding > 0.005 ? "purple" : undefined}
-              />
-            ))}
-          </Group>
-        ) : (
-          <Card>
-            <Empty icon="receipt-outline" title={`Nothing marked for ${person.name} yet`} />
-          </Card>
-        )}
-      </Section>
       <Section title={show === "open" ? "Open items" : "All items"}>
         <Segmented values={["open", "all"]} labels={{ open: "Open", all: "All" }} value={show} onChange={(v) => setShow(v as "open" | "all")} />
         {balance.items?.length ? (
@@ -467,6 +452,31 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
           </Card>
         )}
       </Section>
+      <Button title={showMonths ? "Hide monthly breakdown" : "Monthly breakdown"} compact secondary onPress={() => setShowMonths(!showMonths)} />
+      {showMonths && (
+      <Section title="By month">
+        {balance.months.length ? (
+          <Group>
+            {[...balance.months].reverse().map((month) => (
+              <ListItem
+                key={month.month}
+                icon="calendar-outline"
+                title={fmtMonth(month.month)}
+                subtitle={`${money(month.owed)} spent · ${money(month.repaid)} repaid`}
+                value={money(month.outstanding)}
+                valueTone={month.outstanding > 0.005 ? "purple" : undefined}
+              />
+            ))}
+          </Group>
+        ) : (
+          <Card>
+            <Empty icon="receipt-outline" title={`Nothing marked for ${person.name} yet`} />
+          </Card>
+        )}
+      </Section>
+      )}
+      <Button title={showNames ? "Hide names" : "Manage names"} compact secondary onPress={() => setShowNames(!showNames)} />
+      {showNames && (
       <Section title="Names" hint="Money in naming them, or one of these other names (e.g. the full name on a PayNow transfer), is offered as their repayment.">
         <Input label="Name" value={name} onChangeText={setName} />
         <Input label="Other names" value={aliases} onChangeText={setAliases} placeholder="Separated by commas" autoCapitalize="characters" />
@@ -513,6 +523,7 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
           </View>
         </View>
       </Section>
+      )}
     </Screen>
   );
 }

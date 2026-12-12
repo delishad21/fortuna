@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, ChevronDown, X } from "lucide-react";
 import { getAccounts } from "@/app/actions/accounts";
@@ -81,6 +81,7 @@ export function ReviewClient({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const requestId = useRef(0);
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const autoCreated = accounts.filter((account) => account.autoCreated);
@@ -88,17 +89,19 @@ export function ReviewClient({
   const fail = (err: unknown, fallback: string) => setError(err instanceof Error ? err.message : fallback);
 
   const load = async (next: ReviewQueueFilters, append = false) => {
+    const request = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
       const result = await getReviewQueue({ ...next, limit: PAGE, offset: append ? rows.length : 0 });
+      if (request !== requestId.current) return;
       setQueue(result);
       setRows((previous) => (append ? [...previous, ...result.transactions] : result.transactions));
       if (!append) setSelected(new Set());
     } catch (err) {
-      fail(err, "Failed to load the queue");
+      if (request === requestId.current) fail(err, "Failed to load the queue");
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   };
 
@@ -191,8 +194,9 @@ export function ReviewClient({
         </SectionCard>
       ) : null}
 
-      <Card className="flex flex-col gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3">
+      <details className="rounded-lg border border-stroke bg-white p-4 dark:border-stroke-dark dark:bg-dark-2">
+        <summary className="cursor-pointer text-sm font-semibold text-dark dark:text-white">Filters {filters.status !== "to_review" || filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length ? "· active" : ""}</summary>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
           <div className="w-40">
             <Select
               value={filters.status || "to_review"}
@@ -246,13 +250,14 @@ export function ReviewClient({
             </button>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {REVIEW_REASONS.map((reason) => {
             const active = reasonFilter.includes(reason);
             return (
               <button
                 key={reason}
                 type="button"
+                aria-pressed={active}
                 onClick={() =>
                   changeFilters({
                     reasons: active ? reasonFilter.filter((item) => item !== reason) : [...reasonFilter, reason],
@@ -271,7 +276,7 @@ export function ReviewClient({
             );
           })}
         </div>
-      </Card>
+      </details>
 
       {selectedRows.length > 0 ? (
         <BulkCorrection
@@ -306,8 +311,12 @@ export function ReviewClient({
         }
         className={cn(loading && "opacity-60")}
       >
-        {rows.length === 0 ? (
-          filters.status === "to_review" && !reasonFilter.length ? (
+        {error && rows.length === 0 ? (
+          <button type="button" className="text-sm font-medium text-primary" onClick={() => void load(filters)}>Retry loading entries</button>
+        ) : loading && rows.length === 0 ? (
+          <EmptyText>Loading entries…</EmptyText>
+        ) : rows.length === 0 ? (
+          filters.status === "to_review" && !reasonFilter.length && !filters.account && !filters.entrySource && !filters.dateFrom && !filters.dateTo ? (
             <div className="flex items-center gap-3 rounded-lg bg-green/5 p-4">
               <CheckCircle2 className="size-6 shrink-0 text-green" />
               <p className="text-sm text-dark dark:text-white">Nothing waits for review.</p>
@@ -378,12 +387,12 @@ function ReviewRow({
   const original = originalAmountText(row);
   const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
   return (
-    <div className={cn("flex items-start gap-3 py-3", selected && "bg-primary/5")}>
+    <div className={cn("flex flex-wrap items-start gap-3 py-3", selected && "bg-primary/5")}>
       <div className="pt-2.5">
         <Checkbox checked={selected} onChange={onSelect} aria-label={`Select ${row.label || row.description}`} />
       </div>
       <TransactionAvatar transaction={row} size={36} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-[calc(100%-6rem)]">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-dark dark:text-white">{row.label || row.description}</p>
@@ -467,6 +476,7 @@ function ReviewRow({
             <button
               type="button"
               onClick={() => setOpen((value) => !value)}
+              aria-expanded={open}
               className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary"
             >
               {open ? "Hide details" : "Details"}
@@ -487,7 +497,7 @@ function ReviewRow({
         ) : null}
       </div>
       {row.reviewStatus === "to_review" ? (
-        <Button variant="secondary" size="sm" disabled={disabled} onClick={onMarkReviewed}>
+        <Button className="ml-auto" variant="secondary" size="sm" disabled={disabled} onClick={onMarkReviewed}>
           Mark reviewed
         </Button>
       ) : null}
