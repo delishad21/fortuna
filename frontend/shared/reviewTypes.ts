@@ -1,6 +1,7 @@
 /** The review queue as the apps get it (data-service publicEntry and TransactionReview.queue). */
 import type { EntrySource, ReviewStatus } from "./entrySource";
 import type { ReimbursableFlag, RepaymentProposal } from "./reimbursables";
+import type { SgdAmountSource, SgdAmountStatus, SgdEstimate } from "./foreignAmounts";
 
 export const REVIEW_REASONS = [
   "no_rule_matched",
@@ -11,6 +12,7 @@ export const REVIEW_REASONS = [
   "low_confidence",
   "unknown_account",
   "rule_undone",
+  "sgd_amount",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -84,7 +86,8 @@ export interface EntryQuestion {
   options: { id: string; label: string }[];
   /** A free answer is accepted besides the options. */
   allowOther?: boolean;
-  source: "rule_conflict" | "amount_range" | "unknown_account" | "assistant";
+  /** sgd_amount: field sgdAmount, context { originalCurrency, originalAmount, estimate }. */
+  source: "rule_conflict" | "amount_range" | "unknown_account" | "sgd_amount" | "assistant";
   ruleId?: string;
   context?: Record<string, unknown>;
   createdAt: string;
@@ -156,6 +159,13 @@ export interface ReviewEntry {
   amountIn: number | null;
   amountOut: number | null;
   currency: string;
+  /** A foreign purchase: what was charged in its own currency; amountIn/amountOut are SGD. */
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  /** known, estimated (amountIn/amountOut is Fortuna's estimate) or missing (both empty). */
+  sgdAmountStatus?: SgdAmountStatus;
+  sgdAmountSource?: SgdAmountSource | null;
+  sgdEstimate?: SgdEstimate | null;
   category: { id: string; name: string; color: string; icon: string | null } | null;
   /** The statement identifier. */
   account: string | null;

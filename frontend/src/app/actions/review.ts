@@ -3,6 +3,7 @@
 import { auth } from "@/lib/actionAuth";
 import { dataServiceRequest } from "@/lib/dataService";
 import type { PublicRule, ReviewEntry, ReviewQueue, ReviewQueueFilters } from "@/lib/reviewTypes";
+import type { SgdAnswerSource } from "@/lib/foreignAmounts";
 
 /**
  * The To review screen on web and phone. It calls data-service's
@@ -47,6 +48,9 @@ export async function correctReviewEntries(input: {
   /** Account id, statement identifier or name of an existing account. */
   account?: string;
   label?: string | null;
+  /** The SGD amount of one foreign entry; it becomes known. */
+  sgdAmount?: number;
+  sgdAmountSource?: SgdAnswerSource;
   markReviewed?: boolean;
   createRule?: { matchValue: string; name?: string; accountOnly?: boolean };
 }): Promise<{ transactions: ReviewEntry[]; rule?: { id: string; name: string } }> {
@@ -84,6 +88,8 @@ export async function answerReviewQuestion(input: {
   questionId: string;
   option?: string;
   value?: string;
+  /** For an "SGD amount?" answer: who gave it. */
+  amountSource?: SgdAnswerSource;
   markReviewed?: boolean;
 }) {
   return call<{

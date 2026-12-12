@@ -54,6 +54,8 @@ export type DailyOverviewData = {
     uncategorizedCount: number;
     unreconciledPastMonths: { count: number; months: Array<{ month: string; count: number }> };
     stagedImports: number;
+    /** Foreign purchases with no SGD amount yet (left out of the totals) and with an estimated one. */
+    sgdAmounts?: { missing: number; estimated: number };
   };
   hasTransactions: boolean;
 };
@@ -211,11 +213,24 @@ function NeedsAttention({
 }) {
   const accounts = attention.autoCreatedAccounts;
   const unreconciled = attention.unreconciledPastMonths;
+  const sgdAmounts = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
   const rows = [
     attention.toReview > 0 && {
       key: "review",
       title: `${plural(attention.toReview, "entry", "entries")} to review`,
       helper: "Check the category and account Fortuna chose",
+      href: "/review",
+    },
+    sgdAmounts.missing + sgdAmounts.estimated > 0 && {
+      key: "sgd-amounts",
+      title:
+        sgdAmounts.missing > 0
+          ? `${plural(sgdAmounts.missing, "foreign purchase")} without an SGD amount`
+          : `${plural(sgdAmounts.estimated, "estimated SGD amount")} to confirm`,
+      helper:
+        sgdAmounts.missing > 0
+          ? `Not counted in your spending yet${sgdAmounts.estimated ? ` · ${sgdAmounts.estimated} more estimated` : ""}`
+          : "From the bank's app, or the statement fills them in",
       href: "/review",
     },
     accounts.length > 0 && {

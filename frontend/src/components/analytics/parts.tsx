@@ -363,6 +363,10 @@ export type CardSource = CompactTransaction & {
   linkage?: TransactionCardTransaction["linkage"];
   originalAmountIn?: number | null;
   originalAmountOut?: number | null;
+  /** A foreign purchase (not the stored amounts above): what was charged there. */
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  sgdAmountStatus?: string | null;
 };
 
 export type AccountInfo = { accountIdentifier: string; label?: string | null; color: string };
@@ -394,6 +398,9 @@ export const toCardTransaction = (tx: CardSource): TransactionCardTransaction =>
   imageId: tx.imageId ?? null,
   category: tx.category || undefined,
   linkage: tx.linkage ?? null,
+  originalCurrency: tx.originalCurrency ?? null,
+  originalAmount: tx.originalAmount ?? null,
+  sgdAmountStatus: tx.sgdAmountStatus ?? null,
 });
 
 export const accountMaps = (accounts: AccountInfo[]) => ({

@@ -20,6 +20,8 @@ import {
   type SplitTransactionChildInput,
 } from "@/components/transactions/SplitTransactionModal";
 
+import { isAmountUnknown, isEstimated, originalAmountText, sgdAmountNote } from "@/lib/foreignAmounts";
+
 interface Transaction {
   id: string;
   date: string;
@@ -60,6 +62,11 @@ interface Transaction {
   reimbursableShare?: string | number | null;
   reimbursableNote?: string | null;
   reimbursablePerson?: { id: string; name: string } | null;
+  /** A foreign purchase: what was charged there, and whether the SGD amount is known. */
+  originalCurrency?: string | null;
+  originalAmount?: string | number | null;
+  sgdAmountStatus?: string | null;
+  sgdAmountSource?: string | null;
   linkedTransactions?: {
     reimburses: Array<{
       id: string;
@@ -569,6 +576,20 @@ export function EditTransactionModal({
               />
             </div>
           </div>
+          {originalAmountText(transaction) ? (
+            <div className="-mt-2 flex flex-wrap items-center gap-2 text-xs text-dark-5 dark:text-dark-6">
+              <span>Charged {originalAmountText(transaction)}; the amounts above are SGD.</span>
+              {isAmountUnknown(transaction) ? (
+                <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300">
+                  {isEstimated(transaction) ? "Estimated" : "SGD amount missing"}
+                </span>
+              ) : null}
+              <span>
+                {sgdAmountNote({ ...transaction, sgdEstimate: transaction.metadata?.sgdEstimate })}
+                {isAmountUnknown(transaction) ? " Enter the SGD amount from your bank's app or statement to confirm it." : ""}
+              </span>
+            </div>
+          ) : null}
 
           {/* Balance */}
           <div>

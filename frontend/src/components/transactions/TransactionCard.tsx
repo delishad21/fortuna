@@ -25,6 +25,7 @@ import {
   reviewReasonsText,
   classificationLabel,
 } from "@/lib/entrySource";
+import { isAmountMissing, isEstimated, originalAmountText } from "@/lib/foreignAmounts";
 
 export interface TransactionLinkage {
   type: "internal" | "reimbursement" | "reimbursed";
@@ -73,6 +74,10 @@ export interface TransactionCardTransaction {
   cardId?: string | null;
   /** Merchant logo or receipt; shown instead of the category icon. */
   imageId?: string | null;
+  /** A foreign purchase: what was charged there; amountIn/amountOut are SGD (maybe estimated or missing). */
+  originalCurrency?: string | null;
+  originalAmount?: string | number | null;
+  sgdAmountStatus?: string | null;
   account?: { id: string; name: string; color: string } | null;
   card?: Pick<AccountCard, "id" | "last4" | "network" | "nickname"> | null;
   category?: {
@@ -404,9 +409,25 @@ export function TransactionCard({
                       : "text-red dark:text-red-light"
                 }`}
               >
-                {isIncome ? "+" : "-"}
-                {formatAmount(Math.abs(amount))}
+                {isAmountMissing(transaction) ? (
+                  "SGD ?"
+                ) : (
+                  <>
+                    {isIncome ? "+" : "-"}
+                    {formatAmount(Math.abs(amount))}
+                  </>
+                )}
               </div>
+              {originalAmountText(transaction) ? (
+                <div className="text-xs text-dark-5 dark:text-dark-6">
+                  {originalAmountText(transaction)}
+                  {isEstimated(transaction) ? (
+                    <span className="ml-1.5 inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300">
+                      Estimated
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
               {transaction.secondaryAmount && transaction.secondaryAmount.value > 0 && (
                 <div
                   className={`text-xs ${

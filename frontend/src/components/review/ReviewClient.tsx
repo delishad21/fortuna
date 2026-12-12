@@ -39,6 +39,16 @@ import {
   type ReviewReason,
 } from "@/lib/reviewTypes";
 import { cn } from "@/lib/utils";
+import {
+  SGD_ANSWER_SOURCES,
+  formatOriginal,
+  isAmountMissing,
+  isEstimated,
+  originalAmountText,
+  parseSgdAmount,
+  questionEstimate,
+  type SgdAnswerSource,
+} from "@/lib/foreignAmounts";
 import { RepaymentProposalCard } from "@/components/reimbursables/RepaymentProposalCard";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
 import { setTransactionsReimbursable } from "@/app/actions/reimbursables";
@@ -365,6 +375,7 @@ function ReviewRow({
   const [open, setOpen] = useState(false);
   const hasDetails = Boolean(row.decision || row.classification || row.merchant || row.transactionType);
   const income = (row.amountIn ?? 0) > 0;
+  const original = originalAmountText(row);
   const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
   return (
     <div className={cn("flex items-start gap-3 py-3", selected && "bg-primary/5")}>
@@ -378,9 +389,21 @@ function ReviewRow({
             <p className="truncate text-sm font-medium text-dark dark:text-white">{row.label || row.description}</p>
             {row.label ? <p className="truncate text-xs text-dark-5 dark:text-dark-6">{row.description}</p> : null}
           </div>
-          <span className={cn("shrink-0 text-sm font-semibold tabular-nums", income ? "text-green" : "text-red")}>
-            {income ? `+${formatCurrency(row.amountIn ?? 0)}` : `-${formatCurrency(row.amountOut ?? 0)}`}
-          </span>
+          <div className="shrink-0 text-right">
+            <span className={cn("text-sm font-semibold tabular-nums", income ? "text-green" : "text-red")}>
+              {isAmountMissing(row)
+                ? "SGD ?"
+                : income
+                  ? `+${formatCurrency(row.amountIn ?? 0)}`
+                  : `-${formatCurrency(row.amountOut ?? 0)}`}
+            </span>
+            {original ? (
+              <p className="text-xs tabular-nums text-dark-5 dark:text-dark-6">
+                {original}
+                {isEstimated(row) ? " · estimated" : ""}
+              </p>
+            ) : null}
+          </div>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-5 dark:text-dark-6">
           <span>{formatDay(row.date, "d MMM yyyy")}{row.time ? ` ${row.time}` : ""}</span>
@@ -739,6 +762,17 @@ function QuestionPrompt({
   const [other, setOther] = useState("");
   const [saving, setSaving] = useState(false);
 
+  if (question.field === "sgdAmount")
+    return (
+      <SgdAmountPrompt
+        transactionId={transactionId}
+        question={question}
+        disabled={disabled}
+        onAnswered={onAnswered}
+        onError={onError}
+      />
+    );
+
   const answer = async (choice: { option: string } | { value: string }) => {
     setSaving(true);
     try {
@@ -785,6 +819,92 @@ function QuestionPrompt({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * "SGD amount?" on a foreign purchase: the amount field, prefilled with the
+ * estimate, and who gave it (you, the bank's app, or a statement).
+ */
+function SgdAmountPrompt({
+  transactionId,
+  question,
+  disabled,
+  onAnswered,
+  onError,
+}: {
+  transactionId: string;
+  question: EntryQuestion;
+  disabled: boolean;
+  onAnswered: () => Promise<void>;
+  onError: (err: unknown) => void;
+}) {
+  const estimate = questionEstimate(question);
+  const [value, setValue] = useState(estimate ? estimate.toFixed(2) : "");
+  const [source, setSource] = useState<SgdAnswerSource>("user");
+  const [saving, setSaving] = useState(false);
+  const amount = parseSgdAmount(value);
+  const context = question.context as { originalCurrency?: string; originalAmount?: number } | undefined;
+  const original =
+    context?.originalCurrency && context.originalAmount != null
+      ? formatOriginal(context.originalCurrency, context.originalAmount)
+      : null;
+
+  const save = async () => {
+    if (!amount) return;
+    setSaving(true);
+    try {
+      await answerReviewQuestion({ transactionId, questionId: question.id, value: amount.toFixed(2), amountSource: source });
+      await onAnswered();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      className="flex flex-col gap-1.5 rounded-lg border border-stroke p-2.5 dark:border-dark-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <p className="text-sm text-dark dark:text-white">
+        {question.prompt}
+        {original ? <span className="text-dark-5 dark:text-dark-6"> {original} charged</span> : null}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-32">
+          <TextInput
+            value={value}
+            size="sm"
+            inputMode="decimal"
+            placeholder="0.00"
+            onChange={(event) => setValue(event.target.value)}
+            aria-label="SGD amount"
+          />
+        </div>
+        <div className="w-36">
+          <Select
+            value={source}
+            size="sm"
+            options={SGD_ANSWER_SOURCES}
+            onChange={(value) => setSource(value as SgdAnswerSource)}
+            buttonClassName="w-full min-w-0"
+          />
+        </div>
+        <Button type="submit" variant="secondary" size="sm" disabled={disabled || saving || !amount}>
+          Save
+        </Button>
+      </div>
+      {estimate ? (
+        <p className="text-xs text-dark-5 dark:text-dark-6">Prefilled with Fortuna&apos;s estimate from your own {context?.originalCurrency ?? ""} transactions.</p>
+      ) : (
+        <p className="text-xs text-dark-5 dark:text-dark-6">Nothing to estimate it from yet; it counts as nothing until it&apos;s filled in.</p>
+      )}
+    </form>
   );
 }
 
