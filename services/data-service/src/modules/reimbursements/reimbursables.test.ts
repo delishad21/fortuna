@@ -13,12 +13,16 @@ import {
   summarizeBalance,
 } from "./reimbursables.core";
 import {
+  allocateRepayment,
   applyBackfill,
   backfillProposal,
   clearReimbursable,
   confirmRepayment,
+  listRepayments,
   outstanding,
+  repaymentCandidates,
   setReimbursable,
+  unlinkRepayment,
 } from "./reimbursables.service";
 import { auditLinks } from "./links.queries";
 import { replaceLinks, runInTransaction } from "./links.service";
@@ -342,5 +346,57 @@ test("the backfill proposes without writing, and Apply writes only what was kept
       assert.deepEqual(again.items.map((item) => item.transactionId).sort(), [old.id, outing.id].sort());
       assert.equal(again.alreadyMarked, 3);
       assert.equal(again.links.length, 0);
+    }),
+  ));
+
+test("a repayment is pointed at the expense it was for, replacing the oldest-first guess", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, tx } = await seed(db);
+      // Many small owed rides, one larger expense not marked owed (a Grab on a card).
+      const rides = [];
+      for (let day = 1; day <= 9; day += 1)
+        rides.push(await tx({ description: "SimplyGo", label: "MRT/Bus", amountOut: 2.5 + day / 10, date: new Date(`2026-10-0${day}`) }));
+      const grab = await tx({ description: "GRAB* A-123", label: "Grab", amountOut: 31.5, date: new Date("2026-10-20"), accountIdentifier: "UOB" });
+      await setReimbursable(user.id, { ids: rides.map((ride) => ride.id), person: "Madeline", createPerson: true }, actor);
+      await db.reimbursementPerson.updateMany({ where: { userId: user.id }, data: { aliases: ["LEE MADELINE"] } });
+      const repayment = await tx({ description: "PAYNOW FROM LEE MADELINE", label: "Reimbursement from Madeline for Grab", amountIn: 28, date: new Date("2026-10-25") });
+
+      // Unlinked, it is only the oldest-first guess.
+      let list = (await listRepayments(user.id, { person: "Madeline" })).repayments;
+      assert.equal(list.length, 1);
+      assert.equal(list[0].proposal?.match, "oldest_first");
+      assert.equal(list[0].links.length, 0);
+
+      // Searching finds the unmarked expense; the person's own list does not.
+      const own = await repaymentCandidates(user.id, { transactionId: repayment.id, person: "Madeline" });
+      assert.equal(own.candidates.length, 9);
+      const found = await repaymentCandidates(user.id, { transactionId: repayment.id, person: "Madeline", query: "grab" });
+      assert.deepEqual(found.candidates.map((item) => [item.id, item.owedBy, item.room]), [[grab.id, null, 31.5]]);
+
+      // Linking it marks it owed for the amount applied, in one step.
+      await allocateRepayment(user.id, { transactionId: repayment.id, person: "Madeline", allocations: [{ transactionId: grab.id, amount: 28 }] }, actor);
+      const marked = await db.transaction.findUniqueOrThrow({ where: { id: grab.id } });
+      assert.equal(marked.reimbursablePersonId, (await db.reimbursementPerson.findFirstOrThrow({ where: { userId: user.id } })).id);
+      assert.equal(Number(marked.reimbursableAmount), 28);
+      assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 1);
+      list = (await listRepayments(user.id, { person: "Madeline" })).repayments;
+      assert.deepEqual(list[0].links.map((link) => [link.transactionId, link.amount]), [[grab.id, 28]]);
+      assert.equal(list[0].proposal, null);
+      assert.equal((await outstanding(user.id, { person: "Madeline" })).people[0].repaid, 28);
+
+      // Changing it replaces the links; an over-large amount is refused and changes nothing.
+      await assert.rejects(
+        allocateRepayment(user.id, { transactionId: repayment.id, person: "Madeline", allocations: [{ transactionId: rides[0].id, amount: 5 }] }, actor),
+        /left to pay back/,
+      );
+      assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 1);
+      await allocateRepayment(user.id, { transactionId: repayment.id, person: "Madeline", allocations: [{ transactionId: rides[0].id, amount: 2.6 }, { transactionId: grab.id, amount: 25.4 }] }, actor);
+      assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 2);
+
+      // Removing the allocation puts it back to unmatched.
+      assert.deepEqual(await unlinkRepayment(user.id, repayment.id, actor), { removed: 2 });
+      assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 0);
+      assert.deepEqual((await auditLinks({ userId: user.id })).findings, []);
     }),
   ));

@@ -5,6 +5,7 @@ import { ArrowDownLeft, Link2 } from "lucide-react";
 import { confirmRepaymentLinks } from "@/app/actions/reimbursables";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
+import { RepaymentPicker } from "./RepaymentPicker";
 import { MATCH_LABELS, type RepaymentProposal } from "@/lib/reimbursables";
 
 /**
@@ -26,6 +27,8 @@ export function RepaymentProposalCard({
   onError: (err: unknown) => void;
 }) {
   const [saving, setSaving] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const onChange = () => setChanging(true);
   const total = proposal.links.reduce((sum, link) => sum + link.amount, 0);
 
   const confirm = async () => {
@@ -54,6 +57,30 @@ export function RepaymentProposalCard({
 
   return (
     <div className="overflow-hidden rounded-lg border border-primary/30 bg-primary/5">
+      {changing ? (
+        <RepaymentPicker
+          repayment={{
+            id: proposal.transactionId,
+            date: repayment?.date ?? "",
+            name: repayment ? repayment.label || repayment.description : `Payment from ${proposal.person.name}`,
+            amountIn: repayment?.amountIn ?? proposal.available,
+          }}
+          person={proposal.person}
+          initial={proposal.links.map((link) => ({
+            transactionId: link.transactionId,
+            date: link.date,
+            name: link.label || link.description,
+            amount: link.amount,
+            room: link.outstanding,
+            marksOwed: false,
+          }))}
+          onClose={() => setChanging(false)}
+          onSaved={async (message) => {
+            setChanging(false);
+            await onConfirmed(message);
+          }}
+        />
+      ) : null}
       {repayment ? (
         <div className="flex items-center gap-3 border-b border-primary/15 px-4 py-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-green/15 text-green">
@@ -76,10 +103,23 @@ export function RepaymentProposalCard({
             </span>
             <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">{MATCH_LABELS[proposal.match]}</span>
           </p>
-          <Button size="sm" disabled={saving} onClick={() => void confirm()}>
-            {saving ? "Confirming…" : "Confirm"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" disabled={saving} onClick={onChange}>
+              What was this for?
+            </Button>
+            <Button size="sm" disabled={saving} onClick={() => void confirm()}>
+              {saving ? "Confirming…" : "Confirm"}
+            </Button>
+          </div>
         </div>
+        <p className="-mt-1 flex flex-wrap items-center gap-2 text-sm text-dark-5 dark:text-dark-6">
+          <span>
+            Matched automatically to {proposal.links.length} item{proposal.links.length === 1 ? "" : "s"}. Not what you meant?
+          </span>
+          <button type="button" onClick={onChange} className="font-medium text-primary hover:underline">
+            Change
+          </button>
+        </p>
         <ul className="flex flex-col gap-2.5">
           {proposal.links.map((link) => {
             const partial = link.amount < link.outstanding - 0.005;

@@ -7,6 +7,7 @@ import { authenticatedUserId, requireAccountAuth, requireAccountAuthAnyOf } from
 import { EntryError, type EntryActor } from "../transactions/assistant-entries.service";
 import { LinkError } from "./links.core";
 import {
+  allocateRepayment,
   applyBackfill,
   backfillProposal,
   clearReimbursable,
@@ -14,9 +15,12 @@ import {
   createPerson,
   deletePerson,
   listPeople,
+  listRepayments,
   listRepaymentProposals,
   outstanding,
+  repaymentCandidates,
   setReimbursable,
+  unlinkRepayment,
   updatePerson,
 } from "./reimbursables.service";
 
@@ -63,6 +67,9 @@ const SetSchema = z
 const LinksSchema = z.array(z.object({ transactionId: z.string().min(1), amount: z.number().positive() }).strict()).min(1).max(200);
 const ConfirmSchema = z
   .object({ transactionId: z.string().min(1), links: LinksSchema, markReviewed: z.boolean().optional() })
+  .strict();
+const AllocateSchema = z
+  .object({ transactionId: z.string().min(1), person: z.string().trim().min(1).max(120), allocations: LinksSchema, markReviewed: z.boolean().optional() })
   .strict();
 const BackfillApplySchema = z
   .object({
@@ -155,6 +162,38 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   }));
   router.post("/proposals/confirm", write, handle(async (request) =>
     confirmRepayment(authenticatedUserId(request), ConfirmSchema.parse(request.body), actor(request)),
+  ));
+
+  router.get("/repayments", read, handle(async (request) => {
+    const days = text(request.query.days);
+    return listRepayments(authenticatedUserId(request), {
+      person: text(request.query.person),
+      days: days ? z.coerce.number().int().min(1).max(3650).parse(days) : undefined,
+    });
+  }));
+  router.get("/repayments/candidates", read, handle(async (request) => {
+    const transactionId = text(request.query.transactionId);
+    const person = text(request.query.person);
+    if (!transactionId || !person) throw new EntryError(400, "transactionId and person are required");
+    const dateFrom = text(request.query.dateFrom);
+    const dateTo = text(request.query.dateTo);
+    if (dateFrom) day.parse(dateFrom);
+    if (dateTo) day.parse(dateTo);
+    const limit = text(request.query.limit);
+    return repaymentCandidates(authenticatedUserId(request), {
+      transactionId,
+      person,
+      query: text(request.query.query),
+      dateFrom,
+      dateTo,
+      limit: limit ? z.coerce.number().int().min(1).max(200).parse(limit) : undefined,
+    });
+  }));
+  router.post("/repayments/allocate", write, handle(async (request) =>
+    allocateRepayment(authenticatedUserId(request), AllocateSchema.parse(request.body), actor(request)),
+  ));
+  router.post("/repayments/unlink", write, handle(async (request) =>
+    unlinkRepayment(authenticatedUserId(request), z.object({ transactionId: z.string().min(1) }).strict().parse(request.body).transactionId, actor(request)),
   ));
 
   router.get("/backfill", read, handle(async (request) => {

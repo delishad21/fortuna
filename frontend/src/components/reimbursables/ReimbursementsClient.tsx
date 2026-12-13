@@ -9,6 +9,8 @@ import {
   deleteReimbursementPerson,
   getOutstandingReimbursements,
   getRepaymentProposals,
+  getRepayments,
+  unlinkRepayment,
   setTransactionsReimbursable,
   updateReimbursementPerson,
 } from "@/app/actions/reimbursables";
@@ -19,12 +21,15 @@ import { Segmented, formatCurrency, formatDay } from "@/components/analytics/par
 import { EntryTable, type EditableEntry } from "@/components/entries/EntryTable";
 import { RepaymentProposalCard } from "./RepaymentProposalCard";
 import { ReimbursableEditor } from "./ReimbursableEditor";
+import { RepaymentPicker, type PickedItem } from "./RepaymentPicker";
 import {
+  describeRepaymentMatch,
   describeShare,
   type OutstandingReimbursements,
   type PersonBalance,
   type ReimbursableItem,
   type RepaymentProposalWithRepayment,
+  type RepaymentRow,
 } from "@/lib/reimbursables";
 import { cn } from "@/lib/utils";
 
@@ -71,6 +76,8 @@ const toEntry = (item: ReimbursableItem): EditableEntry => ({
 export function ReimbursementsClient({ initial, categories = [] }: { initial: OutstandingReimbursements; categories?: Category[] }) {
   const [summary, setSummary] = useState(initial);
   const [proposals, setProposals] = useState<RepaymentProposalWithRepayment[] | null>(null);
+  const [repayments, setRepayments] = useState<RepaymentRow[]>([]);
+  const [picking, setPicking] = useState<PickerTarget | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -81,12 +88,14 @@ export function ReimbursementsClient({ initial, categories = [] }: { initial: Ou
   /** Balances and repayments again, without closing what is open. */
   const reload = useCallback(async () => {
     try {
-      const [balances, repayments] = await Promise.all([
+      const [balances, waitingRepayments, received] = await Promise.all([
         getOutstandingReimbursements({ items: "all" }),
         getRepaymentProposals(),
+        getRepayments().catch(() => ({ repayments: [] as RepaymentRow[] })),
       ]);
       setSummary(balances);
-      setProposals(repayments.proposals);
+      setProposals(waitingRepayments.proposals);
+      setRepayments(received.repayments);
     } catch (err) {
       fail(err, "Failed to load");
     }
@@ -96,6 +105,9 @@ export function ReimbursementsClient({ initial, categories = [] }: { initial: Ou
     getRepaymentProposals()
       .then((result) => setProposals(result.proposals))
       .catch(() => setProposals([]));
+    getRepayments()
+      .then((result) => setRepayments(result.repayments))
+      .catch(() => setRepayments([]));
   }, []);
 
   const done = async (message?: string) => {
@@ -219,6 +231,8 @@ export function ReimbursementsClient({ initial, categories = [] }: { initial: Ou
                 key={balance.person.id}
                 balance={balance}
                 categories={categories}
+                repayments={repayments.filter((row) => row.person?.id === balance.person.id && (row.links.length > 0 || !row.proposal))}
+                onPick={(row) => setPicking(targetOfRow(row))}
                 open={expanded === balance.person.id}
                 onToggle={() => setOpenId(expanded === balance.person.id ? "" : balance.person.id)}
                 onChanged={done}
@@ -230,13 +244,43 @@ export function ReimbursementsClient({ initial, categories = [] }: { initial: Ou
           </section>
         </>
       )}
+      {picking ? (
+        <RepaymentPicker
+          repayment={picking.repayment}
+          person={picking.person}
+          initial={picking.initial}
+          onClose={() => setPicking(null)}
+          onSaved={async (message) => {
+            setPicking(null);
+            await done(message);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
+type PickerTarget = { repayment: { id: string; date: string; name: string; amountIn: number }; person: { id: string; name: string }; initial: PickedItem[] };
+
+/** The picker for a repayment already linked (or with nothing linked), starting from its links. */
+const targetOfRow = (row: RepaymentRow): PickerTarget => ({
+  repayment: { id: row.repayment.id, date: row.repayment.date, name: row.repayment.label || row.repayment.description, amountIn: row.repayment.amountIn },
+  person: row.person as { id: string; name: string },
+  initial: (row.links.length ? row.links : (row.proposal?.links ?? []).map((link) => ({ ...link, personId: row.person?.id ?? null }))).map((link) => ({
+    transactionId: link.transactionId,
+    date: link.date,
+    name: link.label || link.description,
+    amount: link.amount,
+    room: link.owed,
+    marksOwed: false,
+  })),
+});
+
 function PersonCard({
   balance,
   categories,
+  repayments,
+  onPick,
   open,
   onToggle,
   onChanged,
@@ -246,6 +290,8 @@ function PersonCard({
 }: {
   balance: PersonBalance;
   categories: Category[];
+  repayments: RepaymentRow[];
+  onPick: (row: RepaymentRow) => void;
   open: boolean;
   onToggle: () => void;
   onChanged: (message?: string) => Promise<void>;
@@ -373,6 +419,15 @@ function PersonCard({
               ) : null;
             }}
           />
+          {repayments.length ? (
+            <RepaymentsReceived
+              name={balance.person.name}
+              repayments={repayments}
+              onPick={onPick}
+              onChanged={onChanged}
+              onError={(err) => onError(err, "Failed to remove")}
+            />
+          ) : null}
           <details className="group rounded-lg border border-stroke dark:border-dark-3">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-dark dark:text-white">
               <span>Names {balance.person.name} pays with</span>
@@ -391,6 +446,73 @@ function PersonCard({
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/** What they paid you: each repayment, what it paid back, and how to change or undo that. */
+function RepaymentsReceived({
+  name,
+  repayments,
+  onPick,
+  onChanged,
+  onError,
+}: {
+  name: string;
+  repayments: RepaymentRow[];
+  onPick: (row: RepaymentRow) => void;
+  onChanged: (message?: string) => Promise<void>;
+  onError: (err: unknown) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const remove = async (row: RepaymentRow) => {
+    if (!window.confirm(`Take this payment off ${row.links.length === 1 ? "the item" : "the items"} it paid back? They will be owed again.`)) return;
+    setBusy(row.repayment.id);
+    try {
+      await unlinkRepayment(row.repayment.id);
+      await onChanged("Allocation removed. The payment is not linked to anything now.");
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section aria-label={`Payments from ${name}`} className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold text-dark dark:text-white">Payments from {name}</h3>
+      <ul className="flex flex-col divide-y divide-stroke rounded-lg border border-stroke dark:divide-dark-3 dark:border-dark-3">
+        {repayments.map((row) => {
+          const linked = row.links.length > 0;
+          return (
+            <li key={row.repayment.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-[14rem] flex-1">
+                <p className="truncate text-sm font-medium text-dark dark:text-white">
+                  {row.repayment.label || row.repayment.description}
+                  <span className="text-xs font-normal text-dark-5 dark:text-dark-6"> · {formatDay(row.repayment.date, "d MMM yyyy")}</span>
+                </p>
+                <p className="truncate text-xs text-dark-5 dark:text-dark-6">
+                  {describeRepaymentMatch(row)}
+                  {linked && row.links.length > 1
+                    ? `: ${row.links.slice(0, 2).map((link) => link.label || link.description).join(", ")}${row.links.length > 2 ? ` and ${row.links.length - 2} more` : ""}`
+                    : ""}
+                  {row.unlinked > SETTLED && linked ? ` · ${formatCurrency(row.unlinked)} not linked` : ""}
+                </p>
+              </div>
+              <span className="shrink-0 font-semibold tabular-nums text-green">+{formatCurrency(row.repayment.amountIn)}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => onPick(row)}>
+                  {linked ? "Change" : "What was this for?"}
+                </Button>
+                {linked ? (
+                  <Button size="sm" variant="ghost" disabled={busy === row.repayment.id} onClick={() => void remove(row)}>
+                    Remove allocation
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

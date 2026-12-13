@@ -119,6 +119,55 @@ export interface RepaymentProposalWithRepayment extends RepaymentProposal {
   repayment: { id: string; date: string; description: string; label: string | null; amountIn: number; reviewStatus: string };
 }
 
+/** Money in that is, or may be, a repayment: what it is saved as paying back, or the guess made for it. */
+export interface RepaymentRow {
+  repayment: { id: string; date: string; description: string; label: string | null; amountIn: number; reviewStatus: string };
+  person: { id: string; name: string } | null;
+  links: Array<{ transactionId: string; date: string; description: string; label: string | null; amount: number; owed: number; personId: string | null }>;
+  linked: number;
+  unlinked: number;
+  /** The automatic match offered while nothing is linked. */
+  proposal: RepaymentProposal | null;
+}
+
+/** An expense a repayment can be pointed at, owed or not. */
+export interface RepaymentCandidate {
+  id: string;
+  date: string;
+  description: string;
+  label: string | null;
+  category: { id: string; name: string; color: string } | null;
+  amountOut: number;
+  owedBy: { id: string; name: string } | null;
+  owed: number;
+  /** What this repayment already puts on it. */
+  linkedHere: number;
+  /** The most this repayment can put on it. */
+  room: number;
+  blocked: string | null;
+}
+
+export interface RepaymentCandidates {
+  person: ReimbursementPerson;
+  searched: boolean;
+  candidates: RepaymentCandidate[];
+}
+
+/** What a repayment's row says about where it goes. */
+export const describeRepaymentMatch = (row: Pick<RepaymentRow, "links" | "proposal">) => {
+  if (row.links.length) {
+    const first = row.links[0];
+    return row.links.length === 1
+      ? `Paid back ${first.label || first.description}`
+      : `Paid back ${row.links.length} items`;
+  }
+  if (row.proposal) {
+    const count = row.proposal.links.length;
+    return `Matched automatically to ${count} item${count === 1 ? "" : "s"}`;
+  }
+  return "Not linked to anything";
+};
+
 export interface BackfillItem {
   transactionId: string;
   date: string;

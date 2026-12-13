@@ -36,6 +36,7 @@ import {
 } from "./ui";
 import {
   MATCH_LABELS,
+  describeRepaymentMatch,
   describeShare,
   flagFromRow,
   isShareError,
@@ -50,7 +51,10 @@ import {
   type PersonBalance,
   type ReimbursableFlag,
   type ReimbursableSummary,
+  type RepaymentCandidate,
+  type RepaymentCandidates,
   type RepaymentProposal,
+  type RepaymentRow,
   type RepaymentProposalWithRepayment,
   type ShareMode,
 } from "../../frontend/shared/reimbursables";
@@ -235,6 +239,253 @@ export function ReimbursableSection({ transaction, onChanged }: { transaction: a
   );
 }
 
+type PickedItem = { transactionId: string; date: string; name: string; amount: number; room: number; marksOwed: boolean };
+type PickerTarget = { repayment: { id: string; date: string; name: string; amountIn: number }; person: { id: string; name: string }; initial: PickedItem[] };
+
+/** The picker for a repayment that is already linked (or has nothing linked), starting from its links or the automatic guess. */
+const targetOfRow = (row: RepaymentRow): PickerTarget => ({
+  repayment: { id: row.repayment.id, date: row.repayment.date, name: row.repayment.label || row.repayment.description, amountIn: row.repayment.amountIn },
+  person: row.person as { id: string; name: string },
+  initial: (row.links.length ? row.links.map((link) => ({ ...link, room: link.owed })) : (row.proposal?.links ?? []).map((link) => ({ ...link, room: link.outstanding }))).map((link) => ({
+    transactionId: link.transactionId,
+    date: link.date,
+    name: link.label || link.description,
+    amount: link.amount,
+    room: link.room,
+    marksOwed: false,
+  })),
+});
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * "What was this for?": choose the expenses a repayment paid back and how much
+ * went to each. Lists the person's owed items; a search finds any expense by
+ * merchant, date or amount, including one not yet marked as owed (saving marks
+ * it owed by the person for the amount applied).
+ */
+export function RepaymentSheet({ target, onClose, onSaved }: { target: PickerTarget | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const { call } = useApi();
+  const { colors } = useTheme();
+  const [picked, setPicked] = useState<Record<string, PickedItem>>({});
+  const [text, setText] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [results, setResults] = useState<RepaymentCandidates | null>(null);
+  const [saving, setSaving] = useState(false);
+  const targetId = target?.repayment.id;
+  useEffect(() => {
+    if (!target) return;
+    setPicked(Object.fromEntries(target.initial.map((item) => [item.transactionId, item])));
+    setText(Object.fromEntries(target.initial.map((item) => [item.transactionId, item.amount.toFixed(2)])));
+    setSearch("");
+    setFrom("");
+    setTo("");
+    setResults(null);
+  }, [targetId]);
+  useEffect(() => {
+    if (!target) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      call("getRepaymentCandidates", {
+        transactionId: target.repayment.id,
+        person: target.person.id,
+        query: search.trim(),
+        dateFrom: DAY.test(from) ? from : "",
+        dateTo: DAY.test(to) ? to : "",
+      })
+        .then((result: any) => current && setResults(result))
+        .catch((error: unknown) => current && notice(error));
+    }, search ? 250 : 0);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [targetId, search, from, to]);
+  if (!target) return <Sheet visible={false} onClose={onClose}>{null}</Sheet>;
+  const { repayment, person } = target;
+  const items = Object.values(picked);
+  const amountOf = (id: string) => {
+    const value = Number(text[id]);
+    return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
+  };
+  const total = items.reduce((sum, item) => sum + amountOf(item.transactionId), 0);
+  const left = repayment.amountIn - total;
+  const problem = (() => {
+    if (!items.length) return "Pick what this payment was for";
+    for (const item of items) {
+      const amount = amountOf(item.transactionId);
+      if (!(amount > 0)) return `Enter an amount for ${item.name}`;
+      if (amount > item.room + SETTLED) return `${item.name} can take at most ${money(item.room)}`;
+    }
+    if (Math.round(total * 100) > Math.round(repayment.amountIn * 100)) return `That is ${money(total - repayment.amountIn)} more than the payment`;
+    return null;
+  })();
+  const toggle = (candidate: RepaymentCandidate) => {
+    if (candidate.blocked) return;
+    if (picked[candidate.id]) {
+      setPicked(({ [candidate.id]: _removed, ...rest }) => rest);
+      return;
+    }
+    const amount = Math.max(Math.min(candidate.room, repayment.amountIn - total), 0) || Math.min(candidate.room, repayment.amountIn);
+    setPicked((current) => ({
+      ...current,
+      [candidate.id]: { transactionId: candidate.id, date: candidate.date, name: candidate.label || candidate.description, amount, room: candidate.room, marksOwed: !candidate.owedBy },
+    }));
+    setText((current) => ({ ...current, [candidate.id]: amount.toFixed(2) }));
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      const result: any = await call(
+        "allocateRepayment",
+        repayment.id,
+        person.id,
+        items.map((item) => ({ transactionId: item.transactionId, amount: amountOf(item.transactionId) })),
+      );
+      toast(result.marked ? `Saved · ${plural(result.marked, "item")} marked owed by ${person.name}` : "Saved");
+      onClose();
+      await onSaved();
+    } catch (error) {
+      notice(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Sheet
+      visible
+      onClose={onClose}
+      title="What was this for?"
+      subtitle={`${money(repayment.amountIn)} from ${person.name}${repayment.date ? ` · ${fmtDate(repayment.date, false)}` : ""} · ${repayment.name}`}
+      footer={
+        <View style={{ gap: 8 }}>
+          <Txt muted size={12}>
+            Applied {money(total)} of {money(repayment.amountIn)}
+            {left > SETTLED ? ` · ${money(left)} not linked` : ""}
+            {problem && items.length ? ` · ${problem}` : ""}
+          </Txt>
+          <Button title="Save" loading={saving} disabled={!!problem} onPress={() => void save()} />
+        </View>
+      }
+    >
+      <View style={{ gap: 8 }}>
+        <Txt muted size={13} bold>
+          {items.length ? `Chosen (${items.length})` : "Nothing chosen yet"}
+        </Txt>
+        {items.map((item) => (
+          <View key={item.transactionId} style={[styles.row, { gap: 10, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.line }]}>
+            <View style={{ flex: 1 }}>
+              <Txt size={13} bold numberOfLines={1}>
+                {item.name}
+              </Txt>
+              <Txt muted size={11}>
+                {fmtDate(item.date, false)} · up to {money(item.room)}
+                {item.marksOwed ? ` · will be marked owed by ${person.name}` : ""}
+              </Txt>
+            </View>
+            <View style={{ width: 90 }}>
+              <Input value={text[item.transactionId] ?? ""} onChangeText={(value: string) => setText((current) => ({ ...current, [item.transactionId]: value }))} keyboardType="decimal-pad" />
+            </View>
+            <Pressable accessibilityLabel={`Remove ${item.name}`} onPress={() => setPicked(({ [item.transactionId]: _removed, ...rest }) => rest)}>
+              <Ionicons name="close" size={20} color={colors.faint} />
+            </Pressable>
+          </View>
+        ))}
+      </View>
+      <View style={{ gap: 8 }}>
+        <Txt muted size={13} bold>
+          {results?.searched ? "Search results" : `${person.name}'s owed items`}
+        </Txt>
+        <Input value={search} onChangeText={setSearch} placeholder="Search any expense: merchant, amount (28)" autoCapitalize="none" />
+        <View style={[styles.row, { gap: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Input value={from} onChangeText={setFrom} placeholder="From YYYY-MM-DD" autoCapitalize="none" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input value={to} onChangeText={setTo} placeholder="To YYYY-MM-DD" autoCapitalize="none" />
+          </View>
+        </View>
+        {!results ? (
+          <Txt muted size={13}>
+            Loading…
+          </Txt>
+        ) : !results.candidates.length ? (
+          <Txt muted size={13}>
+            {results.searched ? "No expense matches." : `${person.name} has no owed items. Search for the expense instead.`}
+          </Txt>
+        ) : (
+          results.candidates.map((candidate) => (
+            <Pressable key={candidate.id} accessibilityRole="checkbox" accessibilityState={{ checked: !!picked[candidate.id], disabled: !!candidate.blocked }} disabled={!!candidate.blocked} onPress={() => toggle(candidate)} style={[styles.row, { gap: 10, paddingVertical: 6, opacity: candidate.blocked ? 0.5 : 1 }]}>
+              <Ionicons name={picked[candidate.id] ? "checkbox" : "square-outline"} size={22} color={picked[candidate.id] ? colors.purple : colors.faint} />
+              <View style={{ flex: 1 }}>
+                <Txt size={13} numberOfLines={1}>
+                  {candidate.label || candidate.description}
+                </Txt>
+                <Txt muted size={11}>
+                  {fmtDate(candidate.date, false)} · {candidate.blocked ?? (candidate.owedBy ? `${person.name} owes ${money(candidate.owed)}` : "Not marked as owed yet")}
+                </Txt>
+              </View>
+              <Txt mono size={13}>
+                {money(candidate.amountOut)}
+              </Txt>
+            </Pressable>
+          ))
+        )}
+      </View>
+    </Sheet>
+  );
+}
+
+/** What they paid you: each repayment, what it paid back, and how to change or undo that. */
+function RepaymentsReceived({ name, repayments, onPick, onChanged }: { name: string; repayments: RepaymentRow[]; onPick: (row: RepaymentRow) => void; onChanged: () => void | Promise<void> }) {
+  const { call } = useApi();
+  return (
+    <Section title={`Payments from ${name}`}>
+      {repayments.map((row) => {
+        const linked = row.links.length > 0;
+        return (
+          <Card key={row.repayment.id} style={{ gap: 8 }}>
+            <View style={[styles.between, { gap: 10 }]}>
+              <View style={{ flex: 1 }}>
+                <Txt bold size={14} numberOfLines={1}>
+                  {row.repayment.label || row.repayment.description}
+                </Txt>
+                <Txt muted size={12}>
+                  {fmtDate(row.repayment.date)} · {describeRepaymentMatch(row)}
+                  {linked && row.links.length > 1 ? `: ${row.links.slice(0, 2).map((link) => link.label || link.description).join(", ")}${row.links.length > 2 ? ` and ${row.links.length - 2} more` : ""}` : ""}
+                  {linked && row.unlinked > SETTLED ? ` · ${money(row.unlinked)} not linked` : ""}
+                </Txt>
+              </View>
+              <Txt mono size={15} tone="green">
+                +{money(row.repayment.amountIn)}
+              </Txt>
+            </View>
+            <View style={[styles.row, { gap: 8 }]}>
+              <Button title={linked ? "Change" : "What was this for?"} compact secondary onPress={() => onPick(row)} />
+              {linked && (
+                <Button
+                  title="Remove allocation"
+                  compact
+                  ghost
+                  onPress={() =>
+                    confirm("Remove allocation?", `${linked && row.links.length === 1 ? "The item it paid back is" : "The items it paid back are"} owed again.`, async () => {
+                      await call("unlinkRepayment", row.repayment.id);
+                      toast("Allocation removed");
+                      await onChanged();
+                    }, "Remove")
+                  }
+                />
+              )}
+            </View>
+          </Card>
+        );
+      })}
+    </Section>
+  );
+}
+
 /** Money in that looks like a repayment, with the items it would pay back and Confirm. */
 export function RepaymentProposalCard({
   proposal,
@@ -251,6 +502,7 @@ export function RepaymentProposalCard({
   const { call } = useApi();
   const { colors } = useTheme();
   const [saving, setSaving] = useState(false);
+  const [changing, setChanging] = useState(false);
   const total = proposal.links.reduce((sum, link) => sum + link.amount, 0);
   const notes = [
     proposal.remainingOnItems > 0.005 ? `${money(proposal.remainingOnItems)} stays outstanding on these items` : null,
@@ -283,6 +535,16 @@ export function RepaymentProposalCard({
             Pays back <Txt bold size={14}>{money(total)}</Txt> for <Txt bold size={14}>{proposal.person.name}</Txt>
           </Txt>
           <Pill label={MATCH_LABELS[proposal.match]} tone="purple" />
+          <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
+            <Txt muted size={12}>
+              Matched automatically to {plural(proposal.links.length, "item")}.
+            </Txt>
+            <Pressable accessibilityRole="button" onPress={() => setChanging(true)}>
+              <Txt size={12} bold tone="purple">
+                Change
+              </Txt>
+            </Pressable>
+          </View>
         </View>
         {proposal.links.map((link) => {
           const partial = link.amount < link.outstanding - 0.005;
@@ -309,6 +571,7 @@ export function RepaymentProposalCard({
             {notes.join(" · ")}
           </Txt>
         )}
+        <Button title="What was this for?" compact secondary onPress={() => setChanging(true)} />
         <Button
           title="Confirm"
           compact
@@ -332,6 +595,24 @@ export function RepaymentProposalCard({
           }}
         />
       </View>
+      <RepaymentSheet
+        target={
+          changing
+            ? {
+                repayment: {
+                  id: proposal.transactionId,
+                  date: repayment?.date ?? "",
+                  name: repayment ? repayment.label || repayment.description : `Payment from ${proposal.person.name}`,
+                  amountIn: repayment?.amountIn ?? proposal.available,
+                },
+                person: proposal.person,
+                initial: proposal.links.map((link) => ({ transactionId: link.transactionId, date: link.date, name: link.label || link.description, amount: link.amount, room: link.outstanding, marksOwed: false })),
+              }
+            : null
+        }
+        onClose={() => setChanging(false)}
+        onSaved={onConfirmed}
+      />
     </View>
   );
 }
@@ -520,6 +801,8 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
   const [changing, setChanging] = useState<any>(null);
   const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { person: id, items: "all" });
   const proposals = useResource<{ proposals: RepaymentProposalWithRepayment[] }>("getRepaymentProposals", { person: id });
+  const received = useResource<{ repayments: RepaymentRow[] }>("getRepayments", { person: id });
+  const [picking, setPicking] = useState<PickerTarget | null>(null);
   const { categories, accounts } = useEntryChoices();
   const balance = data.data?.people[0];
   const [name, setName] = useState("");
@@ -530,7 +813,7 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
     setAliases(balance.person.aliases.join(", "));
   }, [balance?.person.id, balance?.person.name, balance?.person.aliases.join(",")]);
   const reload = async () => {
-    await Promise.all([data.reload(), proposals.reload()]);
+    await Promise.all([data.reload(), proposals.reload(), received.reload()]);
   };
   if (!balance)
     return (
@@ -579,6 +862,15 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
           ))}
         </Section>
       )}
+      {!!received.data?.repayments.filter((row) => row.links.length > 0 || !row.proposal).length && (
+        <RepaymentsReceived
+          name={person.name}
+          repayments={received.data.repayments.filter((row) => row.links.length > 0 || !row.proposal)}
+          onPick={(row) => setPicking(targetOfRow(row))}
+          onChanged={reload}
+        />
+      )}
+      <RepaymentSheet target={picking} onClose={() => setPicking(null)} onSaved={reload} />
       <Section title="Items">
         <Segmented
           values={["owed", "paid", "all"]}

@@ -8,7 +8,9 @@ import type {
   PersonBalance,
   ReimbursableShareInput,
   ReimbursementPerson,
+  RepaymentCandidates,
   RepaymentProposalWithRepayment,
+  RepaymentRow,
 } from "@/lib/reimbursables";
 
 /**
@@ -89,6 +91,36 @@ export async function confirmRepaymentLinks(
   markReviewed = true,
 ) {
   return call<{ warnings: string[] }>("/proposals/confirm", "POST", { transactionId, links, markReviewed });
+}
+
+/** Every repayment (money in) with what it is linked to, or the guess made for it. */
+export async function getRepayments(filters: { person?: string; days?: number } = {}) {
+  return call<{ repayments: RepaymentRow[] }>(`/repayments${query(filters)}`);
+}
+
+/** Expenses a repayment could be for: the person's owed items, or any expense matching a search. */
+export async function getRepaymentCandidates(filters: {
+  transactionId: string;
+  person: string;
+  query?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}) {
+  return call<RepaymentCandidates>(`/repayments/candidates${query(filters)}`);
+}
+
+/** Sets exactly what a repayment paid back, marking any expense not yet owed as owed by the person. */
+export async function allocateRepayment(
+  transactionId: string,
+  person: string,
+  allocations: Array<{ transactionId: string; amount: number }>,
+) {
+  return call<{ marked: number; warnings: string[] }>("/repayments/allocate", "POST", { transactionId, person, allocations });
+}
+
+/** Removes everything a repayment was linked to. */
+export async function unlinkRepayment(transactionId: string) {
+  return call<{ removed: number }>("/repayments/unlink", "POST", { transactionId });
 }
 
 /** The backfill for a person: read-only until applyReimbursableBackfill. */

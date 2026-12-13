@@ -682,6 +682,260 @@ export async function confirmRepayment(
   });
 }
 
+// ---------------------------------------------------------------- what a repayment was for
+
+type RepaymentLink = {
+  transactionId: string;
+  date: string;
+  description: string;
+  label: string | null;
+  amount: number;
+  owed: number;
+  personId: string | null;
+};
+
+/**
+ * Money in that is, or may be, a repayment, with what it is saved as paying
+ * back (its links) and, when nothing is linked yet, the proposal Fortuna
+ * would make. A repayment is a person's when its links point at their items,
+ * else when it names them. Unlinked ones are limited to the recent days.
+ */
+export async function listRepayments(userId: string, query: { person?: string; days?: number } = {}) {
+  const person = query.person ? await findPerson(userId, query.person) : null;
+  if (query.person && !person) throw new EntryError(404, `No one called "${query.person}" in your people list`);
+  const since = new Date(Date.now() - (query.days ?? PROPOSAL_DAYS) * 86_400_000);
+  const linked = await prisma.reimbursementLink.findMany({
+    where: { userId, reimbursementTransactionId: { not: null }, expenseTransactionId: { not: null } },
+    include: { expenseTransaction: { select: { id: true, date: true, description: true, label: true, reimbursablePersonId: true, reimbursableAmount: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const linksBy = new Map<string, RepaymentLink[]>();
+  for (const link of linked) {
+    const expense = link.expenseTransaction;
+    if (!expense || !link.reimbursementTransactionId) continue;
+    const list = linksBy.get(link.reimbursementTransactionId) || [];
+    list.push({
+      transactionId: expense.id,
+      date: dayKey(expense.date),
+      description: expense.description,
+      label: expense.label,
+      amount: money(toNumber(link.amount)),
+      owed: money(toNumber(expense.reimbursableAmount)),
+      personId: expense.reimbursablePersonId,
+    });
+    linksBy.set(link.reimbursementTransactionId, list);
+  }
+  const rows = await prisma.transaction.findMany({
+    where: { userId, amountIn: { gt: 0 }, OR: [{ id: { in: [...linksBy.keys()] } }, { date: { gte: since } }] },
+    select: { id: true, date: true, description: true, label: true, amountIn: true, amountOut: true, linkage: true, reviewStatus: true },
+    orderBy: { date: "desc" },
+  });
+  const proposals = await proposeRepayments(userId, rows);
+  const people = await loadPeople(userId, false);
+  const matchers = people.map((item) => ({ person: item, matches: nameMatcher(item) }));
+  const result = [];
+  for (const row of rows) {
+    const links = linksBy.get(row.id) || [];
+    const proposal = proposals.get(row.id) || null;
+    const byLinks = links.find((link) => link.personId)?.personId;
+    const owner =
+      (byLinks ? people.find((item) => item.id === byLinks) : null) ??
+      proposal?.person ??
+      matchers.find((item) => item.matches(row.description, row.label))?.person ??
+      null;
+    if (!owner && !links.length) continue;
+    if (person && owner?.id !== person.id) continue;
+    const total = money(links.reduce((sum, link) => sum + link.amount, 0));
+    result.push({
+      repayment: {
+        id: row.id,
+        date: dayKey(row.date),
+        description: row.description,
+        label: row.label,
+        amountIn: money(toNumber(row.amountIn)),
+        reviewStatus: row.reviewStatus,
+      },
+      person: owner ? { id: owner.id, name: owner.name } : null,
+      links,
+      linked: total,
+      unlinked: money(Math.max(toNumber(row.amountIn) - total, 0)),
+      proposal,
+    });
+  }
+  return { repayments: result };
+}
+
+export type RepaymentCandidatesQuery = {
+  /** The repayment being allocated: its own links count as available again. */
+  transactionId: string;
+  person: string;
+  query?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+};
+
+/**
+ * What a repayment can pay back. Without a search: the person's owed items
+ * (open ones, and those this repayment already covers). With one: any expense
+ * matching it by merchant, date or amount, owed or not, so an expense not yet
+ * marked can be picked and marked in the same step.
+ */
+export async function repaymentCandidates(userId: string, input: RepaymentCandidatesQuery) {
+  const person = await findPerson(userId, input.person);
+  if (!person) throw new EntryError(404, `No one called "${input.person}" in your people list`);
+  const repayment = await prisma.transaction.findFirst({ where: { id: input.transactionId, userId }, select: { id: true } });
+  if (!repayment) throw new EntryError(404, "Repayment not found");
+  const limit = Math.min(Math.max(input.limit ?? 60, 1), 200);
+  const search = input.query?.trim();
+  const dated = input.dateFrom || input.dateTo;
+  const and: Prisma.TransactionWhereInput[] = [{ userId }, { amountOut: { gt: 0 } }];
+  if (search) and.push(buildSearchWhere(search));
+  if (dated)
+    and.push({
+      date: {
+        ...(input.dateFrom ? { gte: new Date(`${input.dateFrom}T00:00:00.000Z`) } : {}),
+        ...(input.dateTo ? { lte: new Date(`${input.dateTo}T23:59:59.999Z`) } : {}),
+      },
+    });
+  if (!search && !dated) and.push({ reimbursablePersonId: person.id });
+  const rows = (
+    await prisma.transaction.findMany({
+      where: { AND: and },
+      include: { category: true, reimbursablePerson: { select: { id: true, name: true } } },
+      orderBy: [{ date: "desc" }, { id: "asc" }],
+      take: limit * 3,
+    })
+  )
+    .filter((row) => {
+      const type = linkageType(row.linkage);
+      return type !== "internal" && type !== "reimbursement";
+    })
+    .slice(0, limit);
+  const links = await prisma.reimbursementLink.findMany({
+    where: { userId, expenseTransactionId: { in: rows.map((row) => row.id) }, reimbursementTransactionId: { not: null } },
+    select: { expenseTransactionId: true, reimbursementTransactionId: true, amount: true },
+  });
+  const items = rows.map((row) => {
+    const mine = links.filter((link) => link.expenseTransactionId === row.id);
+    const here = mine.find((link) => link.reimbursementTransactionId === input.transactionId);
+    const byOthers = money(mine.filter((link) => link !== here).reduce((sum, link) => sum + toNumber(link.amount), 0));
+    const owed = row.reimbursablePersonId ? money(toNumber(row.reimbursableAmount)) : 0;
+    const amountOut = money(toNumber(row.amountOut));
+    const ownedByPerson = row.reimbursablePersonId === person.id;
+    return {
+      id: row.id,
+      date: dayKey(row.date),
+      description: row.description,
+      label: row.label,
+      category: row.category ? { id: row.category.id, name: row.category.name, color: row.category.color } : null,
+      amountOut,
+      /** Owed by this person, owed by someone else, or not marked owed at all. */
+      owedBy: row.reimbursablePerson ? { id: row.reimbursablePerson.id, name: row.reimbursablePerson.name } : null,
+      owed,
+      linkedHere: here ? money(toNumber(here.amount)) : 0,
+      /** The most this repayment can put on it: what is left after other repayments, or the whole expense when it isn't owed yet. */
+      room: !row.reimbursablePersonId ? amountOut : ownedByPerson ? money(Math.max(owed - byOthers, 0)) : 0,
+      blocked: row.reimbursablePersonId && !ownedByPerson ? `Owed by ${row.reimbursablePerson?.name}` : null,
+    };
+  });
+  const open = (item: (typeof items)[number]) => item.linkedHere > EPSILON || item.room > EPSILON;
+  return {
+    person: personView(person),
+    searched: !!(search || dated),
+    candidates: items.filter((item) => item.blocked || open(item)).sort(
+      (a, b) =>
+        Number(b.linkedHere > EPSILON) - Number(a.linkedHere > EPSILON) ||
+        Number(!!a.blocked) - Number(!!b.blocked) ||
+        b.date.localeCompare(a.date),
+    ),
+  };
+}
+
+/**
+ * Sets exactly what a repayment paid back: the given items at the given
+ * amounts, replacing whatever it was linked to (an automatic match, or an
+ * earlier choice). An expense not yet owed by the person is marked owed by
+ * them for the amount applied in the same step. Through the links service,
+ * so limits hold; a failure rolls the whole thing back.
+ */
+export async function allocateRepayment(
+  userId: string,
+  input: { transactionId: string; person: string; allocations: Array<{ transactionId: string; amount: number }>; markReviewed?: boolean },
+  actor: EntryActor,
+) {
+  if (!input.allocations.length) throw new EntryError(400, "Choose at least one item it paid back");
+  const ids = input.allocations.map((item) => item.transactionId);
+  if (new Set(ids).size !== ids.length) throw new EntryError(400, "An item is listed twice");
+  return runInTransaction(async (db) => {
+    const person = await personFor(userId, input.person, false);
+    const before = await prisma.transaction.findFirst({ where: { id: input.transactionId, userId }, include: { category: true } });
+    if (!before) throw new EntryError(404, "Repayment not found");
+    const rows = await prisma.transaction.findMany({ where: { userId, id: { in: ids } }, include: { category: true } });
+    const others = await prisma.reimbursementLink.findMany({
+      where: { userId, expenseTransactionId: { in: ids }, reimbursementTransactionId: { not: input.transactionId } },
+      select: { expenseTransactionId: true, amount: true },
+    });
+    const marked: string[] = [];
+    for (const allocation of input.allocations) {
+      const row = rows.find((item) => item.id === allocation.transactionId);
+      if (!row) throw new EntryError(404, "An item to link was not found");
+      const name = row.label || row.description;
+      const amount = money(allocation.amount);
+      if (row.reimbursablePersonId && row.reimbursablePersonId !== person.id)
+        throw new EntryError(409, `"${name}" is owed by someone else; unmark it first`);
+      if (!row.reimbursablePersonId) {
+        const reason = ineligibleReason(row);
+        if (reason) throw new EntryError(400, `"${name}": ${reason}`);
+        const share = amount + EPSILON >= toNumber(row.amountOut) ? ({ kind: "full" } as Share) : ({ kind: "amount", amount } as Share);
+        await writeFlag(userId, row, { personId: person.id, ...resolveFor(toNumber(row.amountOut), share) }, actor, "set_reimbursable");
+        marked.push(row.id);
+      } else {
+        const byOthers = others.filter((link) => link.expenseTransactionId === row.id).reduce((sum, link) => sum + toNumber(link.amount), 0);
+        if (amount > toNumber(row.reimbursableAmount) - byOthers + EPSILON)
+          throw new EntryError(400, `"${name}" has only ${money(toNumber(row.reimbursableAmount) - byOthers)} left to pay back`);
+      }
+    }
+    if (linkageType(before.linkage) !== "reimbursement") {
+      if (!(toNumber(before.amountIn) > 0)) throw new EntryError(400, "Only money in can repay reimbursable items");
+      if (linkageType(before.linkage) === "internal") throw new EntryError(400, "An internal transfer can't repay reimbursable items");
+      await TransactionService.updateTransaction(input.transactionId, userId, { linkage: { type: "reimbursement", leftoverCategoryId: null } as never });
+    }
+    const { warnings } = await replaceLinks(db, userId, {
+      subject: { transactionId: input.transactionId },
+      role: "reimbursement",
+      links: input.allocations.map((item) => ({ other: { transactionId: item.transactionId }, amount: money(item.amount) })),
+    });
+    const saved = await prisma.transaction.update({
+      where: { id: input.transactionId },
+      data: input.markReviewed === false ? {} : { reviewStatus: "reviewed", reviewReasons: [], reviewedAt: new Date() },
+      include: { category: true },
+    });
+    await audit(userId, actor, "allocate_repayment", input.transactionId, {
+      beforeValue: publicEntry(before),
+      afterValue: { ...publicEntry(saved), links: input.allocations, markedOwed: marked },
+    });
+    return { transaction: publicEntry(saved), marked: marked.length, warnings };
+  });
+}
+
+/** Removes everything a repayment is linked to (the items stay owed; it goes back to unmatched). */
+export async function unlinkRepayment(userId: string, transactionId: string, actor: EntryActor) {
+  return runInTransaction(async (db) => {
+    const before = await prisma.transaction.findFirst({ where: { id: transactionId, userId }, include: { category: true } });
+    if (!before) throw new EntryError(404, "Repayment not found");
+    const existing = (await linksTouching(db, userId, [`t:${transactionId}`])).filter(
+      (link) => link.reimbursementTransactionId === transactionId && !!link.expenseTransactionId,
+    );
+    await replaceLinks(db, userId, { subject: { transactionId }, role: "reimbursement", links: [] });
+    await audit(userId, actor, "unlink_repayment", transactionId, {
+      beforeValue: { ...publicEntry(before), links: existing.map((link) => ({ transactionId: link.expenseTransactionId, amount: link.amount })) },
+      afterValue: { links: [] },
+    });
+    return { removed: existing.length };
+  });
+}
+
 // ---------------------------------------------------------------- backfill
 
 export type BackfillItem = {
