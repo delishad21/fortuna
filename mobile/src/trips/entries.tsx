@@ -431,6 +431,33 @@ export function TripEntryScreen({ route, navigation }: any) {
         />
       </Screen>
     );
+  if (item?.type === "adjustment")
+    return (
+      <Screen>
+        <EntryHeader item={item} base={base} />
+        <Banner
+          tone="purple"
+          icon="calculator-outline"
+          title="Cash count"
+          message="To change it, delete this adjustment and count the wallet again."
+        />
+        {!viewer && (
+          <Button
+            title="Delete adjustment"
+            secondary
+            danger
+            icon="trash-outline"
+            onPress={() =>
+              confirm("Delete adjustment?", "The wallet goes back to its recorded balance.", async () => {
+                await call("bulkDeleteTripEntriesByIds", tripId, [item.id]);
+                toast("Adjustment deleted");
+                navigation.goBack();
+              }, "Delete")
+            }
+          />
+        )}
+      </Screen>
+    );
   const save = async () => {
     setError("");
     if (!form.description.trim()) return setError("Add a description");

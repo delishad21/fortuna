@@ -72,6 +72,8 @@ export interface WalletSummary {
   color: string;
   intrinsicFxRate?: number | null;
   intrinsicBaseValue?: number | null;
+  /** The latest cash count, when one was recorded as an adjustment. */
+  lastCount?: { recorded: number; counted: number; difference: number } | null;
   balances: Array<{
     currency: string;
     amount: number;
@@ -102,7 +104,7 @@ export interface FundingCandidatesResponse {
 
 export interface TripEntry {
   id: string;
-  type: "spending" | "reimbursement" | "funding_out" | "funding_in";
+  type: "spending" | "reimbursement" | "funding_out" | "funding_in" | "adjustment";
   date: string;
   label?: string | null;
   description: string;
@@ -1422,6 +1424,30 @@ export async function clearTripEntryLinkage(...args: Parameters<typeof clearTrip
 
 export async function addEntriesFromSourceTransactions(...args: Parameters<typeof addEntriesFromSourceTransactionsRequest>) {
   return settle(() => addEntriesFromSourceTransactionsRequest(...args));
+}
+
+/** Records a wallet's counted cash; the difference becomes an 'Unaccounted cash' adjustment. */
+async function recordTripCashCountRequest(
+  tripId: string,
+  walletId: string,
+  counted: number,
+): Promise<{ entry: { id: string } }> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Not authenticated");
+  const response = await fetch(`${DATA_SERVICE_URL}/api/trips/${tripId}/entries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: session.user.id, type: "adjustment", walletId, counted }),
+  });
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || "Failed to record the cash count");
+  }
+  return response.json();
+}
+
+export async function recordTripCashCount(...args: Parameters<typeof recordTripCashCountRequest>) {
+  return settle(() => recordTripCashCountRequest(...args));
 }
 
 export async function createTripEntry(...args: Parameters<typeof createTripEntryRequest>) {

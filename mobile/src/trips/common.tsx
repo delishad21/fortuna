@@ -27,11 +27,19 @@ export const ENTRY_TYPES: Record<string, string> = {
   funding_out: "Funding out",
   funding_in: "Funding in",
   settlement: "Settle up",
+  adjustment: "Cash count",
 };
 export const SPECIAL_CATEGORIES: Record<string, string> = {
   __funding_in__: "Funding in",
   __funding_out__: "Funding out",
   __reimbursement__: "Reimbursement",
+};
+/** Recorded versus counted line for a wallet's latest cash count, or null. */
+export const countNote = (wallet: any) => {
+  const c = wallet?.lastCount;
+  if (!c) return null;
+  const n = (v: number) => Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 });
+  return `Recorded ${n(c.recorded)} · counted ${n(c.counted)} (${c.difference > 0 ? "+" : ""}${n(c.difference)})`;
 };
 export const TRIP_STATUSES = ["active", "completed", "archived"];
 export const tripDates = (trip: any) =>

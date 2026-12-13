@@ -27,7 +27,7 @@ import {
   useTheme,
 } from "../ui";
 import { AreaChart, Donut } from "../charts";
-import { isViewer, RolePill, roleOf, TripCover, tripDates, ViewerBanner } from "./common";
+import { countNote, isViewer, RolePill, roleOf, TripCover, tripDates, ViewerBanner } from "./common";
 
 function Action({ icon, label, onPress, primary }: any) {
   return <Button title={label} icon={icon} compact secondary={!primary} onPress={onPress} />;
@@ -54,6 +54,11 @@ export function WalletCard({ wallet, base, onPress }: any) {
           {money(b.amount, b.currency)}
         </Txt>
       ))}
+      {countNote(wallet) && (
+        <Txt muted size={12} numberOfLines={2}>
+          {countNote(wallet)}
+        </Txt>
+      )}
       {wallet.intrinsicBaseValue != null && wallet.currency !== base && (
         <Txt muted size={12}>
           ≈ {money(wallet.intrinsicBaseValue, base)}

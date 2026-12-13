@@ -39,6 +39,7 @@ import { normalizeFundingEditInput } from "@/lib/fundingMath";
 import { ArrowRightLeft, Landmark, Wallet as WalletIcon } from "lucide-react";
 import { TripPropagationTraceCard } from "@/components/trips/TripPropagationTraceCard";
 import { TripWalletSettingsCard } from "@/components/trips/TripWalletSettingsCard";
+import { TripWalletCashCard, walletCountNote } from "@/components/trips/TripWalletCashCard";
 import { TripWalletAccountsModal } from "@/components/trips/TripWalletAccountsModal";
 import { TripCarryOverModal } from "@/components/trips/TripCarryOverModal";
 
@@ -711,6 +712,11 @@ export function TripWalletsManagementClient({
                     <span className="text-dark-5 dark:text-dark-6">No balance yet</span>
                   )}
                 </div>
+                {walletCountNote(summary) && (
+                  <div className="mt-0.5 truncate text-[11px] text-dark-5 dark:text-dark-6">
+                    {walletCountNote(summary)}
+                  </div>
+                )}
                 <div className="mt-1 flex items-center gap-2 text-[11px] text-dark-5 dark:text-dark-6">
                   <span>
                     FX to {trip.baseCurrency}:{" "}
@@ -838,6 +844,17 @@ export function TripWalletsManagementClient({
                 </div>
               </CardContent>
             </Card>
+
+            {selectedWalletSummary && (
+              <TripWalletCashCard
+                tripId={trip.id}
+                baseCurrency={trip.baseCurrency}
+                summary={selectedWalletSummary}
+                onChanged={() => refreshWalletData(selectedWallet.id)}
+                onError={(title, message) => showModal("error", title, message)}
+                onSuccess={(title, message) => showModal("success", title, message)}
+              />
+            )}
 
             <TripWalletSettingsCard
               tripId={trip.id}

@@ -66,6 +66,10 @@ export const addEntriesFromSourceTransactions = async (
   ...args: Parameters<typeof tripActions.addEntriesFromSourceTransactions>
 ) => unwrap(await tripActions.addEntriesFromSourceTransactions(...args));
 
+export const recordTripCashCount = async (
+  ...args: Parameters<typeof tripActions.recordTripCashCount>
+) => unwrap(await tripActions.recordTripCashCount(...args));
+
 export const createTripEntry = async (
   ...args: Parameters<typeof tripActions.createTripEntry>
 ) => unwrap(await tripActions.createTripEntry(...args));

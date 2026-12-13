@@ -3,6 +3,7 @@
 import { format } from "date-fns";
 import { useRouter } from "next/navigation";
 import type { WalletSummary } from "@/app/actions/trips";
+import { walletCountNote } from "@/components/trips/TripWalletCashCard";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import {
@@ -205,6 +206,11 @@ export function TripTransactionsSideRail({
                     ))
                   )}
                 </div>
+                {walletCountNote(wallet) && (
+                  <div className="mt-0.5 truncate text-[11px] text-dark-5 dark:text-dark-6">
+                    {walletCountNote(wallet)}
+                  </div>
+                )}
               </div>
             ))}
           </div>

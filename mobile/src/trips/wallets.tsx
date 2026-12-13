@@ -33,7 +33,7 @@ import {
   toast,
   Txt,
 } from "../ui";
-import { isViewer, ViewerBanner } from "./common";
+import { countNote, isViewer, ViewerBanner } from "./common";
 import { FundingPropagation } from "./funding";
 import { WalletCard } from "./trip";
 
@@ -113,6 +113,8 @@ export function WalletScreen({ route, navigation }: any) {
   const [result, setResult] = useState<any>(null);
   const [mergeTarget, setMergeTarget] = useState("");
   const [topUp, setTopUp] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [counted, setCounted] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (wallet) {
@@ -169,6 +171,21 @@ export function WalletScreen({ route, navigation }: any) {
       });
       setResult(r);
       toast(`Updated ${r.updatedCount} entries`);
+      await reload();
+    } catch (e) {
+      notice(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const recorded = Number((summary.balances || []).find((b: any) => b.currency === wallet.currency)?.amount || 0);
+  const recordCount = async () => {
+    if (counted.trim() === "" || !(Number(counted) >= 0)) return notice(new Error("Enter the amount you counted"));
+    setBusy(true);
+    try {
+      await call("recordTripCashCount", tripId, walletId, Number(counted));
+      setCounted("");
+      toast("Count recorded");
       await reload();
     } catch (e) {
       notice(e);
@@ -236,6 +253,27 @@ export function WalletScreen({ route, navigation }: any) {
           </Card>
         </Section>
       )}
+      {!viewer && (
+        <Section title="Count cash" hint="A difference from the recorded balance becomes Unaccounted cash at the wallet's average rate.">
+          <Card>
+            <KeyValue label="Recorded" value={money(recorded, wallet.currency)} />
+            {countNote(summary) && <KeyValue label="Last count" value={countNote(summary)} />}
+            <Input
+              label={`Counted ${wallet.currency}`}
+              value={counted}
+              keyboardType="decimal-pad"
+              placeholder={String(recorded)}
+              onChangeText={setCounted}
+            />
+            {counted.trim() !== "" && Number(counted) >= 0 && (
+              <Txt muted size={12}>
+                Difference {money(Number(counted) - recorded, wallet.currency)}
+              </Txt>
+            )}
+            <Button title="Record count" compact secondary loading={busy} disabled={busy || !counted.trim()} onPress={() => void recordCount()} />
+          </Card>
+        </Section>
+      )}
       <Section title="Funding in" action={viewer ? undefined : "Top up from bank"} onAction={() => setTopUp(true)}>
         {linkedFundings.length === 0 ? (
           <Card>
@@ -256,8 +294,13 @@ export function WalletScreen({ route, navigation }: any) {
           </Group>
         )}
       </Section>
-      {fundingOuts.length > 0 && (
-        <Section title="Funding out">
+      {(fundingOuts.length > 0 || !viewer) && (
+        <Section title="Funding out" action={viewer || recorded <= 0 ? undefined : "Return to bank"} onAction={() => setReturning(true)}>
+          {fundingOuts.length === 0 && (
+            <Card>
+              <Empty icon="arrow-up" title="Nothing moved out" message={`Changed leftover money back to ${base}? Link the bank credit with Return to bank.`} />
+            </Card>
+          )}
           <Group>
             {fundingOuts.map((e: any) => (
               <ListItem
@@ -325,6 +368,18 @@ export function WalletScreen({ route, navigation }: any) {
           </Card>
         </Section>
       )}
+      <ReturnSheet
+        visible={returning}
+        onClose={() => setReturning(false)}
+        tripId={tripId}
+        wallet={wallet}
+        base={base}
+        available={recorded}
+        onDone={async () => {
+          setReturning(false);
+          await reload();
+        }}
+      />
       <TopUpSheet
         visible={topUp}
         onClose={() => setTopUp(false)}
@@ -337,6 +392,85 @@ export function WalletScreen({ route, navigation }: any) {
         }}
       />
     </Screen>
+  );
+}
+/** Leftover money changed back or withdrawn: a funding-out linked to its SGD bank credit. */
+function ReturnSheet({ visible, onClose, tripId, wallet, base, available, onDone }: any) {
+  const { call } = useApi();
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<any>(null);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const candidates = useResource(visible ? "getSourceTransactionCandidates" : "", tripId, { search, limit: 30, direction: "in" });
+  const rows = (candidates.data?.transactions || []).filter((c: any) => Number(c.amountIn || 0) > 0);
+  const choose = (c: any) => {
+    setPicked(c);
+    if (wallet.currency === base) setAmount(String(c.amountIn));
+  };
+  const submit = async () => {
+    if (!picked) return notice(new Error("Choose a bank credit"));
+    if (!(Number(amount) > 0)) return notice(new Error(`Enter the ${wallet.currency} that left the wallet`));
+    setBusy(true);
+    try {
+      await call("createTripEntry", tripId, {
+        walletId: wallet.id,
+        type: "funding_out",
+        date: picked.date,
+        description: picked.label || picked.description,
+        localCurrency: wallet.currency,
+        localAmount: Number(amount),
+        fundingOut: {
+          destinationType: "bank",
+          bankTransactionId: picked.id,
+          destinationCurrency: base,
+          destinationAmount: Number(picked.amountIn),
+        },
+      });
+      toast("Returned to bank");
+      setPicked(null);
+      setAmount("");
+      await onDone();
+    } catch (e) {
+      notice(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={`Return ${wallet.currency} to bank`}
+      subtitle={`Pick the ${base} bank credit it became. Counts as money back for the trip.`}
+      footer={<Button title="Return to bank" loading={busy} disabled={busy || !picked} onPress={() => void submit()} />}
+    >
+      <SearchBar value={search} onChangeText={setSearch} placeholder="Search bank transactions" />
+      <Group>
+        {rows.slice(0, 30).map((c: any) => (
+          <ListItem
+            key={c.id}
+            left={<Checkbox checked={picked?.id === c.id} />}
+            title={c.label || c.description}
+            subtitle={fmtDate(c.date)}
+            value={money(c.amountIn, base)}
+            chevron={false}
+            onPress={() => choose(c)}
+          />
+        ))}
+      </Group>
+      {rows.length === 0 && !candidates.loading && <Txt muted>No unused bank credits found.</Txt>}
+      {picked && (
+        <Card>
+          <Input
+            label={`${wallet.currency} out of the wallet`}
+            value={amount}
+            keyboardType="decimal-pad"
+            placeholder={String(available)}
+            onChangeText={setAmount}
+          />
+        </Card>
+      )}
+    </Sheet>
   );
 }
 /** Add funding from one bank debit, then revalue the wallet at its weighted rate. */

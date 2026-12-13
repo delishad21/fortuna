@@ -299,7 +299,10 @@ const buildEntryEditForm = (
   const people = asPeopleEntry(entry);
   return {
     walletId: entry.wallet.id === "__external__" ? "__none__" : entry.wallet.id,
-    type: people.type === "funding_in" ? "spending" : people.type,
+    type:
+      people.type === "funding_in" || people.type === "adjustment"
+        ? "spending"
+        : people.type,
     paidByParticipantId: people.isIou ? people.counterparty?.id || "" : "",
     counterpartyId:
       people.type === "settlement" ? people.counterparty?.id || "" : "",
@@ -2170,6 +2173,14 @@ export function TripTransactionsClient({
     }
     if (entry.type === "funding_in") {
       setFundingInNoticeOpen(true);
+      return;
+    }
+    if (entry.type === "adjustment") {
+      showModal(
+        "info",
+        "Cash count adjustment",
+        "Delete this adjustment and count the wallet again from Manage → Wallets.",
+      );
       return;
     }
     const form = buildEntryEditForm(entry, trip.baseCurrency);
