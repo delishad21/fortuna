@@ -837,6 +837,7 @@ model TripFunding {
 }
 
 model TripEntry {
+  costParts TripCostPart[]
   id                  String   @id @default(cuid())
   tripId              String   @map("trip_id")
   walletId            String?  @map("wallet_id")
@@ -925,7 +926,23 @@ model TripMember {
 }
 
 /// Someone on a trip: a friend who paid for me, or a Fortuna user sharing the trip.
+model TripCostPart {
+  entryId       String @map("entry_id")
+  participantId String @map("participant_id")
+  localAmount   Decimal @default(0) @map("local_amount") @db.Decimal(14, 4)
+  closedLocal   Decimal @default(0) @map("closed_local") @db.Decimal(14, 4)
+  closedBase    Decimal @default(0) @map("closed_base") @db.Decimal(14, 4)
+  resolvedBase  Decimal @default(0) @map("resolved_base") @db.Decimal(14, 4)
+  entry TripEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  participant TripParticipant @relation(fields: [participantId], references: [id], onDelete: NoAction)
+
+  @@id([entryId, participantId])
+  @@index([participantId])
+  @@map("trip_cost_parts")
+}
+
 model TripParticipant {
+  costParts TripCostPart[]
   id        String   @id @default(cuid())
   tripId    String   @map("trip_id")
   name      String

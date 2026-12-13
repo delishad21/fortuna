@@ -1,6 +1,7 @@
 import prisma from "../../lib/prisma";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "crypto";
+import { costItems, netBase } from "./trips.costs";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -72,7 +73,7 @@ export class TripIouRepository {
     await TripIouRepository.assertTripOwned(prisma, userId, tripId);
     const participant = await TripIouRepository.assertParticipant(prisma, tripId, participantId);
     const [usage] = await prisma.$queryRaw<Array<{ count: number }>>`
-      SELECT COUNT(*)::int AS count FROM trip_entries WHERE counterparty_id = ${participantId}
+      SELECT COUNT(*)::int AS count FROM trip_entries WHERE counterparty_id = ${participantId} OR id IN (SELECT entry_id FROM trip_cost_parts WHERE participant_id=${participantId})
     `;
     if (usage.count > 0) {
       throw Object.assign(
@@ -104,6 +105,9 @@ export class TripIouRepository {
     if (!settlement || settlement.type !== "settlement") throw new Error("Settlement not found.");
     if (!settlement.counterpartyId) throw new Error("A settlement needs the person it paid.");
 
+    const [protectedPayment] = await tx.$queryRaw<{id:string}[]>`
+      SELECT id FROM trip_entries WHERE id=${settlementId} AND metadata->>'personPayment'='true'`;
+    if (protectedPayment) throw new Error("Delete this payment and settle again from People.");
     const previous = await tx.$queryRaw<Array<{ iouEntryId: string }>>`
       DELETE FROM trip_settlement_allocations
       WHERE settlement_entry_id = ${settlementId}
@@ -210,7 +214,7 @@ export class TripIouRepository {
     >`
       SELECT
         te.id, te.description, te.local_currency AS "localCurrency", te.local_amount AS "localAmount",
-        COALESCE(SUM(a.iou_local_amount), 0) AS "settledLocal",
+        COALESCE(SUM(a.iou_local_amount), 0) + COALESCE((SELECT closed_local FROM trip_cost_parts WHERE entry_id=te.id AND participant_id=te.counterparty_id),0) AS "settledLocal",
         COALESCE((te.metadata->'iou'->>'estimateFxRate')::numeric, te.fx_rate) AS "estimateRate"
       FROM trip_entries te
       LEFT JOIN trip_settlement_allocations a ON a.iou_entry_id = te.id
@@ -254,67 +258,53 @@ export class TripIouRepository {
     }
   }
 
-  /** What I owe each person on the trip: IOUs, what's settled, and what's still open. */
+  /**
+   * Each person's balance: what they owe me (their parts of my spending) minus what I owe
+   * them (IOUs), with the open items behind it, the spending that can still be split, and
+   * the unused SGD bank repayments that can settle with someone.
+   */
   static async getBalances(userId: string, tripId: string) {
     const trip = await TripIouRepository.assertTripOwned(prisma, userId, tripId);
-    const rows = await prisma.$queryRaw<
-      Array<{
-        participantId: string;
-        name: string;
-        currency: string | null;
-        owedLocal: unknown;
-        settledLocal: unknown;
-        openBase: unknown;
-        paidBase: unknown;
-      }>
-    >`
-      SELECT
-        p.id AS "participantId",
-        p.name,
-        ious.local_currency AS currency,
-        COALESCE(SUM(ious.local_amount), 0) AS "owedLocal",
-        COALESCE(SUM(settled.local), 0) AS "settledLocal",
-        COALESCE(SUM((ious.local_amount - COALESCE(settled.local, 0))
-          * COALESCE((ious.metadata->'iou'->>'estimateFxRate')::numeric, ious.fx_rate)), 0) AS "openBase",
-        (SELECT COALESCE(SUM(s.base_amount), 0) FROM trip_entries s
-          WHERE s.trip_id = ${tripId} AND s.type = 'settlement' AND s.counterparty_id = p.id) AS "paidBase"
+    const participants = await prisma.$queryRaw<Array<{ participantId: string; name: string; paidBase: number }>>`
+      SELECT p.id AS "participantId", p.name, COALESCE(SUM(e.base_amount), 0)::float8 AS "paidBase"
       FROM trip_participants p
-      LEFT JOIN trip_entries ious ON ious.counterparty_id = p.id AND ious.source_type = 'iou'
-      LEFT JOIN (
-        SELECT iou_entry_id, SUM(iou_local_amount) AS local
-        FROM trip_settlement_allocations WHERE trip_id = ${tripId}
-        GROUP BY iou_entry_id
-      ) settled ON settled.iou_entry_id = ious.id
+      LEFT JOIN trip_entries e ON e.counterparty_id = p.id AND e.type = 'settlement'
       WHERE p.trip_id = ${tripId}
-      GROUP BY p.id, p.name, ious.local_currency
-      ORDER BY p.name ASC
+      GROUP BY p.id
+      ORDER BY p.name
     `;
-    const people = new Map<
-      string,
-      {
-        participantId: string;
-        name: string;
-        paidBase: number;
-        openBase: number;
-        currencies: Array<{ currency: string; owed: number; settled: number; open: number }>;
-      }
-    >();
-    for (const row of rows) {
-      const person = people.get(row.participantId) || {
-        participantId: row.participantId,
-        name: row.name,
-        paidBase: roundMoney(Number(row.paidBase || 0)),
-        openBase: 0,
-        currencies: [],
-      };
-      if (row.currency) {
-        const owed = roundMoney(Number(row.owedLocal || 0));
-        const settled = roundMoney(Number(row.settledLocal || 0));
-        person.currencies.push({ currency: row.currency, owed, settled, open: roundMoney(owed - settled) });
-        person.openBase = roundMoney(person.openBase + Number(row.openBase || 0));
-      }
-      people.set(row.participantId, person);
-    }
-    return { baseCurrency: trip.baseCurrency, people: [...people.values()] };
+    const all = await costItems(prisma, tripId);
+    const people = participants.map((person) => {
+      const items = all.filter((item) => item.participantId === person.participantId);
+      const debts = items.filter((item) => !item.incoming);
+      const currencies = [...new Set(debts.map((item) => item.currency))].map((currency) => {
+        const rows = debts.filter((item) => item.currency === currency);
+        const owed = roundMoney(rows.reduce((sum, item) => sum + item.original, 0));
+        const open = roundMoney(rows.reduce((sum, item) => sum + item.local, 0));
+        return { currency, owed, open, settled: roundMoney(owed - open) };
+      });
+      return { ...person, items, netBase: netBase(items), openBase: -netBase(debts), currencies };
+    });
+    const expenses = await prisma.$queryRaw<
+      Array<{ id: string; description: string; currency: string; local: number; base: number; date: Date }>
+    >`
+      SELECT id, COALESCE(NULLIF(label, ''), description) AS description, local_currency AS currency,
+        local_amount::float8 AS local, base_amount::float8 AS base, transaction_date AS date
+      FROM trip_entries e
+      WHERE trip_id = ${tripId} AND type = 'spending' AND source_type <> 'iou'
+        AND NOT EXISTS (SELECT FROM trip_entries WHERE shared_from_entry_id = e.id)
+        AND NOT EXISTS (SELECT FROM trip_reimbursement_allocations WHERE reimbursed_entry_id = e.id)
+        AND NOT EXISTS (SELECT FROM trip_cost_parts WHERE entry_id = e.id AND closed_base > 0)
+      ORDER BY transaction_date DESC, created_at DESC
+    `;
+    const repayments = await prisma.$queryRaw<Array<{ id: string; description: string; base: number; date: Date }>>`
+      SELECT id, description, base_amount::float8 AS base, transaction_date AS date
+      FROM trip_entries e
+      WHERE trip_id = ${tripId} AND type = 'reimbursement' AND source_transaction_id IS NOT NULL
+        AND counterparty_id IS NULL AND local_currency = 'SGD'
+        AND NOT EXISTS (SELECT FROM trip_reimbursement_allocations WHERE reimbursement_entry_id = e.id)
+      ORDER BY transaction_date DESC
+    `;
+    return { baseCurrency: trip.baseCurrency, people, expenses, repayments };
   }
 }

@@ -2,6 +2,8 @@ import { Router, Request, Response } from "express";
 import { z } from "zod";
 import { TripService } from "./trips.service";
 import { TripIouRepository } from "./trips.ious";
+import { TripRepository } from "./trips.repository";
+import { costAction } from "./trips.costs";
 import { TripSharingRepository } from "./trips.sharing";
 import { buildFundingUpdatePayload } from "./trips.accounting";
 
@@ -1230,6 +1232,16 @@ tripsRouter.delete("/:id/participants/:participantId", async (req: Request, res:
     );
   } catch (error: any) {
     res.status(error.status || 400).json({ error: error.message || "Failed to remove person" });
+  }
+});
+
+/** Splits an entry between people, or settles or resolves what's open with one person. */
+tripsRouter.post("/:id/costs", async (req: Request, res: Response) => {
+  try {
+    const { userId, input } = z.object({ userId: z.string(), input: costAction }).parse(req.body);
+    res.json(await TripRepository.changeCosts(userId, String(req.params.id), input));
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || "Could not save shared costs." });
   }
 });
 

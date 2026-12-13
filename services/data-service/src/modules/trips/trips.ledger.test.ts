@@ -45,7 +45,7 @@ const entryIdOf = (created: unknown) => {
   return (value.entry?.id ?? value.id) as string;
 };
 
-test("wallet recalculation keeps hand-set values and re-caps reimbursements", () =>
+test("wallet recalculation keeps hand-set and settled values", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
       const { user, trip, wallet, fund, spend, entry } = await seed(db);
@@ -77,16 +77,17 @@ test("wallet recalculation keeps hand-set values and re-caps reimbursements", ()
         entry(locked),
         entry(refund),
       ]);
-      assert.equal(Number(derivedAfter.baseAmount), 130);
+      // Settled entries keep their value so a later top-up can't reopen them by a few cents.
+      assert.equal(Number(derivedAfter.baseAmount), 135, "settled spend keeps its value");
       assert.equal(Number(lockedAfter.baseAmount), 20, "hand-set base survives");
-      assert.equal(Number(refundAfter.baseAmount), 130, "reimbursement uses the same rate");
+      assert.equal(Number(refundAfter.baseAmount), 135, "its repayment keeps its value too");
 
       const [allocation] = await db.tripReimbursementAllocation.findMany({ where: { reimbursementEntryId: refund } });
-      assert.equal(Number(allocation.amountBase), 130, "allocation never exceeds the spend");
-      assert.equal((derivedAfter.metadata as any).linkage.reimbursedByAllocations[0].amountBase, 130);
+      assert.equal(Number(allocation.amountBase), 135);
+      assert.equal((derivedAfter.metadata as any).linkage.reimbursedByAllocations[0].amountBase, 135);
 
       const analytics = await TripRepository.getTripAnalytics(user.id, trip.id);
-      assert.equal(analytics.totals.totalReimbursed, 130);
+      assert.equal(analytics.totals.totalReimbursed, 135);
     }),
   ));
 
@@ -814,4 +815,49 @@ test("return to bank removes local cash once and uses the actual SGD proceeds", 
     assert.equal((await db.tripEntry.findUniqueOrThrow({ where: entry })).sourceTransactionId, credit.id);
     assert.equal((await TripRepository.getTripWalletSummaries(user.id, trip.id))[0].balances[0].amount, 50);
     assert.equal((await TripRepository.getTripAnalytics(user.id, trip.id)).totals.totalFundingOut, 65);
+  })));
+
+test("shared dinner, paid-by offset, SGD bank and yen wallet repayments stay settled", () =>
+  withChatDb(db => withDatabase(db, async () => {
+    const { user, trip, wallet, fund, spend, entry } = await seed(db);
+    const { TripIouRepository } = await import("./trips.ious");
+    const alice = await TripIouRepository.createParticipant(user.id,trip.id,"Alice");
+    const bob = await TripIouRepository.createParticipant(user.id,trip.id,"Bob");
+    const cash = await wallet("Cash","JPY");
+    await fund(cash.id,100,10000,"JPY");
+    const dinner = entryIdOf(await spend(cash.id,9000,{localCurrency:"JPY"}));
+    const change = (input:import("./trips.costs").CostAction)=>TripRepository.changeCosts(user.id,trip.id,input);
+    await change({action:"split",entryId:dinner,mode:"equal",parts:[null,alice.id,bob.id].map(participantId=>({participantId,value:1}))});
+    const taxi = entryIdOf(await TripRepository.createTripEntry(user.id,trip.id,{
+      type:"spending",date:new Date(),description:"Taxi",paidByParticipantId:alice.id,localCurrency:"SGD",localAmount:10,
+    }));
+    assert.equal((await entry(taxi)).walletId,null);
+    const before = await TripIouRepository.getBalances(user.id,trip.id);
+    assert.deepEqual(before.people.map(p=>p.netBase),[20,30]);
+    const myShare = async ()=>(await TripRepository.getTripAnalytics(user.id,trip.id)).totals.netTripCost;
+    assert.equal(await myShare(),40);
+    const bank = await db.transaction.create({data:{userId:user.id,date:new Date(),description:"PayNow",accountIdentifier:"DBS",amountIn:20}});
+    await TripRepository.addEntriesFromSourceTransactions(user.id,trip.id,{transactionIds:[bank.id],entryType:"reimbursement"});
+    const credit = await db.tripEntry.findFirstOrThrow({where:{sourceTransactionId:bank.id}});
+    const afterBank = await change({action:"settle",participantId:alice.id,repaymentId:credit.id});
+    assert.deepEqual(afterBank.people.map(p=>p.netBase),[0,30]);
+    assert.equal((await db.transaction.findUniqueOrThrow({where:{id:bank.id}})).linkage?.["tripSync" as never]?.["tripId" as never],trip.id);
+    await fund(cash.id,200,10000,"JPY");
+    const afterCash = await change({action:"settle",participantId:bob.id,entryId:dinner,walletId:cash.id,amount:3000});
+    assert.equal(afterCash.people[1].netBase,0);
+    const result = await TripRepository.recalculateWalletEntriesToBase(user.id,trip.id,cash.id,{mode:"weighted"});
+    assert.equal(result.fxRate,330/23000);
+    assert.equal(Number((await entry(dinner)).baseAmount),90);
+    assert.equal(await myShare(),40);
+    const other = entryIdOf(await spend(cash.id,1000,{localCurrency:"JPY"}));
+    const split = await change({action:"split",entryId:other,mode:"exact",parts:[{participantId:null,value:300},{participantId:bob.id,value:700}]});
+    assert.ok(split.people[1].netBase>0);
+    const usd = await wallet("Cash USD","USD");
+    await assert.rejects(change({action:"settle",participantId:bob.id,walletId:usd.id,amount:1}),/SGD value/);
+    await change({action:"settle",participantId:bob.id,walletId:usd.id,amount:1,rate:1.3});
+    const resolved = await change({action:"resolve",participantId:bob.id,entryId:other});
+    assert.equal(resolved.people[1].netBase,0);
+    const locked = Number((await entry(other)).baseAmount);
+    await fund(cash.id,10,10000,"JPY");
+    assert.equal(Number((await entry(other)).baseAmount),locked);
   })));

@@ -15,6 +15,7 @@ import {
   validateFundingOutFeeCurrency,
 } from "./trips.accounting";
 import { TripIouRepository } from "./trips.ious";
+import { CostAction, setParts, settleCost, costItems, netBase } from "./trips.costs";
 import { TripSharingRepository } from "./trips.sharing";
 import {
   deleteRoleLinks,
@@ -1360,6 +1361,10 @@ export class TripRepository {
     COALESCE(te.metadata->>'baseAmountLocked', '') = 'true'
     OR COALESCE(te.metadata->>'manualBaseAmount', '') <> ''
     OR COALESCE(te.metadata->>'manualFxRate', '') <> ''
+    OR EXISTS (SELECT FROM trip_settlement_allocations sa WHERE sa.settlement_entry_id=te.id)
+    OR EXISTS (SELECT FROM trip_reimbursement_allocations ra WHERE
+      (ra.reimbursement_entry_id=te.id OR ra.reimbursed_entry_id=te.id)
+      GROUP BY te.id HAVING SUM(ra.amount_base)>=te.base_amount)
   )`;
 
   /**
@@ -1625,6 +1630,8 @@ export class TripRepository {
     if (!target) {
       throw new Error(`Target trip entry ${reimbursedEntryId} not found`);
     }
+    const [part] = await tx.$queryRaw<{id:string}[]>`SELECT entry_id AS id FROM trip_cost_parts WHERE entry_id=${reimbursedEntryId} LIMIT 1`;
+    if (part) throw new Error("Settle split spending from People.");
     if (target.type !== "spending") {
       throw new Error("Only spending trip entries can be reimbursed");
     }
@@ -1722,6 +1729,7 @@ export class TripRepository {
       WHERE a.trip_id = ${source.tripId}
         AND a.reimbursement_entry_id = ${source.tripEntryId}
         AND te.source_transaction_id IS NOT NULL
+      AND NOT EXISTS (SELECT FROM trip_cost_parts p WHERE p.entry_id=te.id)
       GROUP BY te.source_transaction_id
     `;
 
@@ -1847,6 +1855,7 @@ export class TripRepository {
     if (!reimbursementRow) {
       throw new Error("Reimbursement entry not found");
     }
+    if ((reimbursementRow.metadata as any)?.personPayment) throw new Error("Delete the payment and settle again from People.");
     if (reimbursementRow.type !== "reimbursement") {
       throw new Error("Only reimbursement entries can reimburse other entries");
     }
@@ -3798,8 +3807,12 @@ export class TripRepository {
           )
         )
     `;
-    const baseTotal = Number(weightedRow?.baseTotal ?? 0);
-    const localTotal = Number(weightedRow?.localTotal ?? 0);
+    const [received] = await prisma.$queryRaw<{base:unknown;local:unknown}[]>`
+      SELECT SUM(base_amount) AS base,SUM(local_amount) AS local FROM trip_entries
+      WHERE trip_id=${tripId} AND wallet_id=${walletId} AND type='reimbursement'
+        AND metadata->>'personPayment'='true'`;
+    const baseTotal = Number(weightedRow?.baseTotal ?? 0) + Number(received?.base || 0);
+    const localTotal = Number(weightedRow?.localTotal ?? 0) + Number(received?.local || 0);
     if (!(baseTotal > 0) || !(localTotal > 0)) {
       throw new Error(
         "Unable to derive weighted FX from wallet fundings. Use manual FX rate.",
@@ -6558,6 +6571,27 @@ export class TripRepository {
     throw new Error(`Enter the ${baseCurrency} amount or a rate for an amount in ${localCurrency}.`);
   }
 
+  static async changeCosts(userId:string,tripId:string,input:CostAction) {
+    const walletId = await prisma.$transaction(async tx=>{
+      const [trip] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM trips WHERE user_id=${userId} AND id=${tripId} FOR UPDATE`;
+      if (!trip) throw new Error("Trip not found or unauthorized");
+      if (input.action==="split") {
+        await setParts(tx,tripId,input);
+        return;
+      }
+      // Freeze the values read for settlement against concurrent wallet recalculation.
+      await tx.$queryRaw`SELECT id FROM trip_entries WHERE trip_id=${tripId} AND type='spending' FOR UPDATE`;
+      const result = await settleCost(tx,tripId,input);
+      await TripRepository.rebuildEntryLinkageCachesTx(tx,tripId,result.touched);
+      if (result.sourceId && result.paymentId) {
+        await TripRepository.syncTripReimbursementToBankLedgerTx(tx,userId,result.sourceId,{tripId,tripEntryId:result.paymentId});
+      }
+      return result.walletId;
+    });
+    if (walletId) await TripRepository.recalculateWalletEntriesToBase(userId,tripId,walletId,{mode:"weighted"}).catch(TripRepository.recalcFailed);
+    return TripIouRepository.getBalances(userId,tripId);
+  }
+
   static async createTripEntry(
     userId: string,
     tripId: string,
@@ -6724,7 +6758,7 @@ export class TripRepository {
       input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)
         ? { ...(input.metadata as Record<string, unknown>) }
         : {};
-    for (const key of ["linkage", "fundingOut", "baseAmountLocked", "manualEntry", "iou"]) {
+    for (const key of ["linkage", "fundingOut", "baseAmountLocked", "manualEntry", "iou", "personPayment"]) {
       delete clientMetadata[key];
     }
     const metadataPayload = {
@@ -7028,6 +7062,8 @@ export class TripRepository {
     let baseAmount = Number(entry.baseAmount);
     let fxRate = Number(entry.fxRate);
     if (revalue) {
+      const [part] = await prisma.$queryRaw`SELECT entry_id FROM trip_cost_parts WHERE entry_id=${entryId} LIMIT 1` as unknown[];
+      if (part || metadata.personPayment) throw new Error("Remove the split or payment in People before changing its value.");
       const valuation = await TripRepository.resolveEntryValuation({
         tripId,
         walletId: nextWalletId,
@@ -7330,6 +7366,10 @@ export class TripRepository {
             )
           )
         GROUP BY tf.wallet_id
+        UNION ALL
+        SELECT wallet_id,SUM(base_amount),SUM(local_amount) FROM trip_entries
+        WHERE trip_id=${tripId} AND wallet_id IS NOT NULL AND type='reimbursement'
+          AND metadata->>'personPayment'='true' GROUP BY wallet_id
       `,
     ]);
 
@@ -7352,8 +7392,8 @@ export class TripRepository {
     >();
     fundingBasisRows.forEach((row) => {
       fundingBasisMap.set(row.walletId, {
-        baseTotal: Number(row.baseTotal || 0),
-        localTotal: Number(row.localTotal || 0),
+        baseTotal: Number(row.baseTotal || 0) + (fundingBasisMap.get(row.walletId)?.baseTotal || 0),
+        localTotal: Number(row.localTotal || 0) + (fundingBasisMap.get(row.walletId)?.localTotal || 0),
       });
     });
 
@@ -7813,6 +7853,8 @@ export class TripRepository {
     if (!entry) throw new Error("Trip entry not found or unauthorized");
 
     await prisma.$transaction(async (tx) => {
+      const [part] = await tx.$queryRaw<{id:string}[]>`SELECT entry_id AS id FROM trip_cost_parts WHERE entry_id=${entryId} LIMIT 1`;
+      if (part || (entry.metadata as any)?.personPayment) throw new Error("Delete the payment and settle again from People.");
       const counterparts = await tx.$queryRaw<Array<{ id: string }>>`
         DELETE FROM trip_reimbursement_allocations
         WHERE
@@ -8026,6 +8068,10 @@ export class TripRepository {
       WHERE te.trip_id = ${tripId} AND t.user_id = ${userId} AND te.id = ANY(${ids})
     `;
     const existingIds = entries.map((entry) => entry.id);
+    const [closed] = await tx.$queryRaw<{id:string}[]>`
+      SELECT p.entry_id AS id FROM trip_cost_parts p WHERE p.entry_id=ANY(${existingIds})
+      AND (p.closed_base>0 OR EXISTS (SELECT FROM trip_reimbursement_allocations a WHERE a.reimbursed_entry_id=p.entry_id)) LIMIT 1`;
+    if (closed) throw new Error("Cannot delete spending with settled or resolved parts.");
     if (!existingIds.length) return { count: 0, recalcTargets: [] as Array<{ tripId: string; walletId: string }> };
 
     const counterparts = await tx.$queryRaw<Array<{ id: string }>>`
@@ -8494,6 +8540,14 @@ export class TripRepository {
     const totalUnlinkedFundingIn = Number(totalsRow?.totalUnlinkedFundingIn || 0);
     const totalUnlinkedFundingCount = Number(totalsRow?.totalUnlinkedFundingCount || 0);
     const totalFundingOut = Number(totalsRow?.totalFundingOut || 0);
+    const sharedItems = await costItems(prisma,tripId);
+    // Incoming cash already reduces net cost. Also exclude outstanding and
+    // offset shares, and debts forgiven by a friend. Write-offs I grant cost me.
+    const excluded = netBase(sharedItems.filter(i=>i.incoming)) +
+      sharedItems.filter(i=>!i.incoming).reduce((sum,i)=>sum+i.resolved,0);
+    const [offsets] = await prisma.$queryRaw<{base:unknown}[]>`
+      SELECT SUM(p.closed_base-p.resolved_base) AS base FROM trip_cost_parts p
+      JOIN trip_entries e ON e.id=p.entry_id WHERE e.trip_id=${tripId} AND e.source_type <> 'iou'`;
     const totalSpent = Number(totalsRow?.totalSpent || 0);
     const totalReimbursed = Number(totalsRow?.totalReimbursed || 0);
 
@@ -8570,7 +8624,7 @@ export class TripRepository {
         totalFundingOut,
         totalSpent,
         totalReimbursed,
-        netTripCost: totalSpent - totalReimbursed,
+        netTripCost: TripRepository.roundMoney(totalSpent - totalReimbursed - excluded - Number(offsets.base||0)),
       },
       highlights: {
         flights,
