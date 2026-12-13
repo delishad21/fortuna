@@ -43,6 +43,10 @@ export const getTripBalances = async (
   ...args: Parameters<typeof sharingActions.getTripBalances>
 ) => unwrap(await sharingActions.getTripBalances(...args));
 
+export const changeTripCosts = async (
+  ...args: Parameters<typeof sharingActions.changeTripCosts>
+) => unwrap(await sharingActions.changeTripCosts(...args));
+
 export const setTripSettlementAllocations = async (
   ...args: Parameters<typeof sharingActions.setTripSettlementAllocations>
 ) => unwrap(await sharingActions.setTripSettlementAllocations(...args));

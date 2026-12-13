@@ -43,13 +43,32 @@ export interface TripParticipant {
   userId: string | null;
 }
 
+/** One open item between me and a person: their part of my spending, or an IOU to them. */
+export interface TripCostItem {
+  entryId: string;
+  participantId: string;
+  description: string;
+  currency: string;
+  /** Their part of something I paid (they owe me); false for an IOU (I owe them). */
+  incoming: boolean;
+  /** Still open, in the entry's currency and in SGD. */
+  local: number;
+  base: number;
+  /** The part as split, in the entry's currency. */
+  original: number;
+  resolved: number;
+}
+
 export interface TripPersonBalance {
   participantId: string;
   name: string;
   /** What settlements have paid this person, in the trip's base currency. */
   paidBase: number;
-  /** What's still owed, at the IOUs' estimate rates. */
+  /** What I still owe them, at the IOUs' estimate rates. */
   openBase: number;
+  /** What they owe me minus what I owe them, in the trip's base currency. */
+  netBase: number;
+  items: TripCostItem[];
   currencies: Array<{
     currency: string;
     owed: number;
@@ -61,7 +80,40 @@ export interface TripPersonBalance {
 export interface TripBalances {
   baseCurrency: string;
   people: TripPersonBalance[];
+  /** Spending I paid that can be split between people. */
+  expenses: Array<{
+    id: string;
+    description: string;
+    currency: string;
+    local: number;
+    base: number;
+    date: string;
+  }>;
+  /** Unused SGD bank credits on the trip that can settle with someone. */
+  repayments: Array<{ id: string; description: string; base: number; date: string }>;
 }
+
+/** Split an entry between people, or settle or resolve what's open with one person. */
+export type TripCostAction =
+  | {
+      action: "split";
+      entryId: string;
+      mode: "equal" | "exact" | "shares";
+      /** participantId null is my own part. */
+      parts: Array<{ participantId: string | null; value: number }>;
+    }
+  | {
+      action: "settle";
+      participantId: string;
+      entryId?: string;
+      walletId?: string;
+      repaymentId?: string;
+      amount?: number;
+      /** SGD per unit, for a wallet currency none of the open items use. */
+      rate?: number;
+      date?: string;
+    }
+  | { action: "resolve"; participantId: string; entryId?: string };
 
 /** A trip entry with the IOU and settlement fields the entries endpoint adds. */
 export type TripPeopleEntry = Omit<TripEntry, "type"> & {
@@ -225,6 +277,17 @@ export async function getTripBalances(tripId: string) {
       withUser(`/api/trips/${tripId}/balances`, userId),
       {},
       "Failed to load balances",
+    );
+  });
+}
+
+export async function changeTripCosts(tripId: string, input: TripCostAction) {
+  return settle(async () => {
+    const userId = await requireUserId();
+    return request<TripBalances>(
+      `/api/trips/${tripId}/costs`,
+      { method: "POST", body: { userId, input } },
+      "Could not save shared costs",
     );
   });
 }

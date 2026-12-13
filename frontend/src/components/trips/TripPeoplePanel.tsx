@@ -1,9 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Check, HandCoins, Pencil, Trash2, UserPlus, Users, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  HandCoins,
+  Pencil,
+  Split,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+import type { Wallet } from "@/app/actions/trips";
 import type { TripBalances, TripPersonBalance } from "@/app/actions/tripSharing";
 import {
+  changeTripCosts,
   createTripParticipant,
   deleteTripParticipant,
   getTripBalances,
@@ -14,11 +27,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { TextInput } from "@/components/ui/TextInput";
 import { TripSettleModal } from "@/components/trips/TripSettleModal";
+import { TripPersonSettleModal } from "@/components/trips/TripPersonSettleModal";
+import { TripSplitModal } from "@/components/trips/TripSplitModal";
 
 interface TripPeoplePanelProps {
   tripId: string;
   baseCurrency: string;
   initialBalances: TripBalances | null;
+  /** Wallets a repayment can go into or come from. */
+  wallets?: Array<Pick<Wallet, "id" | "name" | "currency">>;
   /** Viewers of a shared trip can't change anything. */
   readOnly?: boolean;
   className?: string;
@@ -36,6 +53,31 @@ const formatAmount = (value: number, currency: string) => {
   }
 };
 
+const openOf = (person: TripPersonBalance, entryId?: string) =>
+  person.items.filter((item) => item.base > 0.005 && (!entryId || item.entryId === entryId));
+
+const resolveTitle = (person: TripPersonBalance, entryId?: string) => {
+  const items = openOf(person, entryId);
+  return entryId && items[0]
+    ? `Mark ${items[0].description} resolved?`
+    : `Mark everything with ${person.name} resolved?`;
+};
+
+/** Says what resolving does: forgiving what they owe costs me; a forgiven debt doesn't. */
+const resolveMessage = (person: TripPersonBalance, baseCurrency: string, entryId?: string) => {
+  const items = openOf(person, entryId);
+  const theirs = items.filter((item) => item.incoming).reduce((sum, item) => sum + item.base, 0);
+  const mine = items.filter((item) => !item.incoming).reduce((sum, item) => sum + item.base, 0);
+  const net = theirs - mine;
+  const what =
+    Math.abs(net) <= 0.005
+      ? "What you owe each other cancels out."
+      : net > 0
+        ? `You let ${person.name} off ${formatAmount(net, baseCurrency)}; it stays part of your trip cost.`
+        : `${person.name} lets you off ${formatAmount(-net, baseCurrency)}; it no longer counts as your cost.`;
+  return `${what} No money moves.`;
+};
+
 const iconButtonClass =
   "rounded-md border border-stroke p-1 text-dark-5 transition-colors hover:bg-gray-2 hover:text-dark dark:border-dark-3 dark:text-dark-6 dark:hover:bg-dark-3 dark:hover:text-white";
 
@@ -44,23 +86,30 @@ export function TripPeoplePanel({
   tripId,
   baseCurrency,
   initialBalances,
+  wallets = [],
   readOnly = false,
   className = "",
 }: TripPeoplePanelProps) {
-  const [people, setPeople] = useState<TripPersonBalance[]>(
-    initialBalances?.people || [],
+  const [balances, setBalances] = useState<TripBalances>(
+    initialBalances || { baseCurrency, people: [], expenses: [], repayments: [] },
   );
+  const people = balances.people;
   const [newName, setNewName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [removing, setRemoving] = useState<TripPersonBalance | null>(null);
   const [settlingId, setSettlingId] = useState<string | null>(null);
+  const [paying, setPaying] = useState<{ participantId: string; entryId?: string } | null>(null);
+  const [resolving, setResolving] = useState<{ person: TripPersonBalance; entryId?: string } | null>(
+    null,
+  );
+  const [splitting, setSplitting] = useState<{ entryId?: string } | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState("");
 
   const reload = async () => {
-    const balances = await getTripBalances(tripId);
-    setPeople(balances.people);
+    setBalances(await getTripBalances(tripId));
   };
 
   const run = async (action: () => Promise<unknown>) => {
@@ -105,18 +154,31 @@ export function TripPeoplePanel({
           <Users className="h-4 w-4 shrink-0 text-primary" />
           People
         </CardTitle>
+        {!readOnly && people.length > 0 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Split className="h-3.5 w-3.5" />}
+            onClick={() => setSplitting({})}
+            className="h-7"
+          >
+            Split spending...
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="space-y-2.5">
         {people.length === 0 && (
           <div className="rounded-lg border border-dashed border-stroke px-3 py-4 text-sm text-dark-5 dark:border-dark-3 dark:text-dark-6">
-            Add people who paid for something on this trip, so you can track
-            what you owe them.
+            Add the people you share costs with on this trip, so you can track
+            what they owe you and what you owe them.
           </div>
         )}
 
         {people.map((person) => {
           const open = person.currencies.filter((row) => row.open > 0.005);
-          const owedAnything = person.currencies.some((row) => row.owed > 0);
+          const openItems = person.items.filter((item) => item.base > 0.005);
+          const hadItems = person.items.length > 0;
+          const isExpanded = expandedId === person.participantId;
           const isRenaming = renamingId === person.participantId;
           return (
             <div
@@ -166,10 +228,20 @@ export function TripPeoplePanel({
                       variant="secondary"
                       size="sm"
                       leftIcon={<HandCoins className="h-3.5 w-3.5" />}
-                      onClick={() => setSettlingId(person.participantId)}
+                      onClick={() => setPaying({ participantId: person.participantId })}
                       className="h-7"
+                      disabled={openItems.length === 0}
                     >
                       Settle...
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setResolving({ person })}
+                      className="h-7"
+                      disabled={openItems.length === 0}
+                    >
+                      Mark resolved
                     </Button>
                     <button
                       type="button"
@@ -194,30 +266,121 @@ export function TripPeoplePanel({
                 )}
               </div>
               <div className="mt-1 space-y-0.5 text-xs">
-                {open.map((row) => (
-                  <div key={row.currency} className="text-red dark:text-red-light">
-                    You owe {person.name} {formatAmount(row.open, row.currency)}
-                    {row.currency.toUpperCase() !== baseCurrency.toUpperCase() &&
-                      open.length === 1 &&
-                      ` ≈ ${formatAmount(person.openBase, baseCurrency)}`}
-                  </div>
-                ))}
-                {open.length > 1 && (
-                  <div className="text-dark-5 dark:text-dark-6">
-                    ≈ {formatAmount(person.openBase, baseCurrency)} in total
+                {person.netBase > 0.005 && (
+                  <div className="font-medium text-green">
+                    Owes you {formatAmount(person.netBase, baseCurrency)}
                   </div>
                 )}
-                {open.length === 0 && (
-                  <div className="text-dark-5 dark:text-dark-6">
-                    {owedAnything ? "Settled up" : "Nothing owed"}
+                {person.netBase < -0.005 && (
+                  <div className="font-medium text-red dark:text-red-light">
+                    You owe {person.name} {formatAmount(-person.netBase, baseCurrency)}
                   </div>
                 )}
+                {Math.abs(person.netBase) <= 0.005 && (
+                  <div className="text-dark-5 dark:text-dark-6">
+                    {openItems.length > 0
+                      ? "Evens out: settle to offset"
+                      : hadItems
+                        ? "Settled up"
+                        : "Nothing owed"}
+                  </div>
+                )}
+                {open
+                  .filter((row) => row.currency.toUpperCase() !== baseCurrency.toUpperCase())
+                  .map((row) => (
+                    <div key={row.currency} className="text-dark-5 dark:text-dark-6">
+                      You owe {formatAmount(row.open, row.currency)} in {row.currency}
+                    </div>
+                  ))}
                 {person.paidBase > 0 && (
-                  <div className="text-dark-5 dark:text-dark-6">
+                  <div className="flex items-center gap-2 text-dark-5 dark:text-dark-6">
                     Paid back {formatAmount(person.paidBase, baseCurrency)}
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        className="underline hover:text-dark dark:hover:text-white"
+                        onClick={() => setSettlingId(person.participantId)}
+                      >
+                        Change what it covers
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+              {openItems.length > 0 && (
+                <div className="mt-1.5">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 text-xs text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white"
+                    onClick={() => setExpandedId(isExpanded ? null : person.participantId)}
+                  >
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
+                    {openItems.length} open {openItems.length === 1 ? "item" : "items"}
+                  </button>
+                  {isExpanded && (
+                    <div className="mt-1 divide-y divide-stroke/70 dark:divide-dark-3">
+                      {openItems.map((item) => (
+                        <div
+                          key={`${item.entryId}:${item.incoming}`}
+                          className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-dark dark:text-white">
+                              {item.description}
+                            </div>
+                            <div className="text-dark-5 dark:text-dark-6">
+                              {item.incoming ? "Their part" : "You owe"}{" "}
+                              {formatAmount(item.local, item.currency)}
+                              {item.currency.toUpperCase() !== baseCurrency.toUpperCase() &&
+                                ` · ${formatAmount(item.base, baseCurrency)}`}
+                            </div>
+                          </div>
+                          {!readOnly && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {item.incoming &&
+                                balances.expenses.some((row) => row.id === item.entryId) && (
+                                  <button
+                                    type="button"
+                                    className={iconButtonClass}
+                                    onClick={() => setSplitting({ entryId: item.entryId })}
+                                    aria-label={`Change the split of ${item.description}`}
+                                  >
+                                    <Split className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                className={iconButtonClass}
+                                onClick={() =>
+                                  setPaying({
+                                    participantId: person.participantId,
+                                    entryId: item.entryId,
+                                  })
+                                }
+                                aria-label={`Settle ${item.description}`}
+                              >
+                                <HandCoins className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                className={iconButtonClass}
+                                onClick={() => setResolving({ person, entryId: item.entryId })}
+                                aria-label={`Mark ${item.description} resolved`}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
@@ -254,12 +417,50 @@ export function TripPeoplePanel({
         onClose={() => setRemoving(null)}
         type="warning"
         title={`Remove ${removing?.name ?? "this person"}?`}
-        message="People with IOUs or settlements can't be removed. Delete those entries first."
+        message="People with IOUs, split spending or settlements can't be removed. Delete or change those first."
         confirmText="Remove"
         cancelText="Cancel"
         onConfirm={() => {
           if (removing) void handleRemove(removing);
         }}
+      />
+
+      <Modal
+        isOpen={!!resolving}
+        onClose={() => setResolving(null)}
+        type="warning"
+        title={resolving ? resolveTitle(resolving.person, resolving.entryId) : "Mark resolved"}
+        message={resolving ? resolveMessage(resolving.person, baseCurrency, resolving.entryId) : ""}
+        confirmText="Mark resolved"
+        cancelText="Cancel"
+        onConfirm={() => {
+          if (!resolving) return;
+          const { person, entryId } = resolving;
+          void run(() =>
+            changeTripCosts(tripId, { action: "resolve", participantId: person.participantId, entryId }),
+          );
+        }}
+      />
+
+      <TripPersonSettleModal
+        isOpen={!!paying}
+        onClose={() => setPaying(null)}
+        tripId={tripId}
+        baseCurrency={baseCurrency}
+        person={people.find((person) => person.participantId === paying?.participantId) || null}
+        entryId={paying?.entryId}
+        wallets={wallets}
+        repayments={balances.repayments}
+        onSaved={setBalances}
+      />
+
+      <TripSplitModal
+        isOpen={!!splitting}
+        onClose={() => setSplitting(null)}
+        tripId={tripId}
+        balances={balances}
+        entryId={splitting?.entryId}
+        onSaved={setBalances}
       />
 
       <TripSettleModal
@@ -268,7 +469,7 @@ export function TripPeoplePanel({
         tripId={tripId}
         baseCurrency={baseCurrency}
         participantId={settlingId}
-        onSaved={(balances) => setPeople(balances.people)}
+        onSaved={setBalances}
       />
     </Card>
   );

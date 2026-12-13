@@ -304,6 +304,7 @@ export function TripOverviewClient({
           tripId={trip.id}
           baseCurrency={trip.baseCurrency}
           initialBalances={initialBalances}
+          wallets={wallets}
           readOnly={sharing?.role === "viewer"}
         />
       )}
