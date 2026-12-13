@@ -2,13 +2,11 @@
 
 import { format } from "date-fns";
 import { Button } from "@/components/ui/Button";
-import { CategorySelect } from "@/components/ui/CategorySelect";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { ExistingTransactionsSelector } from "@/components/ui/ExistingTransactionsSelector";
 import { NumberInput } from "@/components/ui/NumberInput";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
-import type { Category } from "@/app/actions/categories";
 import type { FundingCandidate, TripFunding, Wallet } from "@/app/actions/trips";
 
 interface TripTransactionsFundingModalProps {
@@ -91,10 +89,6 @@ interface TripTransactionsFundingModalProps {
   setFundingInputMode: (mode: "amount" | "fxRate") => void;
   baseCurrency: string;
   onLinkFunding: () => Promise<void>;
-  localCategories: Category[];
-  sourceCategoryId: string;
-  setSourceCategoryId: (value: string) => void;
-  onAddCategoryClick: () => void;
 }
 
 export function TripTransactionsFundingModal({

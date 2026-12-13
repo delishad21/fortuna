@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/actionAuth";
+import type { AddFromBankItem } from "@/lib/tripBank";
 
 const DATA_SERVICE_URL =
   process.env.DATA_SERVICE_URL || "http://localhost:4001";
@@ -169,6 +170,10 @@ export interface SourceTransactionCandidate {
     color: string;
   } | null;
   accountIdentifier?: string | null;
+  currency?: string | null;
+  account?: { id: string; name: string; color: string } | null;
+  /** Already behind a trip record (only listed with includeUsed). */
+  usedBy?: { tripId: string; tripName: string; thisTrip: boolean } | null;
 }
 
 export interface SourceTransactionCandidatesResponse {
@@ -1001,7 +1006,18 @@ export async function getTripAnalytics(tripId: string): Promise<TripAnalytics> {
 
 export async function getSourceTransactionCandidates(
   tripId: string,
-  options?: { search?: string; limit?: number; offset?: number },
+  options?: {
+    search?: string;
+    limit?: number;
+    offset?: number;
+    /** YYYY-MM-DD, inclusive. */
+    dateFrom?: string;
+    dateTo?: string;
+    accountId?: string;
+    direction?: "in" | "out";
+    /** Also list rows already in a trip, marked with it. */
+    includeUsed?: boolean;
+  },
 ): Promise<SourceTransactionCandidatesResponse> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
@@ -1011,6 +1027,11 @@ export async function getSourceTransactionCandidates(
     ...(options?.search ? { search: options.search } : {}),
     ...(options?.limit ? { limit: String(options.limit) } : {}),
     ...(options?.offset ? { offset: String(options.offset) } : {}),
+    ...(options?.dateFrom ? { dateFrom: options.dateFrom } : {}),
+    ...(options?.dateTo ? { dateTo: options.dateTo } : {}),
+    ...(options?.accountId ? { accountId: options.accountId } : {}),
+    ...(options?.direction ? { direction: options.direction } : {}),
+    ...(options?.includeUsed ? { includeUsed: "true" } : {}),
   });
 
   const response = await fetch(
@@ -1032,12 +1053,19 @@ export async function getSourceTransactionCandidates(
 
 async function addEntriesFromSourceTransactionsRequest(
   tripId: string,
-  payload: {
-    transactionIds: string[];
-    categoryId?: string | null;
-    entryType?: "spending" | "reimbursement" | "funding_out";
-    fundingOut?: TripFundingOutInput | null;
-  },
+  payload:
+    | {
+        transactionIds: string[];
+        categoryId?: string | null;
+        entryType?: "spending" | "reimbursement" | "funding_out";
+        fundingOut?: TripFundingOutInput | null;
+      }
+    | {
+        /** Each bank transaction with its own type, trip category and (settlements) person. */
+        items: AddFromBankItem[];
+        /** Where funding-out rows went. */
+        fundingOut?: TripFundingOutInput | null;
+      },
 ): Promise<{ created: number }> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");

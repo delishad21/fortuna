@@ -67,7 +67,8 @@ import { normalizeFundingEditInput } from "@/lib/fundingMath";
 import { getRandomWalletColor } from "@/lib/walletColors";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import { AddCategoryModal } from "@/components/ui/AddCategoryModal";
+import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
+import { tripCategoryOptions } from "@/lib/tripBank";
 import { CategorySelect } from "@/components/ui/CategorySelect";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
@@ -443,7 +444,6 @@ export function TripTransactionsClient({
     useState<TripSharedOverview | null>(null);
   const [settlingEntryId, setSettlingEntryId] = useState<string | null>(null);
   const [sharingEntryId, setSharingEntryId] = useState<string | null>(null);
-  const [sourceCounterpartyId, setSourceCounterpartyId] = useState("");
 
   const [fundings, setFundings] = useState(initialFundings);
   const [wallets, setWallets] = useState(initialWallets);
@@ -460,14 +460,6 @@ export function TripTransactionsClient({
   const [fundingCandidatesPage, setFundingCandidatesPage] = useState(1);
   const fundingCandidatesPageSize = 20;
   const [isLoadingFundingCandidates, setIsLoadingFundingCandidates] =
-    useState(false);
-  const [sourceCandidates, setSourceCandidates] = useState<
-    SourceTransactionCandidate[]
-  >([]);
-  const [sourceCandidatesTotal, setSourceCandidatesTotal] = useState(0);
-  const [sourceCandidatesPage, setSourceCandidatesPage] = useState(1);
-  const sourceCandidatesPageSize = 20;
-  const [isLoadingSourceCandidates, setIsLoadingSourceCandidates] =
     useState(false);
   const [outgoingCandidates, setOutgoingCandidates] = useState<
     FundingCandidate[]
@@ -503,7 +495,12 @@ export function TripTransactionsClient({
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [isAddFromMainModalOpen, setIsAddFromMainModalOpen] = useState(false);
   const [isManualEntryModalOpen, setIsManualEntryModalOpen] = useState(false);
-  const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
+  // The picker whose "New category" was pressed gets the new category; null: none in particular.
+  const [newCategoryTarget, setNewCategoryTarget] = useState<
+    ((categoryId: string) => void) | null | undefined
+  >(undefined);
+  const requestNewCategory = (target: ((categoryId: string) => void) | null) =>
+    setNewCategoryTarget(() => target);
   const [isEditFundingModalOpen, setIsEditFundingModalOpen] = useState(false);
   const [editingFundingId, setEditingFundingId] = useState<string>("");
   const [selectedFundingListId, setSelectedFundingListId] =
@@ -551,26 +548,6 @@ export function TripTransactionsClient({
   const [selectedFundingIds, setSelectedFundingIds] = useState<Set<string>>(
     new Set(),
   );
-  const [sourceSearch, setSourceSearch] = useState("");
-  const [selectedSourceIds, setSelectedSourceIds] = useState<Set<string>>(
-    new Set(),
-  );
-  const [sourceEntryType, setSourceEntryType] =
-    useState<TripBankEntryType>("spending");
-  const [sourceFundingOut, setSourceFundingOut] = useState({
-    destinationType: "bank" as FundingOutDestinationType,
-    destinationTripId: "",
-    destinationWalletId: "",
-    destinationCurrency: trip.baseCurrency,
-    destinationAmount: "",
-    fxRate: "",
-    feeAmount: "",
-    feeCurrency: trip.baseCurrency,
-  });
-  const [sourceFundingOutInputMode, setSourceFundingOutInputMode] = useState<
-    "amount" | "fxRate"
-  >("amount");
-  const [sourceCategoryId, setSourceCategoryId] = useState("");
   const [manualFunding, setManualFunding] = useState(false);
   const [fundingModalTab, setFundingModalTab] =
     useState<FundingModalTab>("bank");
@@ -634,9 +611,13 @@ export function TripTransactionsClient({
 
   const totalPages = Math.max(1, Math.ceil(entriesTotal / pageSize));
   const currencyOptions = useMemo(() => getCurrencyOptions(), []);
-  const filterCategories = useMemo(
-    () => [...TRIP_SPECIAL_FILTER_CATEGORIES, ...localCategories],
+  const tripCategories = useMemo(
+    () => tripCategoryOptions(localCategories),
     [localCategories],
+  );
+  const filterCategories = useMemo(
+    () => [...TRIP_SPECIAL_FILTER_CATEGORIES, ...tripCategories],
+    [tripCategories],
   );
   const walletColorMap = useMemo(
     () =>
@@ -1583,70 +1564,6 @@ export function TripTransactionsClient({
     });
   }, [fundings]);
 
-  const loadSourceCandidates = useCallback(
-    async (nextPage: number, searchValue: string) => {
-      setIsLoadingSourceCandidates(true);
-      try {
-        const candidates = await getSourceTransactionCandidates(trip.id, {
-          search: searchValue || undefined,
-          limit: sourceCandidatesPageSize,
-          offset: (nextPage - 1) * sourceCandidatesPageSize,
-        });
-        setSourceCandidates(candidates.transactions || []);
-        setSourceCandidatesTotal(candidates.total || 0);
-        setSourceCandidatesPage(nextPage);
-      } finally {
-        setIsLoadingSourceCandidates(false);
-      }
-    },
-    [trip.id],
-  );
-
-  const handleSearchSourceCandidates = async () => {
-    try {
-      await loadSourceCandidates(1, sourceSearch);
-    } catch (error) {
-      showModal(
-        "error",
-        "Failed to Search Transactions",
-        error instanceof Error
-          ? error.message
-          : "Unable to load bank ledger transactions.",
-      );
-    }
-  };
-
-  const handleSourceCandidatesPageChange = async (nextPage: number) => {
-    const totalPages = Math.max(
-      1,
-      Math.ceil(sourceCandidatesTotal / sourceCandidatesPageSize),
-    );
-    if (
-      nextPage < 1 ||
-      nextPage > totalPages ||
-      nextPage === sourceCandidatesPage
-    ) {
-      return;
-    }
-
-    try {
-      await loadSourceCandidates(nextPage, sourceSearch);
-    } catch (error) {
-      showModal(
-        "error",
-        "Failed to Load Page",
-        error instanceof Error
-          ? error.message
-          : "Unable to load bank ledger transactions.",
-      );
-    }
-  };
-
-  useEffect(() => {
-    if (!isAddFromMainModalOpen) return;
-    void loadSourceCandidates(1, sourceSearch);
-  }, [isAddFromMainModalOpen, loadSourceCandidates]);
-
   const handleCreateWallet = async () => {
     if (!walletForm.name.trim() || !walletForm.currency) return;
     setIsBusy(true);
@@ -2119,116 +2036,6 @@ export function TripTransactionsClient({
     },
     [refreshEntries],
   );
-
-  const handleAddTripCategory = async (name: string, color: string) => {
-    try {
-      const nextCategory = await createCategory(name, color);
-      setLocalCategories((prev) => [...prev, nextCategory]);
-      showModal("success", "Category Added", "Trip category created.");
-    } catch (error) {
-      showModal(
-        "error",
-        "Failed to Add Category",
-        error instanceof Error ? error.message : "Could not add category.",
-      );
-    }
-  };
-
-  const handleAddFromBankLedger = async () => {
-    if (selectedSourceIds.size === 0) {
-      showModal(
-        "warning",
-        "No Transactions Selected",
-        "Select at least one transaction to add into this trip.",
-      );
-      return;
-    }
-    if (sourceEntryType === "settlement" && !sourceCounterpartyId) {
-      showModal(
-        "warning",
-        "Who did you pay?",
-        "Choose the person this payment paid back.",
-      );
-      return;
-    }
-
-    setIsBusy(true);
-    try {
-      const result =
-        sourceEntryType === "settlement"
-          ? await addBankSettlements(trip.id, {
-              transactionIds: Array.from(selectedSourceIds),
-              counterpartyId: sourceCounterpartyId,
-            })
-          : await addEntriesFromSourceTransactions(trip.id, {
-        transactionIds: Array.from(selectedSourceIds),
-        categoryId:
-          sourceEntryType === "spending" ? sourceCategoryId || null : null,
-        entryType: sourceEntryType,
-        fundingOut:
-          sourceEntryType === "funding_out"
-            ? {
-                destinationType: sourceFundingOut.destinationType,
-                destinationTripId:
-                  sourceFundingOut.destinationType === "trip"
-                    ? sourceFundingOut.destinationTripId || null
-                    : null,
-                destinationWalletId:
-                  sourceFundingOut.destinationType === "wallet" ||
-                  sourceFundingOut.destinationType === "trip"
-                    ? sourceFundingOut.destinationWalletId || null
-                    : null,
-                destinationCurrency: sourceFundingOut.destinationCurrency || null,
-                destinationAmount:
-                  sourceFundingOutInputMode === "amount"
-                    ? Number(sourceFundingOut.destinationAmount || 0) || null
-                    : null,
-                fxRate:
-                  sourceFundingOutInputMode === "fxRate"
-                    ? Number(sourceFundingOut.fxRate || 0) || null
-                    : null,
-                feeAmount: Number(sourceFundingOut.feeAmount || 0) || null,
-                feeCurrency:
-                  sourceFundingOut.feeCurrency || trip.baseCurrency,
-              }
-            : null,
-      });
-
-      await refreshEntries(1, filters);
-      setPage(1);
-      setSelectedSourceIds(new Set());
-      setSourceCategoryId("");
-      setSourceEntryType("spending");
-      setSourceCounterpartyId("");
-      setSourceFundingOut({
-        destinationType: "bank",
-        destinationTripId: "",
-        destinationWalletId: "",
-        destinationCurrency: trip.baseCurrency,
-        destinationAmount: "",
-        fxRate: "",
-        feeAmount: "",
-        feeCurrency: trip.baseCurrency,
-      });
-      setSourceFundingOutInputMode("amount");
-      setIsAddFromMainModalOpen(false);
-      showModal(
-        "success",
-        "Transactions Added",
-        `${result.created} transaction${result.created === 1 ? "" : "s"} added to this trip.`,
-      );
-    } catch (error) {
-      showModal(
-        "error",
-        "Failed to Add Transactions",
-        error instanceof Error
-          ? error.message
-          : "Could not add selected bank transactions.",
-      );
-    } finally {
-      setIsBusy(false);
-    }
-  };
 
   const resetManualEntryForm = () => {
     setManualEntryForm(buildEmptyEntryForm(trip.baseCurrency));
@@ -2830,7 +2637,7 @@ export function TripTransactionsClient({
                   onChange={(value) =>
                     setFilters((prev) => ({ ...prev, categoryId: value }))
                   }
-                  onAddClick={() => setIsAddCategoryModalOpen(true)}
+                  onAddClick={() => requestNewCategory(null)}
                   emptyLabel="All categories"
                   triggerProps={{
                     className:
@@ -2956,7 +2763,7 @@ export function TripTransactionsClient({
                                 onChange={(value) => setBulkCategoryId(value)}
                                 options={[
                                   { value: "", label: "Set Category" },
-                                  ...localCategories.map((category) => ({
+                                  ...tripCategories.map((category) => ({
                                     value: category.id,
                                     label: category.name,
                                   })),
@@ -3128,53 +2935,31 @@ export function TripTransactionsClient({
         setFundingInputMode={setFundingInputMode}
         baseCurrency={trip.baseCurrency}
         onLinkFunding={handleLinkFunding}
-        localCategories={localCategories}
-        sourceCategoryId={sourceCategoryId}
-        setSourceCategoryId={setSourceCategoryId}
-        onAddCategoryClick={() => setIsAddCategoryModalOpen(true)}
       />
 
       <TripAddFromBankModal
         isOpen={isAddFromMainModalOpen}
         onClose={() => setIsAddFromMainModalOpen(false)}
-        sourceSearch={sourceSearch}
-        onSourceSearchChange={setSourceSearch}
-        onSearch={handleSearchSourceCandidates}
-        isLoading={isLoadingSourceCandidates}
-        sourceCandidates={sourceCandidates}
-        selectedSourceIds={selectedSourceIds}
-        onToggleSourceId={(id) =>
-          setSelectedSourceIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-          })
+        trip={trip}
+        categories={localCategories}
+        onCategoryCreated={(category) =>
+          setLocalCategories((previous) => withCategory(previous, category))
         }
-        sourceCandidatesTotal={sourceCandidatesTotal}
-        sourceCandidatesPage={sourceCandidatesPage}
-        sourceCandidatesPageSize={sourceCandidatesPageSize}
-        onSourceCandidatesPageChange={handleSourceCandidatesPageChange}
-        sourceEntryType={sourceEntryType}
-        onSourceEntryTypeChange={setSourceEntryType}
-        sourceCounterpartyId={sourceCounterpartyId}
-        onSourceCounterpartyIdChange={setSourceCounterpartyId}
         participants={participants}
         onAddPerson={handleAddPerson}
-        sourceCategoryId={sourceCategoryId}
-        onSourceCategoryIdChange={setSourceCategoryId}
-        sourceFundingOut={sourceFundingOut}
-        setSourceFundingOut={setSourceFundingOut}
-        sourceFundingOutInputMode={sourceFundingOutInputMode}
-        setSourceFundingOutInputMode={setSourceFundingOutInputMode}
-        availableTrips={allTrips.filter((item) => item.id !== trip.id)}
         wallets={wallets}
+        availableTrips={allTrips.filter((item) => item.id !== trip.id)}
         currencyOptions={currencyOptions}
-        baseCurrency={trip.baseCurrency}
-        localCategories={localCategories}
-        onAddCategoryClick={() => setIsAddCategoryModalOpen(true)}
-        isBusy={isBusy}
-        onConfirmAdd={handleAddFromBankLedger}
+        onAdded={async (created) => {
+          setIsAddFromMainModalOpen(false);
+          await refreshEntries(1, filters);
+          setPage(1);
+          showModal(
+            "success",
+            "Transactions Added",
+            `${created} transaction${created === 1 ? "" : "s"} added to this trip.`,
+          );
+        }}
       />
 
       <TripManualEntryModal
@@ -3182,8 +2967,12 @@ export function TripTransactionsClient({
         onClose={() => setIsManualEntryModalOpen(false)}
         isBusy={isBusy}
         onSubmit={handleCreateManualEntry}
-        onAddCategoryClick={() => setIsAddCategoryModalOpen(true)}
-        localCategories={localCategories}
+        onAddCategoryClick={() =>
+          requestNewCategory((categoryId) =>
+            setManualEntryForm((prev) => ({ ...prev, categoryId })),
+          )
+        }
+        localCategories={tripCategories}
         wallets={wallets}
         currencyOptions={currencyOptions}
         baseCurrency={trip.baseCurrency}
@@ -3201,8 +2990,12 @@ export function TripTransactionsClient({
         onClose={closeEntryEditor}
         isBusy={isBusy}
         onSubmit={() => void handleSaveEntryEdit()}
-        onAddCategoryClick={() => setIsAddCategoryModalOpen(true)}
-        localCategories={localCategories}
+        onAddCategoryClick={() =>
+          requestNewCategory((categoryId) =>
+            setEntryEditForm((prev) => ({ ...prev, categoryId })),
+          )
+        }
+        localCategories={tripCategories}
         wallets={wallets}
         currencyOptions={currencyOptions}
         baseCurrency={trip.baseCurrency}
@@ -3362,10 +3155,16 @@ export function TripTransactionsClient({
         message={modalState.message}
       />
 
-      <AddCategoryModal
-        isOpen={isAddCategoryModalOpen}
-        onClose={() => setIsAddCategoryModalOpen(false)}
-        onAdd={handleAddTripCategory}
+      <NewCategoryModal
+        isOpen={newCategoryTarget !== undefined}
+        onClose={() => setNewCategoryTarget(undefined)}
+        onCreated={(category) => {
+          setLocalCategories((prev) => withCategory(prev, category));
+          newCategoryTarget?.(category.id);
+        }}
+        onError={(message) =>
+          showModal("error", "Failed to Add Category", message)
+        }
       />
     </div>
   );
