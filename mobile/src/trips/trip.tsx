@@ -8,6 +8,7 @@ import {
   Empty,
   fmtDate,
   Group,
+  KeyValue,
   Banner,
   Button,
   Tabs,
@@ -92,7 +93,8 @@ export function TripScreen({ route, navigation }: any) {
     Promise.all([trip.reload(), analytics.reload(), wallets.reload(), recent.reload(), balances.reload(), fundings.reload()]);
   const params = { tripId, trip: t };
   const people = balances.data?.people || [];
-  const owed = people.reduce((s: number, p: any) => s + Number(p.openBase || 0), 0);
+  const owedToMe = people.reduce((s: number, p: any) => s + Math.max(0, Number(p.netBase || 0)), 0);
+  const iOwe = people.reduce((s: number, p: any) => s + Math.max(0, -Number(p.netBase || 0)), 0);
   return (
     <Screen refreshControl={<RefreshControl refreshing={trip.loading && !!t} onRefresh={() => void reload()} />}>
       <State {...trip} />
@@ -284,12 +286,8 @@ export function TripScreen({ route, navigation }: any) {
           {tab === "People" && (
             <>
               <Card style={{ gap: 6 }}>
-                <Txt muted size={13}>
-                  Open IOUs
-                </Txt>
-                <Txt mono size={26}>
-                  {money(owed, base)}
-                </Txt>
+                <KeyValue label="Owed to you" mono tone="green" value={money(owedToMe, base)} />
+                <KeyValue label="You owe" mono tone="red" value={money(iOwe, base)} />
                 <Txt muted size={13}>
                   {people.length} {people.length === 1 ? "person" : "people"} on this trip
                 </Txt>
@@ -300,12 +298,20 @@ export function TripScreen({ route, navigation }: any) {
                     key={p.participantId}
                     icon="person-outline"
                     title={p.name}
-                    subtitle={p.openBase > 0 ? `You owe ${money(p.openBase, base)}` : p.paidBase > 0 ? "Settled up" : "Nothing owed"}
-                    valueTone={p.openBase > 0 ? "red" : "green"}
+                    subtitle={
+                      p.netBase > 0.005
+                        ? `Owes you ${money(p.netBase, base)}`
+                        : p.netBase < -0.005
+                          ? `You owe ${money(-p.netBase, base)}`
+                          : p.items?.length
+                            ? "Settled up"
+                            : "Nothing owed"
+                    }
+                    valueTone={p.netBase < -0.005 ? "red" : "green"}
                     onPress={() => navigation.navigate("People", params)}
                   />
                 ))}
-                <ListItem icon="people-outline" title="People & IOUs" subtitle="Add people, record who paid and settle up" onPress={() => navigation.navigate("People", params)} />
+                <ListItem icon="people-outline" title="People & IOUs" subtitle="Split spending, record who paid and settle up" onPress={() => navigation.navigate("People", params)} />
                 <ListItem icon="share-social-outline" title="Members & sharing" subtitle={t.sharing ? `${t.sharing.memberCount} members` : "Share this trip with other Fortuna users"} onPress={() => navigation.navigate("Members", params)} />
                 {t.sharing && <ListItem icon="globe-outline" title="Shared overview" subtitle="Who paid, who owes, settle up" onPress={() => navigation.navigate("SharedOverview", params)} />}
               </Group>
