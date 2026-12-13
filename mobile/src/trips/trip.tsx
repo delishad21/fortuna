@@ -169,20 +169,41 @@ export function TripScreen({ route, navigation }: any) {
               {a && (
                 <>
                   <StatGrid>
-                    <Stat label="Net trip cost" value={money(a.totals.netTripCost, base)} />
-                    <Stat tone="red" label="Total spent" value={money(a.totals.totalSpent, base)} />
+                    <Stat label="My share" value={money(a.totals.netTripCost, base)} />
+                    <Stat tone="red" label="Gross spending" value={money(a.totals.totalSpent, base)} />
+                    <Stat tone="green" label="Money back" value={money(a.totals.moneyBack ?? a.totals.totalReimbursed, base)} />
                     <Stat
-                      tone="green"
-                      label="Funding in"
-                      value={money(a.totals.totalFundingIn ?? a.totals.totalFunding, base)}
+                      tone="amber"
+                      label="Carry-over out"
+                      value={money(a.totals.carryOut || 0, base)}
                       onPress={() => navigation.navigate("TripFundings", params)}
                     />
-                    <Stat tone="amber" label="Funding out" value={money(a.totals.totalFundingOut || 0, base)} />
                   </StatGrid>
-                  {a.totals.totalReimbursed > 0 && (
-                    <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
-                      {money(a.totals.totalReimbursed, base)} reimbursed so far.
-                    </Txt>
+                  <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
+                    {[
+                      `${money(a.totals.totalInputs ?? 0, base)} in from the bank${a.totals.carryIn ? ` and ${money(a.totals.carryIn, base)} carried in` : ""}`,
+                      a.totals.bankReturns ? `${money(a.totals.bankReturns, base)} back to the bank` : "",
+                      a.totals.totalReimbursed ? `${money(a.totals.totalReimbursed, base)} reimbursed` : "",
+                      a.totals.owed ? `${money(a.totals.owed, base)} still owed to you` : "",
+                    ].filter(Boolean).join(" · ")}
+                  </Txt>
+                  {a.totals.inputBreakdown?.length > 0 && (
+                    <Section title="Inputs">
+                      <Group>
+                        {a.totals.inputBreakdown.map((input: any) => (
+                          <ListItem
+                            key={input.id}
+                            title={input.label}
+                            subtitle={`${input.kind} · ${money(input.amount, base)}`}
+                            value={money(input.share, base)}
+                            chevron={false}
+                          />
+                        ))}
+                      </Group>
+                      <Txt muted size={12} style={{ paddingHorizontal: 4 }}>
+                        My share spread across the inputs in proportion, for display only.
+                      </Txt>
+                    </Section>
                   )}
                   {a.categoryBreakdown?.length > 0 && (
                     <Section title="Spending by category">

@@ -451,3 +451,26 @@ name. Both show as a badge in the web and phone transaction lists, which can
 filter by them (`entrySource=assistant,mobile`, `reconciled=true|false` on
 `GET /api/transactions`). Rows waiting for review carry a *To review* badge,
 and `reviewStatus=to_review|reviewed` filters the same lists.
+
+### Trips
+
+A trip is always valued in SGD, the bank's base currency. Money from the bank
+reaches a trip in two ways: **direct spending** (an Airbnb booking, a card
+payment abroad) becomes a trip entry linked to its bank transaction, and
+**funding** (a YouTrip or Revolut top-up, cash from an ATM) goes into a trip
+wallet. Only what is spent from a wallet counts as spending; the top-up itself
+is never counted twice. Inputs may be dated before the trip. In the main
+ledger these bank rows stay Travel in the month they happened.
+
+Money coming back (SGD taken out of a wallet to the bank, a money changer's
+conversion back, a friend's repayment through the bank) belongs to the trip,
+not to one input, and shows in the main ledger as a Reimbursement linked to
+the trip. Only the refund of a specific booking links to its own purchase.
+Leftover currency carried into the next trip leaves this one at the wallet's
+average rate and arrives in the next as an input.
+
+`get_trip_context` returns the trip's `totals`: `netTripCost` (My share:
+inputs less money back, carry-over out and what others still owe),
+`totalSpent` (gross spending), `moneyBack`, `bankReturns`, `totalReimbursed`,
+`carryIn`, `carryOut`, `owed`, and `inputBreakdown` (My share spread over the
+inputs in proportion, for display only).

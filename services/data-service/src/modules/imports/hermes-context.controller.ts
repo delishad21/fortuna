@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
 import prisma from "../../lib/prisma";
+import { TripRepository } from "../trips/trips.repository";
 import { authenticatedUserId, requireAccountAuth } from "../auth/auth.middleware";
 import { TransactionService } from "../transactions/transactions.service";
 import { listCandidates } from "../reimbursements/links.queries";
@@ -143,7 +144,8 @@ hermesContextRouter.get("/trips/:tripId", requireAccountAuth(["trips:read"]), as
       },
     });
     if (!trip) return response.status(404).json({ error: "Trip not found" });
-    return response.json({ trip });
+    const { totals } = await TripRepository.getTripAnalytics(trip.userId, trip.id);
+    return response.json({ trip, totals });
   } catch (error) {
     return failure(response, error);
   }

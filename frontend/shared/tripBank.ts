@@ -3,7 +3,7 @@
  * and the request it makes. Shared by the web modal and the phone screen.
  */
 
-export type TripBankEntryType = "spending" | "reimbursement" | "funding_out" | "settlement";
+export type TripBankEntryType = "spending" | "funding_in" | "reimbursement" | "funding_out" | "settlement";
 
 export type BankDirection = "in" | "out";
 
@@ -14,10 +14,11 @@ export const TRIP_BANK_ENTRY_TYPES: Array<{
   direction: BankDirection;
   hint: string;
 }> = [
-  { value: "spending", label: "Spending", direction: "out", hint: "Trip spending, counted in its category." },
+  { value: "spending", label: "Spending", direction: "out", hint: "Paid straight from the bank (a booking, a card payment abroad)." },
+  { value: "funding_in", label: "Wallet top-up", direction: "out", hint: "Bank money into a trip wallet; what you spend from the wallet is the spending." },
   { value: "settlement", label: "Settlement", direction: "out", hint: "Paying someone back; not counted as spending again." },
-  { value: "reimbursement", label: "Reimbursement", direction: "in", hint: "Money paid back to you for trip spending." },
-  { value: "funding_out", label: "Funding out", direction: "in", hint: "Trip money coming back to the bank." },
+  { value: "reimbursement", label: "Money back", direction: "in", hint: "A repayment or refund for the trip. Link a booking refund to its purchase in Reimbursements." },
+  { value: "funding_out", label: "Wallet to bank", direction: "in", hint: "SGD taken out of a trip wallet back to the bank." },
 ];
 
 export const tripBankEntryTypeLabel = (type: TripBankEntryType) =>
@@ -59,7 +60,13 @@ export interface BankRowDraft {
   entryType: TripBankEntryType;
   categoryId: string;
   counterpartyId: string;
+  /** Wallet top-ups and wallet-to-bank rows: the wallet and its amount in the wallet's currency. */
+  walletId?: string;
+  walletAmount?: string;
 }
+
+/** Whether a type moves money in or out of a trip wallet. */
+export const usesWallet = (type: TripBankEntryType) => type === "funding_in" || type === "funding_out";
 
 /**
  * A row's starting type and category: spending for money out, a reimbursement
@@ -97,6 +104,8 @@ export interface AddFromBankItem {
   entryType: TripBankEntryType;
   categoryId: string | null;
   counterpartyId: string | null;
+  walletId?: string;
+  walletAmount?: number;
 }
 
 export type AddFromBankPayload<FundingOut> = {
@@ -133,11 +142,21 @@ export function buildAddFromBankPayload<FundingOut>(
     if (draft.entryType === "settlement" && !draft.counterpartyId) {
       return { ok: false, error: `Choose who ${name} paid back.` };
     }
+    if (draft.entryType === "funding_in" && !draft.walletId) {
+      return { ok: false, error: `Choose the wallet ${name} topped up.` };
+    }
+    const walletAmount = Number(draft.walletAmount || 0);
+    if (usesWallet(draft.entryType) && draft.walletAmount && !(walletAmount > 0)) {
+      return { ok: false, error: `Enter the wallet amount for ${name}.` };
+    }
     items.push({
       transactionId: candidate.id,
       entryType: draft.entryType,
       categoryId: draft.entryType === "spending" ? draft.categoryId || null : null,
       counterpartyId: draft.entryType === "settlement" ? draft.counterpartyId : null,
+      ...(usesWallet(draft.entryType) && draft.walletId
+        ? { walletId: draft.walletId, ...(walletAmount > 0 ? { walletAmount } : {}) }
+        : {}),
     });
   }
   const needsFundingOut = items.some((item) => item.entryType === "funding_out");

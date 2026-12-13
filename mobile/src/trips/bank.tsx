@@ -11,6 +11,7 @@ import {
   fmtDate,
   Group,
   Heading,
+  Input,
   ListItem,
   money,
   DateField,
@@ -23,17 +24,11 @@ import {
   toast,
   Txt,
 } from "../ui";
-import {
-  buildFundingOut,
-  emptyFundingOut,
-  FundingOutFields,
-  PersonPicker,
-  validateFundingOut,
-} from "./common";
+import { PersonPicker } from "./common";
 
 import {
   applyBulkToRow, bankDirection, buildAddFromBankPayload, defaultBankRowDraft,
-  entryTypesFor, TRIP_BANK_ENTRY_TYPES, type BankCandidate, type BankRowDraft,
+  entryTypesFor, TRIP_BANK_ENTRY_TYPES, usesWallet, type BankCandidate, type BankRowDraft,
 } from "../../../frontend/shared/tripBank";
 import { TripCategoryChoice, useTripCategories } from "./category";
 
@@ -190,10 +185,8 @@ function BankReview({ tripId, navigation }: any) {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState(new Map<string, Candidate>());
   const [drafts, setDrafts] = useState(new Map<string, BankRowDraft>());
-  const [fundingOut, setFundingOut] = useState(emptyFundingOut(base));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => setFundingOut(emptyFundingOut(base)), [base]);
   const filter = (change: Record<string, string>) => {
     setOffset(0);
     setFilters((current) => ({ ...current, ...change }));
@@ -225,15 +218,13 @@ function BankReview({ tripId, navigation }: any) {
     for (const row of items) next.set(row.id, applyBulkToRow(row, draftOf(row), change));
     setDrafts(next);
   };
-  const hasFunding = chosen.some((row) => draftOf(row).entryType === "funding_out");
+  const walletCurrency = (id?: string) => (wallets.data || []).find((w: any) => w.id === id)?.currency?.toUpperCase() || base;
   const allChecked = available.every((row) => selected.has(row.id));
   const submit = async () => {
     setError("");
-    const problem = hasFunding && validateFundingOut(fundingOut);
-    if (problem) return setError(problem);
     const built = buildAddFromBankPayload(
       chosen.map((row) => ({ candidate: row, label: row.label || row.description, draft: draftOf(row) })),
-      buildFundingOut(fundingOut, base),
+      null,
     );
     if (!built.ok) return setError(built.error);
     setBusy(true);
@@ -281,11 +272,6 @@ function BankReview({ tripId, navigation }: any) {
           <Button compact ghost title="Clear selection" onPress={() => setSelected(new Map())} />
         </Card>
       )}
-      {hasFunding && <Card>
-        <Txt>Destination for all funding-out rows</Txt>
-        <State {...wallets} />
-        <FundingOutFields value={fundingOut} onChange={setFundingOut} tripId={tripId} baseCurrency={base} wallets={wallets.data || []} />
-      </Card>}
       <State {...result} data={result.loading ? null : result.data} />
       {!!available.length && <Button secondary compact title={allChecked ? "Deselect page" : "Select page"}
         onPress={() => toggle(available, !allChecked)} />}
@@ -309,6 +295,15 @@ function BankReview({ tripId, navigation }: any) {
                 onChange={(categoryId) => edit({ categoryId }, [row])} />}
               {draft.entryType === "settlement" && <PersonPicker tripId={tripId} label="Paid to" value={draft.counterpartyId}
                 onChange={(counterpartyId) => edit({ counterpartyId }, [row])} />}
+              {usesWallet(draft.entryType) && <>
+                <Choice label={draft.entryType === "funding_in" ? "Wallet topped up" : "From wallet"} value={draft.walletId || ""}
+                  options={[...(draft.entryType === "funding_out" ? [{ label: "No wallet", value: "" }] : []),
+                    ...(wallets.data || []).map((w: any) => ({ label: `${w.name} · ${w.currency}`, value: w.id, color: w.color }))]}
+                  onChange={(walletId) => edit({ walletId }, [row])} />
+                {!!draft.walletId && walletCurrency(draft.walletId) !== base && <Input
+                  label={`Amount in ${walletCurrency(draft.walletId)}`} keyboardType="decimal-pad" value={draft.walletAmount || ""}
+                  onChangeText={(walletAmount: string) => edit({ walletAmount }, [row])} />}
+              </>}
             </>}
           </Card>
         );

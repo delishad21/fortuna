@@ -8,15 +8,10 @@ import {
   getSourceTransactionCandidates,
   type SourceTransactionCandidate,
   type Trip,
-  type TripFundingOutInput,
   type Wallet,
 } from "@/app/actions/trips";
 import type { TripParticipant } from "@/app/actions/tripSharing";
 import { formatDay } from "@/components/analytics/parts";
-import {
-  TripFundingOutDestinationFields,
-  type FundingOutDestinationType,
-} from "@/components/trips/TripFundingOutDestinationFields";
 import { TripPeoplePicker } from "@/components/trips/TripPeoplePicker";
 import { Button } from "@/components/ui/Button";
 import { CategorySelect } from "@/components/ui/CategorySelect";
@@ -34,6 +29,7 @@ import {
   buildAddFromBankPayload,
   defaultBankRowDraft,
   entryTypesFor,
+  usesWallet,
   tripCategoryOptions,
   type BankRowDraft,
   type TripBankEntryType,
@@ -43,45 +39,8 @@ import { cn } from "@/lib/utils";
 export type { TripBankEntryType } from "@/lib/tripBank";
 
 const PAGE = 100;
-const fieldLabel = "mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6";
 
 type Direction = "all" | "in" | "out";
-
-interface FundingOutForm {
-  destinationType: FundingOutDestinationType;
-  destinationTripId: string;
-  destinationWalletId: string;
-  destinationCurrency: string;
-  inputMode: "amount" | "fxRate";
-  destinationAmount: string;
-  fxRate: string;
-  feeAmount: string;
-  feeCurrency: string;
-}
-
-const emptyFundingOut = (currency: string): FundingOutForm => ({
-  destinationType: "bank",
-  destinationTripId: "",
-  destinationWalletId: "",
-  destinationCurrency: currency,
-  inputMode: "amount",
-  destinationAmount: "",
-  fxRate: "",
-  feeAmount: "",
-  feeCurrency: currency,
-});
-
-const fundingOutInput = (form: FundingOutForm, baseCurrency: string): TripFundingOutInput => ({
-  destinationType: form.destinationType,
-  destinationTripId: form.destinationType === "trip" ? form.destinationTripId || null : null,
-  destinationWalletId:
-    form.destinationType === "wallet" || form.destinationType === "trip" ? form.destinationWalletId || null : null,
-  destinationCurrency: form.destinationCurrency || null,
-  destinationAmount: form.inputMode === "amount" ? Number(form.destinationAmount || 0) || null : null,
-  fxRate: form.inputMode === "fxRate" ? Number(form.fxRate || 0) || null : null,
-  feeAmount: Number(form.feeAmount || 0) || null,
-  feeCurrency: form.feeCurrency || baseCurrency,
-});
 
 const isoDay = (value?: string | null) => (value ? String(value).slice(0, 10) : "");
 const money = (value: number, currency: string) =>
@@ -97,8 +56,9 @@ interface TripAddFromBankModalProps {
   participants: TripParticipant[];
   onAddPerson?: (name: string) => Promise<TripParticipant>;
   wallets: Wallet[];
-  availableTrips: Pick<Trip, "id" | "name">[];
-  currencyOptions: { value: string; label: string }[];
+  /** Unused since bank credits always return to the bank; kept for callers. */
+  availableTrips?: Pick<Trip, "id" | "name">[];
+  currencyOptions?: { value: string; label: string }[];
   /** After rows were added, with how many. */
   onAdded: (created: number) => void | Promise<void>;
 }
@@ -122,8 +82,6 @@ function AddFromBank({
   participants,
   onAddPerson,
   wallets,
-  availableTrips,
-  currencyOptions,
   onAdded,
 }: TripAddFromBankModalProps) {
   const base = trip.baseCurrency.toUpperCase();
@@ -143,7 +101,6 @@ function AddFromBank({
   // Selected rows keep their data, so a selection survives a filter change.
   const [selected, setSelected] = useState<Map<string, SourceTransactionCandidate>>(new Map());
   const [drafts, setDrafts] = useState<Map<string, BankRowDraft>>(new Map());
-  const [fundingOut, setFundingOut] = useState(() => emptyFundingOut(base));
   const [bulkType, setBulkType] = useState("");
   const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -201,6 +158,7 @@ function AddFromBank({
     (row: SourceTransactionCandidate) => drafts.get(row.id) ?? defaultBankRowDraft(row, pickable),
     [drafts, pickable],
   );
+  const walletCurrency = (id: string) => wallets.find((wallet) => wallet.id === id)?.currency.toUpperCase() ?? base;
   const canAdd = (row: SourceTransactionCandidate) =>
     !row.usedBy && (row.currency ?? base).toUpperCase() === base;
 
@@ -230,7 +188,6 @@ function AddFromBank({
     });
 
   const selectedDrafts = selectedRows.map((row) => draftOf(row));
-  const anyFundingOut = selectedDrafts.some((draft) => draft.entryType === "funding_out");
   const totals = selectedRows.reduce(
     (sum, row) => ({
       out: sum.out + Number(row.amountOut || 0),
@@ -243,7 +200,7 @@ function AddFromBank({
     setError(null);
     const built = buildAddFromBankPayload(
       selectedRows.map((row) => ({ candidate: row, draft: draftOf(row), label: row.label || row.description })),
-      fundingOutInput(fundingOut, base),
+      null,
     );
     if (!built.ok) return setError(built.error);
     setBusy(true);
@@ -387,7 +344,7 @@ function AddFromBank({
                 <th className="px-2 py-3 font-medium text-dark dark:text-white">Description</th>
                 <th className="w-32 px-2 py-3 text-right font-medium text-dark dark:text-white">Amount</th>
                 <th className="w-40 px-2 py-3 font-medium text-dark dark:text-white">Trip type</th>
-                <th className="w-52 px-2 py-3 font-medium text-dark dark:text-white">Trip category</th>
+                <th className="w-60 px-2 py-3 font-medium text-dark dark:text-white">Category, person or wallet</th>
               </tr>
             </thead>
             <tbody>
@@ -475,10 +432,32 @@ function AddFromBank({
                           onAddPerson={onAddPerson}
                           placeholder="Paid to…"
                         />
+                      ) : usesWallet(draft.entryType) ? (
+                        <div className="flex gap-1.5">
+                          <Select
+                            value={draft.walletId ?? ""}
+                            onChange={(walletId) => editRow(row, { walletId })}
+                            options={[
+                              { value: "", label: draft.entryType === "funding_in" ? "Wallet…" : "No wallet" },
+                              ...wallets.map((wallet) => ({ value: wallet.id, label: `${wallet.name} · ${wallet.currency}` })),
+                            ]}
+                            size="sm"
+                            menuStrategy="fixed"
+                            className="min-w-0 flex-1"
+                            buttonClassName="w-full"
+                          />
+                          {draft.walletId && walletCurrency(draft.walletId) !== base ? (
+                            <NumberInput
+                              value={draft.walletAmount ?? ""}
+                              onChange={(event) => editRow(row, { walletAmount: event.target.value })}
+                              placeholder={walletCurrency(draft.walletId)}
+                              aria-label="Amount in the wallet's currency"
+                              className="w-24"
+                            />
+                          ) : null}
+                        </div>
                       ) : (
-                        <span className="text-xs text-dark-5 dark:text-dark-6">
-                          {draft.entryType === "funding_out" ? "Destination below" : "Pays back trip spending"}
-                        </span>
+                        <span className="text-xs text-dark-5 dark:text-dark-6">Money back for the trip</span>
                       )}
                     </td>
                   </tr>
@@ -509,72 +488,6 @@ function AddFromBank({
             </div>
           ) : null}
         </div>
-
-        {anyFundingOut ? (
-          <div className="space-y-3 border-t border-stroke px-6 py-4 dark:border-dark-3">
-            <p className="text-sm font-medium text-dark dark:text-white">Where the funding-out rows went</p>
-            <TripFundingOutDestinationFields
-              value={fundingOut}
-              onChange={(patch) => setFundingOut((previous) => ({ ...previous, ...patch }))}
-              wallets={wallets}
-              availableTrips={availableTrips}
-              currencyOptions={currencyOptions}
-              baseCurrency={base}
-            />
-            {fundingOut.destinationType !== "bank" ? (
-              <div className="grid gap-3 md:grid-cols-4">
-                <div>
-                  <label className={fieldLabel}>Amount by</label>
-                  <Select
-                    value={fundingOut.inputMode}
-                    onChange={(value) => setFundingOut((previous) => ({ ...previous, inputMode: value as FundingOutForm["inputMode"] }))}
-                    options={[
-                      { value: "amount", label: "Amount received" },
-                      { value: "fxRate", label: "Rate" },
-                    ]}
-                    className="w-full"
-                    buttonClassName="w-full"
-                    menuPlacement="up"
-                  />
-                </div>
-                <div>
-                  <label className={fieldLabel}>{fundingOut.inputMode === "amount" ? "Amount received" : "Rate"}</label>
-                  <NumberInput
-                    value={fundingOut.inputMode === "amount" ? fundingOut.destinationAmount : fundingOut.fxRate}
-                    onChange={(event) =>
-                      setFundingOut((previous) => ({
-                        ...previous,
-                        [previous.inputMode === "amount" ? "destinationAmount" : "fxRate"]: event.target.value,
-                      }))
-                    }
-                    placeholder={fundingOut.inputMode === "amount" ? "0.00" : "1.00"}
-                  />
-                </div>
-                <div>
-                  <label className={fieldLabel}>Fee</label>
-                  <NumberInput
-                    value={fundingOut.feeAmount}
-                    onChange={(event) => setFundingOut((previous) => ({ ...previous, feeAmount: event.target.value }))}
-                    placeholder="0.00"
-                  />
-                </div>
-                <div>
-                  <label className={fieldLabel}>Fee currency</label>
-                  <Select
-                    value={fundingOut.feeCurrency}
-                    onChange={(value) => setFundingOut((previous) => ({ ...previous, feeCurrency: value }))}
-                    options={currencyOptions}
-                    className="w-full"
-                    buttonClassName="w-full"
-                    menuPlacement="up"
-                  />
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-dark-5 dark:text-dark-6">Each row is linked to its own bank credit.</p>
-            )}
-          </div>
-        ) : null}
 
         <div className="flex flex-wrap items-center gap-3 border-t border-stroke px-6 py-4 dark:border-dark-3">
           <div className="text-sm text-dark-5 dark:text-dark-6">

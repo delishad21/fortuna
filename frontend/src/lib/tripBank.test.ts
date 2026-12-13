@@ -29,7 +29,7 @@ test("trip pickers offer the real categories, including the normal ledger choice
 });
 
 test("types follow the money's direction", () => {
-  assert.deepEqual(entryTypesFor("out").map((option) => option.value), ["spending", "settlement"]);
+  assert.deepEqual(entryTypesFor("out").map((option) => option.value), ["spending", "funding_in", "settlement"]);
   assert.deepEqual(entryTypesFor("in").map((option) => option.value), ["reimbursement", "funding_out"]);
 });
 
@@ -101,4 +101,23 @@ test("the payload says what to fix first", () => {
     ),
     { ok: false, error: "“Taxi” is already in the trip “Korea”." },
   );
+});
+
+test("wallet top-ups need a wallet, and wallet rows carry the wallet's own amount", () => {
+  const draft = { entryType: "funding_in" as const, categoryId: "", counterpartyId: "" };
+  const missing = buildAddFromBankPayload([{ candidate: out("topup"), draft, label: "YouTrip" }], null);
+  assert.deepEqual(missing, { ok: false, error: "Choose the wallet “YouTrip” topped up." });
+  const result = buildAddFromBankPayload(
+    [
+      { candidate: out("topup"), draft: { ...draft, walletId: "yen", walletAmount: "50000" } },
+      { candidate: into("back"), draft: { entryType: "funding_out", categoryId: "", counterpartyId: "", walletId: "yen", walletAmount: "10000" } },
+      { candidate: into("cash"), draft: { entryType: "funding_out", categoryId: "", counterpartyId: "" } },
+    ],
+    null,
+  );
+  assert.deepEqual(result.ok && result.payload.items, [
+    { transactionId: "topup", entryType: "funding_in", categoryId: null, counterpartyId: null, walletId: "yen", walletAmount: 50000 },
+    { transactionId: "back", entryType: "funding_out", categoryId: null, counterpartyId: null, walletId: "yen", walletAmount: 10000 },
+    { transactionId: "cash", entryType: "funding_out", categoryId: null, counterpartyId: null },
+  ]);
 });

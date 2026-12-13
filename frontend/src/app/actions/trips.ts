@@ -256,7 +256,20 @@ export interface TripAnalytics {
     totalFundingOut: number;
     totalSpent: number;
     totalReimbursed: number;
+    /** SGD that came back to the bank from wallets. */
+    bankReturns: number;
+    carryIn: number;
+    carryOut: number;
+    /** What others still owe on shared entries. */
+    owed: number;
+    /** Money committed to the trip: direct bank spending, funding, carry-in. */
+    totalInputs: number;
+    /** Bank returns plus reimbursements, in SGD. */
+    moneyBack: number;
+    /** My share: inputs less money back, carry-over out and what others owe. */
     netTripCost: number;
+    /** Each input with its part of My share, for display only. */
+    inputBreakdown: Array<{ id: string; label: string; amount: number; kind: string; share: number }>;
   };
   highlights: {
     flights: number;

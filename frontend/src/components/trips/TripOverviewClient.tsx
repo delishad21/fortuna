@@ -145,39 +145,46 @@ export function TripOverviewClient({
     },
   ] as const;
 
+  const t = analytics.totals;
   const summaryCards = [
     {
       key: "net",
-      title: "Net Trip Cost",
+      title: "My share",
       icon: TrendingDown,
-      value: analytics.totals.netTripCost,
+      value: t.netTripCost,
+      detail: `of ${formatCurrency(t.totalSpent, trip.baseCurrency)} spent`,
       borderClass: "border-primary/50 dark:border-primary/60",
       iconWrapClass: "bg-primary/10 text-primary dark:bg-primary/20",
       valueClass: "text-primary",
     },
     {
       key: "spent",
-      title: "Total Spent",
+      title: "Gross spending",
       icon: ReceiptText,
-      value: analytics.totals.totalSpent,
+      value: t.totalSpent,
+      detail: null,
       borderClass: "border-red/40 dark:border-red/60",
       iconWrapClass: "bg-red/10 text-red dark:bg-red/15",
       valueClass: "text-red",
     },
     {
-      key: "funding-in",
-      title: "Funding In",
+      key: "back",
+      title: "Money back",
       icon: CircleDollarSign,
-      value: analytics.totals.totalFundingIn ?? analytics.totals.totalFunding,
+      value: t.moneyBack ?? t.totalReimbursed,
+      detail: t.bankReturns
+        ? `${formatCurrency(t.bankReturns, trip.baseCurrency)} to the bank · ${formatCurrency(t.totalReimbursed, trip.baseCurrency)} reimbursed`
+        : null,
       borderClass: "border-green/40 dark:border-green/60",
       iconWrapClass: "bg-green/10 text-green dark:bg-green/15",
       valueClass: "text-green",
     },
     {
-      key: "funding-out",
-      title: "Funding Out",
+      key: "carry",
+      title: "Carry-over out",
       icon: Wallet,
-      value: analytics.totals.totalFundingOut ?? 0,
+      value: t.carryOut ?? 0,
+      detail: t.carryIn ? `${formatCurrency(t.carryIn, trip.baseCurrency)} carried in` : null,
       borderClass: "border-amber-400/40 dark:border-amber-400/60",
       iconWrapClass: "bg-amber-500/10 text-amber-500 dark:bg-amber-500/15",
       valueClass: "text-amber-500",
@@ -206,6 +213,9 @@ export function TripOverviewClient({
                     <p className="truncate text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
                       {item.title}
                     </p>
+                    {item.detail && (
+                      <p className="truncate text-[11px] text-dark-5 dark:text-dark-6">{item.detail}</p>
+                    )}
                   </div>
                 </div>
                 <div
@@ -307,6 +317,40 @@ export function TripOverviewClient({
           wallets={wallets}
           readOnly={sharing?.role === "viewer"}
         />
+      )}
+
+      {(t.inputBreakdown?.length ?? 0) > 0 && (
+        <Card className="rounded-xl border border-stroke dark:border-dark-3">
+          <CardHeader className="mb-3 flex items-center justify-between gap-3 pb-0">
+            <CardTitle className={sectionTitleClass}>
+              <Landmark className={sectionIconClass} />
+              Inputs
+            </CardTitle>
+            <span className="text-xs font-medium text-dark-5 dark:text-dark-6">
+              {formatCurrency(t.totalInputs, trip.baseCurrency)} in · My share spread in proportion
+            </span>
+          </CardHeader>
+          <CardContent>
+            <div className="max-h-[320px] divide-y divide-stroke overflow-y-auto pr-1 dark:divide-dark-3">
+              {t.inputBreakdown.map((input) => (
+                <div key={input.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-dark dark:text-white">{input.label}</div>
+                    <div className="text-[11px] text-dark-5 dark:text-dark-6">{input.kind}</div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="font-semibold text-dark dark:text-white">
+                      {formatCurrency(input.share, trip.baseCurrency)}
+                    </div>
+                    <div className="text-[11px] text-dark-5 dark:text-dark-6">
+                      of {formatCurrency(input.amount, trip.baseCurrency)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       <section className="grid items-stretch gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.95fr)]">

@@ -1124,7 +1124,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
 
   server.registerTool(
     "get_trip_context",
-    { title: "Get trip context", description: "Return the owned trip, wallets, recent entries, and funding context.", inputSchema: z.object({ tripId: z.string() }) },
+    { title: "Get trip context", description: "Return the owned trip, wallets, recent entries, funding, and its SGD totals. Trips are always in SGD. Bank inputs are direct spending (a trip entry) or wallet funding (a top-up, never spending again); money back (wallet to bank, repayments) belongs to the trip, and only a booking refund links its own purchase. totals.netTripCost is My share; totals.totalSpent is gross spending.", inputSchema: z.object({ tripId: z.string() }) },
     async ({ tripId }) => result(await dataServiceRequest(`/api/agent/context/trips/${encodeURIComponent(tripId)}`)),
   );
 
