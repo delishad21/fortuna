@@ -3,6 +3,7 @@ import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
 import {
+  BRAND,
   Button,
   Card,
   Checkbox,
@@ -32,6 +33,7 @@ import { ReimbursableSheet, RepaymentProposalCard } from "./reimbursables";
 import { AccountThumb } from "./accounts";
 import type { Account } from "../../frontend/shared/accountTypes";
 import { autoCreatedFromDisplay } from "../../frontend/shared/accountTypes";
+import { isOpenDraft, stagedSummary } from "../../frontend/shared/stagedDrafts";
 import {
   classificationLabel,
   ENTRY_SOURCE_LABELS,
@@ -307,6 +309,47 @@ function CorrectSheet({
   );
 }
 
+/**
+ * Statements staged for import wait here too: open them all in one review,
+ * or pick some under Import's Staged tab.
+ */
+function StagedImports({ navigation }: any) {
+  const drafts = useResource("getAgentDrafts");
+  const staged = ((drafts.data as any)?.drafts || []).filter(isOpenDraft);
+  if (!staged.length) return null;
+  const summary = stagedSummary(staged);
+  const labelling = staged.reduce((n: number, d: any) => n + Number(d.reviewSummary?.labelling || 0), 0);
+  return (
+    <Card style={{ gap: 10 }}>
+      <View style={[styles.row, { gap: 8 }]}>
+        <Ionicons name="layers-outline" size={18} color={BRAND} />
+        <Txt bold>Staged imports</Txt>
+      </View>
+      <Txt muted size={13}>
+        {summary.text}
+        {labelling ? ` · ${labelling} to label` : ""}
+      </Txt>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            title="Review all"
+            compact
+            icon="albums-outline"
+            onPress={() => navigation.navigate("Draft", { ids: staged.map((d: any) => d.id), fromReview: true })}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title="Choose…"
+            compact
+            secondary
+            onPress={() => navigation.navigate("Main", { screen: "Import", params: { openTab: "Staged", refreshKey: Date.now() } })}
+          />
+        </View>
+      </View>
+    </Card>
+  );
+}
 export function ReviewScreen({ navigation }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
@@ -405,6 +448,7 @@ export function ReviewScreen({ navigation }: any) {
         ) : undefined
       }
     >
+      <StagedImports navigation={navigation} />
       <NewRules rules={counts.data?.newRules || []} onChanged={reload} />
       <NewAccounts accounts={accounts.data || []} onChanged={reload} />
       <Card style={{ gap: 12 }}>

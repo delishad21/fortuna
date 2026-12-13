@@ -9,6 +9,7 @@ import type { Transaction } from "@/components/transaction-table/types";
 import { entryEdit, type EntryField } from "@/lib/entryEdit";
 import { originalAmountText, isEstimated, isAmountMissing } from "@/lib/foreignAmounts";
 import type { SgdAmountStatus } from "@/lib/foreignAmounts";
+import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
 
 /** A saved transaction as the editable table shows it. */
 export interface EditableEntry {
@@ -79,6 +80,7 @@ export function EntryTable({
   defaultOpen,
   height,
   nothing,
+  onCategoryCreated,
 }: {
   entries: EditableEntry[];
   categories: Category[];
@@ -95,8 +97,15 @@ export function EntryTable({
   /** The table scrolls inside this; by default it fits its rows up to most of the screen. */
   height?: number | string;
   nothing?: ReactNode;
+  /**
+   * Lets "New category" in a row's picker create one: the screen adds it to
+   * `categories`, and the row gets it. Without it the button points to Settings.
+   */
+  onCategoryCreated?: (category: Category) => void;
 }) {
   const [rows, setRows] = useState(entries);
+  // The entry whose "New category" was pressed (null: none in particular); undefined while closed.
+  const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getAccountNumbers>>>([]);
   const queues = useRef(new Map<string, Promise<unknown>>());
   const rowsRef = useRef(rows);
@@ -166,7 +175,11 @@ export function EntryTable({
         highlightUnlabelled={false}
         onImport={() => undefined}
         onAccountIdentifierChange={() => undefined}
-        onAddCategoryClick={() => onError(new Error("Create new categories in Settings."))}
+        onAddCategoryClick={(index) =>
+          onCategoryCreated
+            ? setNewCategoryFor(index === undefined ? null : rows[index]?.id ?? null)
+            : onError(new Error("Create new categories in Settings."))
+        }
         onUpdateTransaction={(index, field, value) => apply(index, field as EntryField, value)}
         onTransactionAccountIdentifierChange={(index, value) => apply(index, "accountIdentifier", value)}
         onToggleSelection={selection ? (index) => selection.onToggle(rows[index].id) : undefined}
@@ -187,6 +200,18 @@ export function EntryTable({
           return entry && renderDetails ? renderDetails(entry) : null;
         }}
       />
+      {onCategoryCreated ? (
+        <NewCategoryModal
+          isOpen={newCategoryFor !== undefined}
+          onClose={() => setNewCategoryFor(undefined)}
+          onCreated={(category) => {
+            onCategoryCreated(category);
+            const index = rowsRef.current.findIndex((row) => row.id === newCategoryFor);
+            if (index >= 0) apply(index, "categoryId", category.id);
+          }}
+          onError={(message) => onError(new Error(message))}
+        />
+      ) : null}
     </div>
   );
 }

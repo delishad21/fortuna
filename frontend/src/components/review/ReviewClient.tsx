@@ -22,6 +22,7 @@ import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { EntryTable, type EditableEntry } from "@/components/entries/EntryTable";
+import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
 import { EntrySourceBadge } from "@/components/transactions/EntrySourceBadge";
 import { AssistantDecision } from "@/components/review/AssistantDecision";
 import { EmptyText, Segmented, formatCurrency, formatDay } from "@/components/analytics/parts";
@@ -67,13 +68,15 @@ const fieldLabel = "text-xs font-semibold uppercase tracking-wide text-dark-5 da
 export function ReviewClient({
   initialQueue,
   initialAccounts,
-  categories,
+  categories: initialCategories,
 }: {
   initialQueue: ReviewQueue;
   initialAccounts: Account[];
   categories: Category[];
 }) {
   const router = useRouter();
+  const [categories, setCategories] = useState(initialCategories);
+  const addCategory = (category: Category) => setCategories((current) => withCategory(current, category));
   const [queue, setQueue] = useState(initialQueue);
   const [rows, setRows] = useState<ReviewEntry[]>(initialQueue.transactions);
   const [accounts, setAccounts] = useState(initialAccounts);
@@ -359,6 +362,7 @@ export function ReviewClient({
             key={rows.map((row) => row.id).join(",")}
             entries={entries}
             categories={categories}
+            onCategoryCreated={addCategory}
             onError={(err) => fail(err, "Failed to save the change")}
             selection={{
               selected,
@@ -405,6 +409,7 @@ export function ReviewClient({
         <BulkCorrection
           rows={selectedRows}
           categories={categories}
+          onCategoryCreated={addCategory}
           accounts={accounts.filter((account) => !account.archived)}
           disabled={loading}
           onMarkReviewed={() => void markReviewed(selectedRows.map((row) => row.id))}
@@ -543,6 +548,7 @@ function ReviewDetails({
 function BulkCorrection({
   rows,
   categories,
+  onCategoryCreated,
   accounts,
   disabled,
   onMarkReviewed,
@@ -552,6 +558,7 @@ function BulkCorrection({
 }: {
   rows: ReviewEntry[];
   categories: Category[];
+  onCategoryCreated: (category: Category) => void;
   accounts: Account[];
   disabled: boolean;
   onMarkReviewed: () => void;
@@ -559,8 +566,8 @@ function BulkCorrection({
   onDone: (message: string) => Promise<void>;
   onError: (err: unknown) => void;
 }) {
-  const router = useRouter();
   const [categoryId, setCategoryId] = useState("");
+  const [newCategory, setNewCategory] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [label, setLabel] = useState("");
   const [makeRule, setMakeRule] = useState(false);
@@ -647,7 +654,7 @@ function BulkCorrection({
             value={categoryId}
             categories={categories}
             onChange={setCategoryId}
-            onAddClick={() => router.push("/settings")}
+            onAddClick={() => setNewCategory(true)}
             emptyLabel="Keep as is"
             triggerProps={{ className: "py-2.5" }}
           />
@@ -701,6 +708,15 @@ function BulkCorrection({
           {saving ? "Saving…" : "Apply and mark reviewed"}
         </Button>
       </div>
+      <NewCategoryModal
+        isOpen={newCategory}
+        onClose={() => setNewCategory(false)}
+        onCreated={(category) => {
+          onCategoryCreated(category);
+          setCategoryId(category.id);
+        }}
+        onError={(message) => onError(new Error(message))}
+      />
     </Card>
   );
 }

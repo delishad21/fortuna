@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bot, Check, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, GitCompare, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
-import type { Transaction } from "@/components/transaction-table/types";
+import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
 import {
   commitAgentDraftSelection,
   decideAgentProposal,
@@ -21,8 +21,13 @@ import { getCategories } from "@/app/actions/categories";
 import { getAccountNumbers } from "@/app/actions/accountNumbers";
 import { getAccounts } from "@/app/actions/accounts";
 import type { Account } from "@/lib/accountTypes";
-import type { ReconcileChange } from "@/lib/reconcile";
+import { combinedPlans, type ReconcileChange } from "@/lib/reconcile";
 import { ReconcilePanel } from "./ReconcilePanel";
+import {
+  draftTableRows,
+  selectedRowIndices,
+  withNewCategory,
+} from "./draftReviewRows";
 
 type DraftRow = Record<string, any>;
 type Draft = Record<string, any> & { rows: DraftRow[] };
@@ -30,25 +35,6 @@ type RowUpdate = {
   currentPayload?: Record<string, unknown>;
   selected?: boolean;
 };
-
-function rowTone(row: DraftRow) {
-  if (row.review?.labelling) return "needs_label";
-  if (
-    (row.proposals || []).some((proposal: Record<string, any>) =>
-      ["proposed", "accepted", "auto_applied"].includes(proposal.status),
-    )
-  )
-    return "llm";
-  const payload = row.currentPayload || {};
-  if (
-    payload.suggestionApplied ||
-    payload.suggestionSource ||
-    payload.suggestedLabel ||
-    payload.suggestedCategoryId
-  )
-    return "algorithm";
-  return "";
-}
 
 /** What a commit does to logged entries, for the confirmation, e.g. "\n\n3 confirm logged entries, 2 are new. 1 logged entry is deleted." */
 function reconcileNote(selection: Record<string, any>) {
@@ -63,36 +49,13 @@ function reconcileNote(selection: Record<string, any>) {
   return `\n\n${parts.join(" ")}`;
 }
 
-function tableTransaction(draft: Draft, row: DraftRow): Transaction {
-  const payload = row.currentPayload || {};
-  const acceptedProposal = (row.proposals || []).find(
-    (proposal: Record<string, any>) =>
-      proposal.status === "accepted" || proposal.status === "auto_applied",
-  );
-  return {
-    ...payload,
-    date: String(payload.date || "").slice(0, 10),
-    description: payload.description || "",
-    metadata: {
-      ...(payload.metadata || {}),
-      sourceFilename: draft.sourceFilename,
-      reviewStatus: row.reviewStatus,
-      reviewTint: rowTone(row),
-    },
-    suggestedLabel: acceptedProposal?.proposedLabel || payload.suggestedLabel,
-    suggestedCategoryId:
-      acceptedProposal?.proposedCategoryId || payload.suggestedCategoryId,
-    suggestionApplied: rowTone(row) === "algorithm",
-    suggestionSource: payload.suggestionSource || "heuristic",
-  };
-}
-
 export function AgentDraftReviewClient({
   initialDraft,
   initialDrafts,
   embedded = false,
   onCommitted,
   returnTo,
+  returnLabel,
   fill = false,
   reviewActionLeft,
 }: {
@@ -102,6 +65,8 @@ export function AgentDraftReviewClient({
   onCommitted?: () => void;
   /** Where "back" and a finished commit go, e.g. the chat that opened this import. */
   returnTo?: string;
+  /** What the way back to `returnTo` says; "Back to chat" by default. */
+  returnLabel?: string;
   /** Embedded in a container that sets the height, such as the chat's side panel. */
   fill?: boolean;
   /** Rendered just left of the "Validate & commit" button. */
@@ -127,6 +92,11 @@ export function AgentDraftReviewClient({
     leftoverCategoryId: string | null;
     mode: "expenses" | "reimbursements";
   }>(null);
+  // "New category" was pressed: from this row's category picker, or from nowhere in particular.
+  const [newCategoryFor, setNewCategoryFor] = useState<null | {
+    row: { draftId: string; rowId: string } | null;
+  }>(null);
+  const [showReconcile, setShowReconcile] = useState(false);
 
   useEffect(() => {
     Promise.all([getCategories({ scope: "settings" }), getAccountNumbers()])
@@ -145,34 +115,9 @@ export function AgentDraftReviewClient({
     draftsRef.current = drafts;
   }, [drafts]);
 
-  const flatRows = useMemo(
-    () =>
-      drafts
-        .flatMap((draft) =>
-          (draft.rows || []).map((row) => ({
-            draft,
-            row,
-            transaction: tableTransaction(draft, row),
-          })),
-        )
-        .sort((left, right) => {
-          const dateOrder = String(left.transaction.date || "").localeCompare(
-            String(right.transaction.date || ""),
-          );
-          if (dateOrder !== 0) return dateOrder;
-          const draftOrder = String(
-            left.draft.sourceFilename || "",
-          ).localeCompare(String(right.draft.sourceFilename || ""));
-          return draftOrder !== 0
-            ? draftOrder
-            : Number(left.row.rowIndex || 0) - Number(right.row.rowIndex || 0);
-        }),
-    [drafts],
-  );
+  const flatRows = useMemo(() => draftTableRows(drafts), [drafts]);
   const transactions = flatRows.map((item) => item.transaction);
-  const selectedIndices = new Set(
-    flatRows.flatMap((item, index) => (item.row.selected ? [index] : [])),
-  );
+  const selectedIndices = selectedRowIndices(flatRows);
 
   const refresh = async () => {
     const nextDrafts = await Promise.all(
@@ -198,8 +143,15 @@ export function AgentDraftReviewClient({
   ) => {
     const item = flatRows[index];
     if (!item) return;
-    const draftId = String(item.draft.id);
-    const rowId = String(item.row.id);
+    updateRowById(String(item.draft.id), String(item.row.id), createInput);
+  };
+
+  /** Saves a row change after any earlier one on that row, retrying once on a stale version. */
+  const updateRowById = (
+    draftId: string,
+    rowId: string,
+    createInput: (latestRow: DraftRow) => RowUpdate,
+  ) => {
     const queueKey = `${draftId}:${rowId}`;
     const previous = rowUpdateQueuesRef.current.get(queueKey) ||
       Promise.resolve();
@@ -375,6 +327,18 @@ export function AgentDraftReviewClient({
     }
   };
 
+  /** A category was created from the picker: list it, and set it on the row it was picked for. */
+  const categoryCreated = (
+    category: { id: string; name: string; color: string },
+    row: { draftId: string; rowId: string } | null,
+  ) => {
+    setCategories((current) => withCategory(current, category));
+    if (!row) return;
+    updateRowById(row.draftId, row.rowId, (latestRow) => ({
+      currentPayload: withNewCategory(latestRow.currentPayload, category.id),
+    }));
+  };
+
   /** Change a draft's reconcile plan; retried once on a newer draft version. */
   const changeReconcile = async (draftId: string, change: ReconcileChange) => {
     setBusy(true);
@@ -458,6 +422,16 @@ export function AgentDraftReviewClient({
     });
   };
 
+  const reconcilePlans = combinedPlans(drafts as any);
+  const reconcileCount = reconcilePlans.reduce(
+    (sum, { plan }) => sum + plan.summary.matched + plan.summary.leftovers,
+    0,
+  );
+  const reconcileLeftovers = reconcilePlans.reduce(
+    (sum, { plan }) => sum + plan.summary.leftovers,
+    0,
+  );
+
   // Linked rows must be committed together: flag pairs where only one side is selected.
   const linkProblems = useMemo(() => {
     const rowsById = new Map<string, { draft: Draft; row: DraftRow; index: number }>();
@@ -514,7 +488,7 @@ export function AgentDraftReviewClient({
         <div className="flex items-end justify-between">
           <div>
             <Link href={returnTo || "/imports"} className="text-sm text-primary">
-              {returnTo ? "← Back to chat" : "← Imports"}
+              {returnTo ? `← ${returnLabel || "Back to chat"}` : "← Imports"}
             </Link>
             <h1 className="font-display text-2xl font-bold text-dark dark:text-white">
               {drafts.length === 1
@@ -569,12 +543,6 @@ export function AgentDraftReviewClient({
           </div>
         </section>
       )}
-      <ReconcilePanel
-        drafts={drafts}
-        accounts={financialAccounts}
-        busy={busy}
-        onChange={(draftId, change) => void changeReconcile(draftId, change)}
-      />
       {pendingCommit && (
         <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-dark dark:text-white" aria-label="Possible duplicate transactions">
           <h2 className="font-semibold">Review {pendingCommit.duplicates.length} possible duplicate{pendingCommit.duplicates.length === 1 ? "" : "s"}</h2>
@@ -616,17 +584,38 @@ export function AgentDraftReviewClient({
         }
         onImport={() => void commitSelectedDrafts()}
         primaryActionLabel={`Validate & commit (${selectedIndices.size})`}
-        reviewActionLeft={reviewActionLeft}
+        reviewActionLeft={
+          reconcilePlans.length || reviewActionLeft ? (
+            <>
+              {reconcilePlans.length > 0 && (
+                <Button
+                  variant="secondary"
+                  leftIcon={<GitCompare className="size-4" />}
+                  aria-expanded={showReconcile}
+                  title={`${reconcileLeftovers} logged but not on the statement`}
+                  className={reconcileLeftovers ? "text-yellow-dark" : undefined}
+                  onClick={() => setShowReconcile(true)}
+                >
+                  Reconcile ({reconcileCount})
+                </Button>
+              )}
+              {reviewActionLeft}
+            </>
+          ) : undefined
+        }
         onSelectAll={() => void setAllSelected(true)}
         onDeselectAll={() => void setAllSelected(false)}
         onToggleSelection={(index) =>
           updateRow(index, (latestRow) => ({ selected: !latestRow.selected }))
         }
-        onAddCategoryClick={() =>
-          setMessage(
-            "Create new categories in Settings, then refresh this review.",
-          )
-        }
+        onAddCategoryClick={(index) => {
+          const item = index === undefined ? undefined : flatRows[index];
+          setNewCategoryFor({
+            row: item
+              ? { draftId: String(item.draft.id), rowId: String(item.row.id) }
+              : null,
+          });
+        }}
         onLinkageChange={(index, linkage) =>
           updateField(index, "linkage", linkage)
         }
@@ -710,6 +699,45 @@ export function AgentDraftReviewClient({
           );
         }}
       />
+      <NewCategoryModal
+        isOpen={!!newCategoryFor}
+        onClose={() => setNewCategoryFor(null)}
+        onCreated={(category) => categoryCreated(category, newCategoryFor?.row ?? null)}
+        onError={setMessage}
+      />
+      {showReconcile && reconcilePlans.length > 0 && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="absolute inset-0 bg-black/50 dark:bg-black/70"
+            onClick={() => setShowReconcile(false)}
+          />
+          <div
+            role="dialog"
+            aria-label="Reconcile with logged entries"
+            className="relative flex h-full w-full max-w-2xl flex-col bg-white shadow-[var(--shadow-card-2)] dark:bg-dark-2"
+          >
+            <div className="flex items-center justify-between border-b border-stroke px-5 py-3 dark:border-dark-3">
+              <h2 className="font-semibold text-dark dark:text-white">Reconcile</h2>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setShowReconcile(false)}
+                className="rounded-md p-1.5 text-dark-5 hover:bg-gray-1 dark:text-dark-6 dark:hover:bg-dark-3"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <ReconcilePanel
+                drafts={drafts}
+                accounts={financialAccounts}
+                busy={busy}
+                onChange={(draftId, change) => void changeReconcile(draftId, change)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
       {linkPicker && (
         <ReimbursementLinkPicker
           isOpen

@@ -22,6 +22,8 @@ import { updateTransaction } from "@/app/actions/transactions";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { CategorySelect } from "@/components/ui/CategorySelect";
+import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
+import { stagedReviewHref } from "@/lib/stagedDrafts";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { ImportSummaryCard } from "@/components/analytics/ImportSummaryCard";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
@@ -426,7 +428,7 @@ function OverviewTab({
 
 function ReviewTab({
   data,
-  categories,
+  categories: initialCategories,
   uncategorized,
   setUncategorized,
   uncategorizedCount,
@@ -439,7 +441,9 @@ function ReviewTab({
   uncategorizedCount: number;
   categorisedNow: number;
 }) {
-  const router = useRouter();
+  const [categories, setCategories] = useState(initialCategories);
+  // The transaction whose "New category" was pressed.
+  const [newCategoryFor, setNewCategoryFor] = useState<CompactTransaction | null>(null);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -473,6 +477,15 @@ function ReviewTab({
   return (
     <div className="flex flex-col gap-6">
       {error ? <div className="rounded-lg bg-red/10 px-4 py-3 text-sm text-red">{error}</div> : null}
+      <NewCategoryModal
+        isOpen={!!newCategoryFor}
+        onClose={() => setNewCategoryFor(null)}
+        onCreated={async (category) => {
+          setCategories((current) => withCategory(current, category));
+          if (newCategoryFor) await categorise(newCategoryFor, category.id);
+        }}
+        onError={setError}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="p-5">
@@ -518,7 +531,7 @@ function ReviewTab({
                         value=""
                         categories={categories}
                         onChange={(categoryId) => void categorise(tx, categoryId)}
-                        onAddClick={() => router.push("/settings")}
+                        onAddClick={() => setNewCategoryFor(tx)}
                         disabled={savingIds.has(tx.id)}
                         excludeReserved
                         emptyLabel={savingIds.has(tx.id) ? "Saving…" : "Choose category"}
@@ -539,7 +552,7 @@ function ReviewTab({
             ) : (
               <div className="divide-y divide-stroke dark:divide-stroke-dark">
                 {stagedImports.map((draft) => (
-                  <Link key={draft.id} href={`/imports/drafts/${draft.id}`} className="flex items-center justify-between gap-3 py-2.5">
+                  <Link key={draft.id} href={stagedReviewHref([draft.id])} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-dark dark:text-white">{draft.filename}</p>
                       <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">

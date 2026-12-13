@@ -1274,7 +1274,7 @@ function TransactionTableComponent({
                               categoryId,
                             );
                           }}
-                          onAddClick={onAddCategoryClick}
+                          onAddClick={() => onAddCategoryClick(index)}
                           variant="borderless"
                           excludeReserved={
                             !allowReservedCategorySelection &&

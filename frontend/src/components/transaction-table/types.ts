@@ -126,7 +126,8 @@ export interface TransactionTableProps {
     index: number,
     event?: MouseEvent<HTMLButtonElement>,
   ) => void;
-  onAddCategoryClick: () => void;
+  /** "New category" in a row's category picker; gets that row's index. */
+  onAddCategoryClick: (index?: number) => void;
   onBack?: () => void;
   onLinkageChange?: (index: number, linkage: TransactionLinkage | null) => void;
   onOpenReimbursementSelector?: (index: number) => void;

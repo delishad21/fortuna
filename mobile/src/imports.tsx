@@ -65,6 +65,8 @@ import { ImportSummaryCard, Summary } from "./home";
 import { ColumnChart, Donut, RankBars } from "./charts";
 import { accountDisplay } from "../../frontend/shared/accounts";
 import { ReconcileCard } from "./reconcile";
+import { NewCategorySheet } from "./newCategory";
+import { withNewCategory } from "../../frontend/shared/draftRows";
 
 export const FILE_TYPES = [
   "application/pdf",
@@ -645,6 +647,8 @@ export function DraftReviewScreen({ route, navigation }: any) {
   const [accountChoice, setAccountChoice] = useState("");
   const [newAccount, setNewAccount] = useState({ id: "", label: "", color: PALETTE[2] });
   const categories = useResource("getCategories", { scope: "settings" });
+  // The row whose "New category" was pressed.
+  const [newCategoryFor, setNewCategoryFor] = useState<{ draftId: string; rowId: string } | null>(null);
   const accounts = useResource("getAccountNumbers");
   const financialAccounts = useResource("getAccounts");
   const setAll = (next: any[]) => {
@@ -869,7 +873,8 @@ export function DraftReviewScreen({ route, navigation }: any) {
       );
       setPendingCommit(null);
       toast("Import saved");
-      if (fromChat) navigation.goBack();
+      // Opened from chat or To review: back there, where it no longer shows as staged.
+      if (fromChat || route.params.fromReview) navigation.goBack();
       else navigation.navigate("Main", { screen: "Import", params: { openTab: "History", refreshKey: Date.now() } });
     } catch (e: any) {
       setMessage(e.message || "Commit failed");
@@ -975,12 +980,6 @@ export function DraftReviewScreen({ route, navigation }: any) {
           <Stat tone="green" label="Ready" value={String(counts.Ready)} />
         </StatGrid>
       )}
-      <ReconcileCard
-        drafts={drafts}
-        accounts={financialAccounts.data || []}
-        busy={busy}
-        onChange={(draftId, change) => void changeReconcile(draftId, change)}
-      />
       {!!message && (
         <Banner
           tone="red"
@@ -1066,18 +1065,41 @@ export function DraftReviewScreen({ route, navigation }: any) {
             onEdit={(patch: any) =>
               void updateRow(item.draft.id, item.row.id, (r) => ({ currentPayload: { ...r.currentPayload, ...patch } }))
             }
+            onAddCategory={() => setNewCategoryFor({ draftId: item.draft.id, rowId: item.row.id })}
           />
         )}
       />
+      <NewCategorySheet
+        visible={!!newCategoryFor}
+        onClose={() => setNewCategoryFor(null)}
+        onCreated={(category) => {
+          categories.setData((old: any) => [...(old || []).filter((c: any) => c.id !== category.id), category]);
+          if (newCategoryFor)
+            void updateRow(newCategoryFor.draftId, newCategoryFor.rowId, (r) => ({
+              currentPayload: withNewCategory(r.currentPayload, category.id),
+            }));
+        }}
+      />
       {!closed && drafts.length > 0 && (
         <Footer>
-          <Button
-            title={busy ? "Checking…" : `Validate & commit (${selectedCount})`}
-            icon="shield-checkmark-outline"
-            loading={busy}
-            disabled={busy || !selectedCount}
-            onPress={() => void validate()}
-          />
+          <View style={[styles.row, { gap: 8 }]}>
+            <ReconcileCard
+              compact
+              drafts={drafts}
+              accounts={financialAccounts.data || []}
+              busy={busy}
+              onChange={(draftId, change) => void changeReconcile(draftId, change)}
+            />
+            <View style={{ flex: 1 }}>
+              <Button
+                title={busy ? "Checking…" : `Validate & commit (${selectedCount})`}
+                icon="shield-checkmark-outline"
+                loading={busy}
+                disabled={busy || !selectedCount}
+                onPress={() => void validate()}
+              />
+            </View>
+          </View>
         </Footer>
       )}
       <Sheet
@@ -1212,7 +1234,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
  * One staged row. Like the web review table, the label and category are edited
  * in place; everything else opens the row sheet.
  */
-function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, onEdit }: any) {
+function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, onEdit, onAddCategory }: any) {
   const { colors } = useTheme();
   const p = item.row.currentPayload || {};
   const r = item.row.review || {};
@@ -1298,6 +1320,8 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
                 ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
               ]}
               onChange={(categoryId) => !disabled && onEdit({ categoryId: categoryId || null })}
+              onAdd={disabled ? undefined : onAddCategory}
+              addLabel="New category"
             />
           )}
         </View>

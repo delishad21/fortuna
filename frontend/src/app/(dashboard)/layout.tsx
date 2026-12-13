@@ -26,6 +26,9 @@ const pageConfig: Record<
   "/review": {
     title: "To review",
   },
+  "/review/staged": {
+    title: "To review",
+  },
   "/trips": {
     title: "Trips",
   },

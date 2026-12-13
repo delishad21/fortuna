@@ -734,6 +734,8 @@ export function Choice({
   onChange,
   placeholder = "Choose…",
   compact = false,
+  onAdd,
+  addLabel = "New",
 }: {
   label: string;
   value: any;
@@ -741,6 +743,9 @@ export function Choice({
   onChange: (value: any) => void;
   placeholder?: string;
   compact?: boolean;
+  /** Adds a last row that closes the list and calls this, e.g. to create a category. */
+  onAdd?: () => void;
+  addLabel?: string;
 }) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
@@ -856,6 +861,19 @@ export function Choice({
               </Pressable>
             ))}
         </Group>
+        {onAdd && (
+          <Button
+            title={addLabel}
+            icon="add"
+            secondary
+            onPress={() => {
+              setOpen(false);
+              setSearch("");
+              // Let this sheet close before the next one opens.
+              setTimeout(onAdd, 350);
+            }}
+          />
+        )}
       </Sheet>
     </View>
   );
