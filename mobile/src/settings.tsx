@@ -28,6 +28,7 @@ import {
   plural,
   Screen,
   Section,
+  Choice,
   Segmented,
   Sheet,
   Stat,
@@ -76,7 +77,6 @@ const DEFAULT_SCOPES = [
   "accounts:write",
   "instructions:read",
 ];
-const TRIP_CATEGORY_NAMES = ["Flights", "Accommodation", "Attractions", "Fees"];
 /** "I mainly track daily" or "I mainly upload statements"; it only changes what comes first. */
 function WorkflowChoice() {
   const { colors } = useTheme();
@@ -460,14 +460,14 @@ function RuleRow({ rule, onOpen, onChanged }: { rule: any; onOpen: () => void; o
   );
 }
 const configs: Record<string, { title: string; get: string; noun: string; subtitle: string }> = {
-  categories: { title: "Categories", get: "getCategories", noun: "category", subtitle: "Trip category names are fixed; you can change their color and icon." },
+  categories: { title: "Categories", get: "getCategories", noun: "category", subtitle: "Regular categories also appear on trips. Trip-only categories stay off the main ledger." },
   rules: { title: "Import rules", get: "getImportRules", noun: "rule", subtitle: "Applied in priority order to rows as statements import." },
 };
 export function ManageScreen({ route, navigation }: any) {
   const { kind } = route.params;
   const config = configs[kind];
   const { call } = useApi();
-  const result = useResource(config.get, ...(kind === "categories" ? [{ scope: "settings" }] : []));
+  const result = useResource(config.get, ...(kind === "categories" ? [{ scope: "management" }] : []));
   const [bootstrapped, setBootstrapped] = useState(false);
   useEffect(() => {
     if (kind !== "rules" || bootstrapped) return;
@@ -500,7 +500,7 @@ export function ManageScreen({ route, navigation }: any) {
               key={item.id}
               left={<IconBubble icon={categoryIonicon(item)} color={item.color} size={32} />}
               title={item.name}
-              right={TRIP_CATEGORY_NAMES.includes(item.name) ? <Pill label="Trip" tone="blue" /> : undefined}
+              right={item.tripOnly ? <Pill label="Trip" tone="blue" /> : undefined}
               onPress={() => navigation.navigate("ManageEditor", { kind, item })}
             />
           ) : (
@@ -519,14 +519,16 @@ export function ManageScreen({ route, navigation }: any) {
 export function ManageEditorScreen({ route, navigation }: any) {
   const { kind, item } = route.params;
   const { call } = useApi();
-  const cats = useResource("getCategories", { scope: "settings" });
+  const cats = useResource("getCategories", { scope: kind === "categories" ? "management" : "main" });
   const parsers = useResource(kind === "rules" ? "getAvailableParsers" : "", "bank");
   const accounts = useResource(kind === "rules" ? "getAccountNumbers" : "");
   const parserRows = Array.isArray(parsers.data) ? parsers.data : parsers.data?.parsers || [];
-  const tripCategory = kind === "categories" && item && TRIP_CATEGORY_NAMES.includes(item.name);
+  const [tripOnly, setTripOnly] = useState(Boolean(item?.tripOnly));
+  const [target, setTarget] = useState("");
+  const needsMove = kind === "categories" && item?.inUse;
   const fieldMap: Record<string, Field[]> = {
     categories: [
-      { key: "name", label: "Name", required: true, hidden: tripCategory },
+      { key: "name", label: "Name", required: true },
       { key: "color", label: "Color", type: "color", required: true },
     ],
     rules: [
@@ -588,7 +590,7 @@ export function ManageEditorScreen({ route, navigation }: any) {
   const noun = kind === "categories" ? "category" : kind === "rules" ? "rule" : "learned rule";
   return (
     <Screen>
-      <Heading title={`${item ? "Edit" : "New"} ${noun}`} subtitle={kind === "patterns" ? `“${item.patternValue}”` : tripCategory ? `${item.name} is a trip category; only its color and icon can change.` : undefined} />
+      <Heading title={`${item ? "Edit" : "New"} ${noun}`} subtitle={kind === "patterns" ? `“${item.patternValue}”` : tripOnly ? "Only shown on trips." : undefined} />
       <Card>
         <Form
           initial={initial}
@@ -601,8 +603,7 @@ export function ManageEditorScreen({ route, navigation }: any) {
             if (kind === "categories")
               await call(
                 item ? "updateCategory" : "createCategory",
-                ...(item ? [item.id, tripCategory ? item.name : v.name, v.color] : [v.name, v.color]),
-                ...(icon ? [icon] : []),
+                ...(item ? [item.id, v.name, v.color, icon] : [v.name, v.color, icon, tripOnly]),
               );
             else if (kind === "rules")
               await call(item ? "updateImportRule" : "createImportRule", ...(item ? [item.id, v] : [v]));
@@ -611,18 +612,31 @@ export function ManageEditorScreen({ route, navigation }: any) {
             navigation.goBack();
           }}
         >
+          {kind === "categories" && !item && (
+            <Segmented values={["regular", "trips"]} labels={{ regular: "Regular", trips: "Trip only" }}
+              value={tripOnly ? "trips" : "regular"} onChange={(value) => setTripOnly(value === "trips")} />
+          )}
           {kind === "categories" && <IconPicker value={icon} color={color} onChange={setIcon} />}
         </Form>
       </Card>
-      {item && kind !== "patterns" && !tripCategory && (
+      {needsMove && (
+        <Card>
+          <State {...cats} />
+          <Choice label="Before deleting, move trip entries to" value={target} onChange={setTarget}
+            options={(cats.data || []).filter((category: any) => category.id !== item.id)
+              .map((category: any) => ({ value: category.id, label: category.name, color: category.color }))} />
+        </Card>
+      )}
+      {item && kind !== "patterns" && (
         <Button
+          disabled={needsMove && !target}
           title={`Delete ${noun}`}
           danger
           secondary
           icon="trash-outline"
           onPress={() =>
-            confirm(`Delete this ${noun}?`, "Existing records and system-defined items may prevent deletion.", async () => {
-              await call(kind === "categories" ? "deleteCategory" : "deleteImportRule", item.id);
+            confirm(`Delete this ${noun}?`, needsMove ? "Move its entries to the selected category and delete it?" : "This cannot be undone.", async () => {
+              await call(kind === "categories" ? "deleteCategory" : "deleteImportRule", item.id, ...(needsMove ? [target] : []));
               toast(`${noun[0].toUpperCase()}${noun.slice(1)} deleted`);
               navigation.goBack();
             }, "Delete")

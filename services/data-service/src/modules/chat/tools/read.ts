@@ -194,7 +194,7 @@ export class ReadTools {
   async context(userId: string) {
     const [categories, accounts] = await Promise.all([
       this.db.category.findMany({
-        where: { userId },
+        where: { userId, tripOnly: false },
         select: { id: true, name: true },
         take: 300,
       }),
@@ -210,7 +210,7 @@ export class ReadTools {
   async reviewChoices(userId: string) {
     const [categories, accounts] = await Promise.all([
       this.db.category.findMany({
-        where: { userId },
+        where: { userId, tripOnly: false },
         select: { id: true, name: true, color: true },
         take: 300,
       }),

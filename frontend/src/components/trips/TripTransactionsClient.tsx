@@ -16,14 +16,11 @@ import { useRouter } from "next/navigation";
 import {
   getFundingCandidates,
   getOutgoingFundingEntryCandidates,
-  getSourceTransactionCandidates,
   getTripEntries,
   getTripFundings,
   getTripWalletSummaries,
   type FundingCandidate,
   type FundingCandidatesResponse,
-  type SourceTransactionCandidate,
-  type SourceTransactionCandidatesResponse,
   type Trip,
   type TripEntry,
   type TripFunding,
@@ -32,7 +29,6 @@ import {
   type WalletSummary,
 } from "@/app/actions/trips";
 import {
-  addEntriesFromSourceTransactions,
   createTripEntry,
   createTripFunding,
   createTripReimbursementLink,
@@ -53,7 +49,6 @@ import type {
   TripSharedOverview,
 } from "@/app/actions/tripSharing";
 import {
-  addBankSettlements,
   asPeopleEntry,
   createTripParticipant,
   createTripPeopleEntry,
@@ -61,7 +56,7 @@ import {
   getTripSharedOverview,
   tripSharingOf,
 } from "@/lib/tripSharingMutations";
-import { createCategory, type Category } from "@/app/actions/categories";
+import type { Category } from "@/app/actions/categories";
 import { getCurrencyOptions } from "@/lib/currencies";
 import { normalizeFundingEditInput } from "@/lib/fundingMath";
 import { getRandomWalletColor } from "@/lib/walletColors";
@@ -81,12 +76,7 @@ import { useHeaderConfig } from "@/components/Layouts/header-context";
 import { Pagination } from "@/components/transactions/Pagination";
 import { ExpandableTransactionList } from "@/components/transactions/ExpandableTransactionList";
 import type { TransactionCardTransaction } from "@/components/transactions/TransactionCard";
-import { ExistingTransactionsSelector } from "@/components/ui/ExistingTransactionsSelector";
-import { TransactionTable } from "@/components/transaction-table/TransactionTable";
-import {
-  TripAddFromBankModal,
-  type TripBankEntryType,
-} from "@/components/trips/TripAddFromBankModal";
+import { TripAddFromBankModal } from "@/components/trips/TripAddFromBankModal";
 import { TripEditFundingModal } from "@/components/trips/TripEditFundingModal";
 import { TripTransactionsFundingModal } from "@/components/trips/TripTransactionsFundingModal";
 import { TripTransactionsSideRail } from "@/components/trips/TripTransactionsSideRail";
@@ -448,6 +438,7 @@ export function TripTransactionsClient({
   const [fundings, setFundings] = useState(initialFundings);
   const [wallets, setWallets] = useState(initialWallets);
   const [localCategories, setLocalCategories] = useState(categories);
+  useEffect(() => setLocalCategories(categories), [categories]);
   const [walletSummaries, setWalletSummaries] = useState(
     initialWalletSummaries,
   );
@@ -2758,18 +2749,12 @@ export function TripTransactionsClient({
 
                           <div className="space-y-3">
                             <div className="space-y-2">
-                              <Select
+                              <CategorySelect
                                 value={bulkCategoryId}
-                                onChange={(value) => setBulkCategoryId(value)}
-                                options={[
-                                  { value: "", label: "Set Category" },
-                                  ...tripCategories.map((category) => ({
-                                    value: category.id,
-                                    label: category.name,
-                                  })),
-                                ]}
-                                className="w-full"
-                                buttonClassName="w-full"
+                                onChange={setBulkCategoryId}
+                                categories={tripCategories}
+                                emptyLabel="Set category"
+                                onAddClick={() => requestNewCategory(setBulkCategoryId)}
                               />
                               <Button
                                 variant="secondary"
@@ -3139,6 +3124,7 @@ export function TripTransactionsClient({
           transactions={[activeReimbursementImportTransaction]}
           currentLinkage={activeReimbursementImportTransaction.linkage || null}
           categories={localCategories}
+          onAddCategoryClick={requestNewCategory}
           wallets={wallets}
           baseCurrency={trip.baseCurrency}
           hideCurrentImportSection
@@ -3156,6 +3142,7 @@ export function TripTransactionsClient({
       />
 
       <NewCategoryModal
+        tripOnly
         isOpen={newCategoryTarget !== undefined}
         onClose={() => setNewCategoryTarget(undefined)}
         onCreated={(category) => {

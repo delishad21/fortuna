@@ -4,7 +4,6 @@ import { applyAutoCategorization } from "./auto-categorization";
 import type { ParsedImportTransaction } from "./auto-categorization";
 
 /** Trip-only categories never apply to main-ledger imports. */
-const TRIP_CATEGORY_NAMES = ["Flights", "Accommodation", "Attractions", "Fees"];
 
 type Row = Record<string, any>;
 
@@ -148,9 +147,7 @@ export async function autoCategorizeRows(
     prisma.category.findMany({
       where: {
         userId,
-        NOT: TRIP_CATEGORY_NAMES.map((name) => ({
-          name: { equals: name, mode: "insensitive" as const },
-        })),
+        tripOnly: false,
       },
       select: { id: true, name: true },
     }),

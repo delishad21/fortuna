@@ -1,3 +1,4 @@
+import { TripCategoryChoice, useTripCategories } from "./category";
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, View } from "react-native";
 import { useApi, usePaged, useResource } from "../api";
@@ -92,7 +93,7 @@ export function TripEntriesScreen({ route, navigation }: any) {
     40,
   );
   const wallets = useResource("getWallets", tripId);
-  const categories = useResource("getCategories", { scope: "trips" });
+  const categories = useTripCategories();
   const shared = useResource(t?.sharing ? "getTripSharedOverview" : "", tripId);
   const shareLabels = useMemo(() => {
     const map = new Map<string, string>();
@@ -205,6 +206,7 @@ export function TripEntriesScreen({ route, navigation }: any) {
                 }}
               />
             )}
+            <State {...categories} />
             <State {...list} data={list.loaded ? true : null} />
           </View>
         }
@@ -293,12 +295,8 @@ export function TripEntriesScreen({ route, navigation }: any) {
         {bulk === "date" ? (
           <DateField label="New date" value={bulkValue} onChange={setBulkValue} />
         ) : (
-          <Choice
-            label="Category"
-            value={bulkValue}
-            options={(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color }))}
-            onChange={setBulkValue}
-          />
+          <TripCategoryChoice categories={categories} bulk
+            value={bulkValue} onChange={setBulkValue} />
         )}
       </Sheet>
       <Sheet
@@ -365,7 +363,7 @@ export function TripEntryScreen({ route, navigation }: any) {
   const base = t?.baseCurrency || "SGD";
   const viewer = isViewer(t);
   const wallets = useResource("getWallets", tripId);
-  const categories = useResource("getCategories", { scope: "trips" });
+  const categories = useTripCategories();
   const editing = !!item;
   const locked = !!item?.metadata?.sourceTransactionId;
   const baseLocked = !!(item?.metadata?.baseAmountLocked || item?.metadata?.manualBaseAmount || item?.metadata?.manualFxRate);
@@ -524,6 +522,7 @@ export function TripEntryScreen({ route, navigation }: any) {
         )
       }
     >
+      <State {...categories} />
       {editing ? <EntryHeader item={item} base={base} /> : <Heading title="New entry" subtitle={t?.name} />}
       <ViewerBanner trip={t} />
       {!editing && (
@@ -580,15 +579,8 @@ export function TripEntryScreen({ route, navigation }: any) {
         <Input label="Description" value={form.description} onChangeText={(description: string) => set({ description })} placeholder="What was it?" />
         <Input label="Label" value={form.label} onChangeText={(label: string) => set({ label })} placeholder="Optional" />
         {form.type === "spending" && (
-          <Choice
-            label="Category"
-            value={form.categoryId}
-            options={[
-              { label: "Uncategorized", value: "" },
-              ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
-            ]}
-            onChange={(categoryId) => set({ categoryId })}
-          />
+          <TripCategoryChoice categories={categories}
+            value={form.categoryId} onChange={(categoryId) => set({ categoryId })} />
         )}
       </Card>
       <Card>

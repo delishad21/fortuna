@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/Button";
 import { CategorySelect } from "@/components/ui/CategorySelect";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
-import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
+import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
 import { NumberInput } from "@/components/ui/NumberInput";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
@@ -146,13 +146,11 @@ function AddFromBank({
   const [fundingOut, setFundingOut] = useState(() => emptyFundingOut(base));
   const [bulkType, setBulkType] = useState("");
   const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
-  const [localCategories, setLocalCategories] = useState(categories);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
 
-  useEffect(() => setLocalCategories((current) => categories.reduce(withCategory, current)), [categories]);
-  const pickable = useMemo(() => tripCategoryOptions(localCategories), [localCategories]);
+  const pickable = useMemo(() => tripCategoryOptions(categories), [categories]);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 250);
@@ -160,14 +158,15 @@ function AddFromBank({
   }, [search]);
 
   useEffect(() => {
-    getAccounts()
+    getAccounts({ includeArchived: true })
       .then((list) => setAccounts(list.map((account) => ({ id: account.id, name: account.name }))))
-      .catch(() => setAccounts([]));
+      .catch(() => setError("Could not load accounts. Reopen to retry the account filter."));
   }, []);
 
   const load = useCallback(
     async (offset: number) => {
       const current = ++requestId.current;
+      if (!offset) setRows([]);
       setLoading(true);
       setLoadError(null);
       try {
@@ -261,7 +260,7 @@ function AddFromBank({
   const filtered = Boolean(query || accountId || direction !== "all" || dateFrom !== tripFrom || dateTo !== tripTo);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 dark:bg-black/70" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 dark:bg-black/70" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div
         onClick={(event) => event.stopPropagation()}
         className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-stroke bg-white shadow-card-2 dark:border-dark-3 dark:bg-dark-2"
@@ -356,7 +355,6 @@ function AddFromBank({
                 onChange={(categoryId) => applyBulk({ categoryId })}
                 onAddClick={() => setNewCategoryFor(null)}
                 emptyLabel="Set trip category"
-                excludeReserved
                 triggerProps={{ className: "h-full rounded-lg border-0 bg-transparent px-3 py-0 text-xs hover:bg-transparent dark:hover:bg-transparent" }}
               />
             </div>
@@ -466,7 +464,6 @@ function AddFromBank({
                             onChange={(categoryId) => editRow(row, { categoryId })}
                             onAddClick={() => setNewCategoryFor(row.id)}
                             emptyLabel="No category"
-                            excludeReserved
                             triggerProps={{ className: "h-full rounded-lg border-0 bg-transparent px-3 py-0 text-xs hover:bg-transparent dark:hover:bg-transparent" }}
                           />
                         </div>
@@ -604,10 +601,10 @@ function AddFromBank({
       </div>
 
       <NewCategoryModal
+        tripOnly
         isOpen={newCategoryFor !== undefined}
         onClose={() => setNewCategoryFor(undefined)}
         onCreated={(category) => {
-          setLocalCategories((current) => withCategory(current, category));
           onCategoryCreated(category);
           if (newCategoryFor === null) applyBulk({ categoryId: category.id });
           else {

@@ -158,6 +158,12 @@ export function TripImportReviewClient({
   const { setHeaderConfig } = useHeaderConfig();
 
   const [localCategories, setLocalCategories] = useState(categories);
+  useEffect(() => setLocalCategories(categories), [categories]);
+  const [categoryTarget, setCategoryTarget] = useState<((id: string) => void) | undefined>();
+  const addFor = (apply: (id: string) => void) => {
+    setCategoryTarget(() => apply);
+    setIsAddCategoryModalOpen(true);
+  };
   const [isBusy, setIsBusy] = useState(false);
   const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
   const [mainFiles, setMainFiles] = useState<File[]>([]);
@@ -1023,7 +1029,8 @@ export function TripImportReviewClient({
 
   const handleAddTripCategory = async (name: string, color: string) => {
     try {
-      const nextCategory = await createCategory(name, color);
+      const nextCategory = await createCategory(name, color, undefined, true);
+      categoryTarget?.(nextCategory.id);
       setLocalCategories((prev) => [...prev, nextCategory]);
       showModal("success", "Category Added", "Trip category created.");
     } catch (error) {
@@ -1612,7 +1619,9 @@ export function TripImportReviewClient({
               onSelectVisible={handleTripImportSelectVisible}
               onDeselectVisible={handleTripImportDeselectVisible}
               onToggleSelection={handleTripImportToggleSelection}
-              onAddCategoryClick={() => setIsAddCategoryModalOpen(true)}
+              onAddCategoryClick={(index) => addFor((id) => {
+                if (index !== undefined) handleTripImportUpdateTransaction(index, "categoryId", id);
+              })}
               onBack={() => setTripImportStep("setup")}
               onLinkageChange={handleTripImportLinkageChange}
               onOpenReimbursementSelector={openReimbursementSelector}
@@ -2581,6 +2590,7 @@ export function TripImportReviewClient({
           transactions={tripImportEditedTransactions}
           currentLinkage={tripImportEditedTransactions[reimbursementTargetIndex]?.linkage || null}
           categories={localCategories}
+          onAddCategoryClick={addFor}
           wallets={wallets}
           baseCurrency={trip.baseCurrency}
         />
@@ -2595,6 +2605,7 @@ export function TripImportReviewClient({
       />
 
       <AddCategoryModal
+        tripOnly
         isOpen={isAddCategoryModalOpen}
         onClose={() => setIsAddCategoryModalOpen(false)}
         onAdd={handleAddTripCategory}

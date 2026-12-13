@@ -40,7 +40,6 @@ import {
   deleteCategory,
   type Category,
 } from "@/app/actions/categories";
-import { TRIP_CATEGORY_DEFINITIONS } from "@/lib/tripCategories";
 import {
   getAccountNumbers,
   type AccountIdentifier,
@@ -98,7 +97,6 @@ export function SettingsClient({
   initialWorkflow = null,
 }: SettingsClientProps) {
   const PREVIEW_CHIP_LIMIT = 4;
-  const tripCategoryNames = TRIP_CATEGORY_DEFINITIONS.map((item) => item.name);
 
   const [profile, setProfile] = useState<UserProfile | null>(user);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
@@ -234,31 +232,17 @@ export function SettingsClient({
     }
   };
 
-  const handleCategoryDelete = (categoryId: string) => {
-    const category = categories.find((item) => item.id === categoryId);
-    if (
-      category &&
-      tripCategoryNames.some(
-        (name) => name.toLowerCase() === category.name.toLowerCase(),
-      )
-    ) {
-      showModal(
-        "warning",
-        "Category Locked",
-        "Trip category names are fixed and cannot be deleted.",
-      );
-      return;
-    }
-
+  const handleCategoryDelete = (categoryId: string, moveTo?: string) => {
     showModal(
       "warning",
       "Delete Category",
-      "This will remove the category.",
+      moveTo ? "Move the trip entries and delete this category?" : "This will remove the category.",
       async () => {
         try {
-          await deleteCategory(categoryId);
+          await deleteCategory(categoryId, moveTo);
           setCategories((prev) =>
-            prev.filter((item) => item.id !== categoryId),
+            prev.filter((item) => item.id !== categoryId).map((item) =>
+              item.id === moveTo && item.tripOnly ? { ...item, inUse: true } : item),
           );
           setAnalyticsExcludedCategoryIds((prev) =>
             prev.filter((id) => id !== categoryId),
@@ -504,10 +488,7 @@ export function SettingsClient({
     sortIds(analyticsExcludedCategoryIds) !==
     sortIds(savedAnalyticsExcludedCategoryIds);
   const analyticsExclusionCategories = categories.filter(
-    (category) =>
-      !tripCategoryNames.some(
-        (name) => name.toLowerCase() === category.name.toLowerCase(),
-      ),
+    (category) => !category.tripOnly,
   );
   const excludedCategoryPreview = analyticsExclusionCategories.filter((category) =>
     analyticsExcludedCategoryIds.includes(category.id),
@@ -1150,17 +1131,17 @@ export function SettingsClient({
       <ManageCategoriesModal
         isOpen={manageCategoriesOpen}
         categories={categories}
-        lockedCategoryNames={tripCategoryNames}
         newCategory={newCategory}
         onClose={() => setManageCategoriesOpen(false)}
         onNewCategoryChange={setNewCategory}
-        onAddCategory={async () => {
+        onAddCategory={async (tripOnly) => {
           if (!newCategory.name.trim()) return;
           try {
             const created = await createCategory(
               newCategory.name.trim(),
               newCategory.color,
               newCategory.icon || undefined,
+              tripOnly,
             );
             setCategories((prev) => [...prev, created]);
             setNewCategory({ name: "", color: "#6366f1", icon: "" });
@@ -1229,7 +1210,7 @@ export function SettingsClient({
       <ManageImportRulesModal
         isOpen={manageRulesOpen}
         rules={importRules}
-        categories={categories}
+        categories={analyticsExclusionCategories}
         parserOptions={parserOptions}
         accounts={accountIdentifiers}
         onClose={() => setManageRulesOpen(false)}

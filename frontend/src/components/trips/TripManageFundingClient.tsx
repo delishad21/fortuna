@@ -1612,7 +1612,7 @@ export function TripManageFundingClient({
 
   const handleAddTripCategory = async (name: string, color: string) => {
     try {
-      const nextCategory = await createCategory(name, color);
+      const nextCategory = await createCategory(name, color, undefined, true);
       setLocalCategories((prev) => [...prev, nextCategory]);
       showModal("success", "Category Added", "Trip category created.");
     } catch (error) {
@@ -4177,6 +4177,7 @@ export function TripManageFundingClient({
       />
 
       <AddCategoryModal
+        tripOnly
         isOpen={isAddCategoryModalOpen}
         onClose={() => setIsAddCategoryModalOpen(false)}
         onAdd={handleAddTripCategory}

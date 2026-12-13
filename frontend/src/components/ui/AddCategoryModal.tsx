@@ -7,12 +7,14 @@ import { ColorSelect } from "./ColorSelect";
 
 interface AddCategoryModalProps {
   isOpen: boolean;
+  tripOnly?: boolean;
   onClose: () => void;
   onAdd: (name: string, color: string) => void;
 }
 
 export function AddCategoryModal({
   isOpen,
+  tripOnly,
   onClose,
   onAdd,
 }: AddCategoryModalProps) {
@@ -31,7 +33,7 @@ export function AddCategoryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[95] flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-black/50 dark:bg-black/70"
         onClick={onClose}
@@ -44,7 +46,7 @@ export function AddCategoryModal({
             </div>
             <div>
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                Add New Category
+                {tripOnly ? "Add trip-only category" : "Add New Category"}
               </h3>
               <p className="text-sm text-dark-5 dark:text-dark-6">
                 Create a new category with a custom color.

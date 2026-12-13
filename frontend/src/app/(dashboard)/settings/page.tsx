@@ -33,7 +33,7 @@ export default async function SettingsPage() {
     workflow,
   ] = await Promise.all([
     getCurrentUser(),
-    getCategories({ scope: "settings" }),
+    getCategories({ scope: "management" }),
     getAccountNumbers(),
     getAccounts({ includeArchived: true }).catch((error) => {
       console.error("Failed to load accounts:", error);

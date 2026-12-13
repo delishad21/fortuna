@@ -1,3 +1,4 @@
+import { TripCategoryChoice, useTripCategories } from "./category";
 import React, { useMemo, useState } from "react";
 import { FlatList, Pressable, TextInput, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
@@ -96,7 +97,7 @@ export function TripImportScreen({ route, navigation }: any) {
   const base = trip.data?.baseCurrency || route.params.trip?.baseCurrency || "SGD";
   const parsers = useResource("getAvailableParsers", "trip");
   const wallets = useResource("getWallets", tripId);
-  const categories = useResource("getCategories", { scope: "trips" });
+  const categories = useTripCategories();
   const fundings = useResource("getTripFundings", tripId);
   const list: any[] = Array.isArray(parsers.data) ? parsers.data : parsers.data?.parsers || [];
   const [parserId, setParserId] = useState("");
@@ -308,6 +309,7 @@ export function TripImportScreen({ route, navigation }: any) {
               subtitle={`${rows.length} rows · ${selected.size} selected`}
               right={<Button title="Start over" compact secondary onPress={() => setRows(null)} />}
             />
+            <State {...categories} />
             {!!message && <Banner tone="amber" icon="alert-circle-outline" message={message} />}
             {counts.Checks > 0 && (
               <Banner
@@ -346,7 +348,7 @@ export function TripImportScreen({ route, navigation }: any) {
             row={r}
             base={base}
             included={selected.has(i)}
-            categories={categories.data || []}
+            categories={categories}
             onInclude={(c: boolean) =>
               setSelected((o) => {
                 const n = new Set(o);
@@ -372,7 +374,7 @@ export function TripImportScreen({ route, navigation }: any) {
             selected={selected}
             base={base}
             tripId={tripId}
-            categories={categories.data || []}
+            categories={categories}
             wallets={wallets.data || []}
             fundings={fundings.data || []}
             update={(fn: (r: Row) => Row) => update(editing, fn)}
@@ -448,17 +450,8 @@ function ImportRow({ row: r, base, included, categories, onInclude, onEdit, onOp
       <View style={[styles.row, { gap: 8 }]}>
         <View style={{ flex: 1 }}>
           {spending ? (
-            <Choice
-              compact
-              label="Category"
-              placeholder="Uncategorized"
-              value={r.categoryId || ""}
-              options={[
-                { label: "Uncategorized", value: "" },
-                ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
-              ]}
-              onChange={(categoryId) => onEdit({ categoryId: categoryId || undefined })}
-            />
+            <TripCategoryChoice categories={categories} compact
+            value={r.categoryId || ""} onChange={(categoryId) => onEdit({ categoryId: categoryId || undefined })} />
           ) : (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
               {isFundingIn(r) && <Pill tone="purple" label="Funding in" />}
@@ -527,12 +520,8 @@ function RowEditor({ row, index, rows, selected, base, tripId, categories, walle
           />
         </Section>
         {type === "default" && !income && (
-          <Choice
-            label="Category"
-            value={row.categoryId || ""}
-            options={[{ label: "Uncategorized", value: "" }, ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
-            onChange={(categoryId) => update((r: Row) => ({ ...r, categoryId: categoryId || undefined }))}
-          />
+          <TripCategoryChoice categories={categories}
+            value={row.categoryId || ""} onChange={(categoryId) => update((r: Row) => ({ ...r, categoryId: categoryId || undefined }))} />
         )}
       </Card>
       {isConversion(row) && type !== "funding_out" && (
@@ -623,12 +612,8 @@ function RowEditor({ row, index, rows, selected, base, tripId, categories, walle
               </View>
             </View>
           )}
-          <Choice
-            label="Category for what is left over"
-            value={row.linkage?.leftoverCategoryId || ""}
-            options={[{ label: "Uncategorized", value: "" }, ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
-            onChange={(id) => update((r: Row) => ({ ...r, linkage: { ...r.linkage, leftoverCategoryId: id || null } }))}
-          />
+          <TripCategoryChoice categories={categories} label="Category for what is left over"
+            value={row.linkage?.leftoverCategoryId || ""} onChange={(id) => update((r: Row) => ({ ...r, linkage: { ...r.linkage, leftoverCategoryId: id || null } }))} />
         </Card>
       )}
       {type !== "funding_out" && (

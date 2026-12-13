@@ -21,10 +21,10 @@ const categories = [
 const out = (id: string, extra: Partial<BankCandidate> = {}): BankCandidate => ({ id, amountIn: null, amountOut: 20, ...extra });
 const into = (id: string, extra: Partial<BankCandidate> = {}): BankCandidate => ({ id, amountIn: 15, amountOut: null, ...extra });
 
-test("trip pickers offer the real categories, without the ledger's linkage marks, by name", () => {
+test("trip pickers offer the real categories, including the normal ledger choices, by name", () => {
   assert.deepEqual(
     tripCategoryOptions(categories).map((category) => category.name),
-    ["accommodation", "Dining", "Flights"],
+    ["accommodation", "Dining", "Flights", "Internal", "Reimbursement"],
   );
 });
 

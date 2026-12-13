@@ -329,7 +329,7 @@ export const UNASSIGNED_ACCOUNT = "Assistant: no account";
 export async function resolveCategory(userId: string, category: string) {
   const wanted = category.trim();
   const categories = await prisma.category.findMany({
-    where: { userId },
+    where: { userId, tripOnly: false },
     select: { id: true, name: true },
   });
   const match =

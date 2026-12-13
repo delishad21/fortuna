@@ -131,7 +131,7 @@ export class TransactionActions implements ActionHandler {
         orderBy: { id: "asc" },
         include: { category: { select: { name: true } } },
       }),
-      tx.category.findMany({ where: { userId }, orderBy: { id: "asc" } }),
+      tx.category.findMany({ where: { userId, tripOnly: false }, orderBy: { id: "asc" } }),
       tx.accountIdentifier.findMany({
         where: { userId },
         orderBy: { id: "asc" },

@@ -78,7 +78,7 @@ hermesContextRouter.get("/categories", requireAccountAuth(["classification:write
   try {
     const userId = authenticatedUserId(request);
     const scope = z.enum(["main", "trip", "all"]).default("all").parse(request.query.scope);
-    const categories = await prisma.category.findMany({ where: { userId }, orderBy: { name: "asc" } });
+    const categories = await prisma.category.findMany({ where: { userId, tripOnly: false }, orderBy: { name: "asc" } });
     const tripNames = new Set(["Trip Expense", "Trip Funding", "Trip Reimbursement"]);
     return response.json({
       categories: categories.filter((category) => scope === "all" || (scope === "trip" ? tripNames.has(category.name) : !tripNames.has(category.name))),

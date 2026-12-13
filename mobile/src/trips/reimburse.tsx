@@ -1,3 +1,4 @@
+import { TripCategoryChoice, useTripCategories } from "./category";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, Switch, View } from "react-native";
 import { useApi, useResource } from "../api";
@@ -68,7 +69,7 @@ export function TripReimbursementScreen({ route, navigation }: any) {
     return () => clearTimeout(timer);
   }, [search]);
   const wallets = useResource("getWallets", tripId);
-  const categories = useResource("getCategories", { scope: "trips" });
+  const categories = useTripCategories();
   const total = foreign
     ? Number(baseAmount) > 0
       ? Number(baseAmount)
@@ -152,15 +153,9 @@ export function TripReimbursementScreen({ route, navigation }: any) {
         <KeyValue label="Reimbursement" mono value={money(total, base)} />
         <KeyValue label="Linked" mono value={money(allocated, base)} />
         <KeyValue label="Left over" mono tone={remaining < -0.005 ? "red" : "purple"} value={money(remaining, base)} />
-        <Choice
-          label="Category for what is left over"
-          value={leftover}
-          options={[
-            { label: "Uncategorized", value: "" },
-            ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
-          ]}
-          onChange={setLeftover}
-        />
+        <State {...categories} />
+        <TripCategoryChoice categories={categories} label="Category for what is left over"
+            value={leftover} onChange={setLeftover} />
         <View style={styles.between}>
           <Txt size={14} style={{ flex: 1 }}>
             Sync to bank ledger (mark the source bank credit as a reimbursement with no targets)

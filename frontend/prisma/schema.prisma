@@ -49,6 +49,7 @@ model VerificationToken {
 
 // User and Profile
 model User {
+  tripCategoriesSeeded Boolean @default(false) @map("trip_categories_seeded")
   id            String    @id @default(cuid())
   username      String    @unique
   name          String?
@@ -550,6 +551,7 @@ model StoredImage {
 
 // Categories
 model Category {
+  tripOnly  Boolean  @default(false) @map("trip_only")
   id        String   @id @default(cuid())
   userId    String   @map("user_id")
   name      String

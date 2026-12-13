@@ -11,7 +11,6 @@ import { identifierDigits } from "./assistant-entries";
  */
 
 /** Trip-only categories never apply to main-ledger entries. */
-const TRIP_CATEGORY_NAMES = ["Flights", "Accommodation", "Attractions", "Fees"];
 
 export const SimilarQuerySchema = z
   .object({
@@ -80,7 +79,7 @@ export const EntryContext = {
     const categories = await prisma.category.findMany({
       where: {
         userId,
-        NOT: TRIP_CATEGORY_NAMES.map((name) => ({ name: { equals: name, mode: "insensitive" as const } })),
+        tripOnly: false,
       },
       select: { id: true, name: true, color: true, icon: true },
       orderBy: { name: "asc" },

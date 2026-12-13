@@ -255,7 +255,7 @@ export class ComponentTools {
           ? new Map(
               (
                 await this.db.category.findMany({
-                  where: { userId },
+                  where: { userId, tripOnly: false },
                   select: { name: true, color: true },
                 })
               ).map((c) => [c.name, c.color]),

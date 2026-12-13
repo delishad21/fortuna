@@ -12,10 +12,12 @@ type Category = { id: string; name: string; color: string; icon?: string | null 
  */
 export function NewCategorySheet({
   visible,
+  tripOnly = false,
   onClose,
   onCreated,
 }: {
   visible: boolean;
+  tripOnly?: boolean;
   onClose: () => void;
   onCreated: (category: Category) => void;
 }) {
@@ -40,7 +42,7 @@ export function NewCategorySheet({
     setSaving(true);
     setError("");
     try {
-      const category = await call<Category>("createCategory", trimmed, color);
+      const category = await call<Category>("createCategory", trimmed, color, null, tripOnly);
       toast("Category added");
       onClose();
       onCreated(category);
@@ -54,7 +56,7 @@ export function NewCategorySheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      title="New category"
+      title={tripOnly ? "New trip-only category" : "New category"}
       footer={<Button title="Add category" loading={saving} disabled={saving || !name.trim()} onPress={() => void save()} />}
     >
       <View style={{ gap: 16 }}>

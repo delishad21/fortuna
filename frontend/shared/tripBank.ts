@@ -44,14 +44,14 @@ export const fitsDirection = (type: TripBankEntryType, direction: BankDirection)
 /** Categories that are linkage marks in the main ledger, not things a trip spends on. */
 const NOT_TRIP_CATEGORIES = new Set(["internal", "reimbursement", "uncategorized"]);
 
-/** Whether a category belongs in a trip's category picker. */
+/** Whether a bank category should be copied automatically. */
 export const isTripCategory = (category: { name: string }) =>
   !NOT_TRIP_CATEGORIES.has(category.name.trim().toLowerCase());
 
 /** The categories a trip's pickers offer, by name. */
 export function tripCategoryOptions<T extends { name: string }>(categories: T[]): T[] {
   return categories
-    .filter(isTripCategory)
+    .filter((category) => category.name.trim().toLowerCase() !== "uncategorized")
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 

@@ -10,11 +10,13 @@ import { AddCategoryModal } from "./AddCategoryModal";
  */
 export function NewCategoryModal({
   isOpen,
+  tripOnly,
   onClose,
   onCreated,
   onError,
 }: {
   isOpen: boolean;
+  tripOnly?: boolean;
   onClose: () => void;
   onCreated: (category: Category) => void | Promise<void>;
   onError: (message: string) => void;
@@ -22,9 +24,10 @@ export function NewCategoryModal({
   return (
     <AddCategoryModal
       isOpen={isOpen}
+      tripOnly={tripOnly}
       onClose={onClose}
       onAdd={(name, color) => {
-        createCategory(name, color)
+        createCategory(name, color, undefined, tripOnly)
           .then(onCreated)
           .catch((error) =>
             onError(

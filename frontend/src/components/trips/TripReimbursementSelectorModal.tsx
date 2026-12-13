@@ -17,6 +17,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { Select } from "@/components/ui/Select";
 import { NumberInput } from "@/components/ui/NumberInput";
+import { CategorySelect } from "@/components/ui/CategorySelect";
 import { Checkbox } from "@/components/ui/Checkbox";
 
 interface CategoryOption {
@@ -41,6 +42,7 @@ interface TripReimbursementSelectorModalProps {
   transactions: Transaction[];
   currentLinkage?: TransactionLinkage | null;
   categories: CategoryOption[];
+  onAddCategoryClick: (apply: (id: string) => void) => void;
   wallets?: WalletOption[];
   baseCurrency: string;
   hideCurrentImportSection?: boolean;
@@ -139,6 +141,7 @@ export function TripReimbursementSelectorModal({
   transactions,
   currentLinkage,
   categories,
+  onAddCategoryClick,
   wallets = [],
   baseCurrency,
   hideCurrentImportSection = false,
@@ -1265,17 +1268,11 @@ export function TripReimbursementSelectorModal({
               <label className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">
                 Leftover Category (optional)
               </label>
-              <Select
+              <CategorySelect
                 value={leftoverCategoryId}
                 onChange={setLeftoverCategoryId}
-                options={[
-                  { value: "", label: "Uncategorized" },
-                  ...categories.map((category) => ({
-                    value: category.id,
-                    label: category.name,
-                  })),
-                ]}
-                menuStrategy="fixed"
+                categories={categories}
+                onAddClick={() => onAddCategoryClick(setLeftoverCategoryId)}
               />
 
               {showSyncToBankToggle ? (
