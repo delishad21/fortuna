@@ -1,9 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
-import { Button, Checkbox, Choice, Form, Pill, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
+import { Button, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
-import { entryCategoryChange, entryPatch, entryShownCategoryId, withReservedCategories, type EntryLinkage } from "../../frontend/shared/entryEdit";
+import {
+  entryCategoryChange,
+  entryLinkageChange,
+  entryLinkCount,
+  entryPatch,
+  entryShownCategoryId,
+  withReservedCategories,
+  type EntryCategoryChange,
+  type EntryLinkage,
+} from "../../frontend/shared/entryEdit";
 import { isAmountMissing, isEstimated, originalAmountText } from "../../frontend/shared/foreignAmounts";
 import type { SgdAmountStatus } from "../../frontend/shared/foreignAmounts";
 
@@ -29,7 +38,7 @@ export interface EntryData {
   originalCurrency?: string | null;
   originalAmount?: number | null;
   sgdAmountStatus?: SgdAmountStatus;
-  /** Internal, or a reimbursement paying back expenses: the category shows it. */
+  /** Internal, a reimbursement paying back expenses, or an expense paid back ("reimbursed"). */
   linkage?: EntryLinkage;
 }
 
@@ -104,8 +113,9 @@ export function EntryCard({
   onToggle,
   badges,
   children,
-  reservedCategories,
+  linkControls,
   onPickExpenses,
+  onPickReimbursedBy,
 }: {
   entry: EntryData;
   categories: any[];
@@ -122,13 +132,16 @@ export function EntryCard({
   /** What this card asks or offers: questions, repayments, who owes it. */
   children?: React.ReactNode;
   /**
-   * Internal and Reimbursement in the category picker, as in the staged
-   * import review: Reimbursement marks money in and then asks for its
-   * expenses; an ordinary category undoes either.
+   * The staged import review's linkage, saved as it is made: Internal and
+   * Reimbursement in the category picker (Reimbursement marks money in and
+   * then asks for its expenses; an ordinary category undoes either), and
+   * Reconciliation in Edit (None / Internal / Reimbursement, Reimbursed by…).
    */
-  reservedCategories?: boolean;
+  linkControls?: boolean;
   /** Choose the expenses a reimbursement pays back (the link picker). */
   onPickExpenses?: (entry: EntryData) => void;
+  /** Choose the money in that paid an expense back (the link picker). */
+  onPickReimbursedBy?: (entry: EntryData) => void;
 }) {
   const { colors } = useTheme();
   const { call } = useApi();
@@ -153,20 +166,24 @@ export function EntryCard({
         return false;
       }
     });
-  const categoryList = reservedCategories
+  const categoryList = linkControls
     ? withReservedCategories(categories)
     : categories.filter((c) => !["internal", "reimbursement"].includes(String(c.name).toLowerCase()));
-  const pickCategory = (categoryId: string) => {
-    if (!reservedCategories) return void save(entry, { categoryId: categoryId || null });
-    const change = entryCategoryChange(entry, categoryId || null, categoryList);
+  /** A category or linkage change: confirm, save, then pick the expenses of a reimbursement. */
+  const runChange = (change: EntryCategoryChange) => {
     if ("error" in change) return notice(new Error(change.error));
     const go = async () => {
       if (change.edit && !(await send(change.edit.body))) return;
       if (change.pickExpenses) onPickExpenses?.({ ...entry, ...(change.edit?.local ?? {}) });
     };
-    if (change.confirm) confirm("Remove reimbursement?", change.confirm, go, "Remove");
+    if (change.confirm) confirm("Remove links?", change.confirm, go, "Remove");
     else void go();
   };
+  const pickCategory = (categoryId: string) => {
+    if (!linkControls) return void save(entry, { categoryId: categoryId || null });
+    runChange(entryCategoryChange(entry, categoryId || null, categoryList));
+  };
+  const links = entryLinkCount(entry.linkage);
   const [label, setLabel] = useState(entry.label || "");
   const [editing, setEditing] = useState(false);
   useEffect(() => setLabel(entry.label || ""), [entry.label]);
@@ -213,7 +230,14 @@ export function EntryCard({
           </View>
         </View>
       </View>
-      {!!badges && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>{badges}</View>}
+      {(!!badges || (linkControls && links > 0)) && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+          {badges}
+          {linkControls && links > 0 && (
+            <Pill icon="link-outline" tone="green" label={entry.linkage?.type === "reimbursed" ? `Reimbursed by ${links}` : `${links} linked`} />
+          )}
+        </View>
+      )}
       <TextInput
         accessibilityLabel={`Label for ${entry.description}`}
         value={label}
@@ -241,7 +265,7 @@ export function EntryCard({
             compact
             label="Category"
             placeholder="Uncategorized"
-            value={(reservedCategories ? entryShownCategoryId(entry, categoryList) : entry.categoryId) || ""}
+            value={(linkControls ? entryShownCategoryId(entry, categoryList) : entry.categoryId) || ""}
             options={[{ label: "Uncategorized", value: "" }, ...categoryList.map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
             onChange={pickCategory}
           />
@@ -249,7 +273,31 @@ export function EntryCard({
         <Button title="Edit" label={`Edit ${entry.label || entry.description}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
       </View>
       {children}
-      <EntryEditSheet visible={editing} entry={entry} accounts={accounts} onClose={() => setEditing(false)} onSaved={onSaved} />
+      <EntryEditSheet
+        visible={editing}
+        entry={entry}
+        accounts={accounts}
+        onClose={() => setEditing(false)}
+        onSaved={onSaved}
+        reconciliation={
+          linkControls
+            ? {
+                setKind: (kind) => {
+                  setEditing(false);
+                  runChange(entryLinkageChange(entry, kind === "none" ? null : { type: kind }, categoryList));
+                },
+                pickExpenses: () => {
+                  setEditing(false);
+                  onPickExpenses?.(entry);
+                },
+                pickReimbursedBy: () => {
+                  setEditing(false);
+                  onPickReimbursedBy?.(entry);
+                },
+              }
+            : undefined
+        }
+      />
     </View>
   );
 }
@@ -261,16 +309,50 @@ export function EntryEditSheet({
   accounts,
   onClose,
   onSaved,
+  reconciliation,
 }: {
   visible: boolean;
   entry: EntryData;
   accounts: any[];
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  /** The staged review's Reconciliation section: internal or a reimbursement, and the links. */
+  reconciliation?: {
+    setKind: (kind: "none" | "internal" | "reimbursement") => void;
+    pickExpenses: () => void;
+    pickReimbursedBy: () => void;
+  };
 }) {
   const { call } = useApi();
+  const income = Number(entry.amountIn || 0) > 0;
+  const kind = entry.linkage?.type === "internal" ? "internal" : entry.linkage?.type === "reimbursement" ? "reimbursement" : "none";
+  const links = entryLinkCount(entry.linkage);
   return (
     <Sheet visible={visible} onClose={onClose} title="Edit" subtitle={entry.label || entry.description}>
+      {!!reconciliation && (
+        <Section title="Reconciliation">
+          <Segmented
+            values={income ? ["none", "internal", "reimbursement"] : ["none", "internal"]}
+            labels={{ none: "None", internal: "Internal", reimbursement: "Reimbursement" }}
+            value={kind}
+            onChange={(next) => next !== kind && reconciliation.setKind(next as "none" | "internal" | "reimbursement")}
+          />
+          {kind === "reimbursement" && (
+            <Button
+              title={links ? `What does this pay back? (${links} linked)` : "What does this pay back?"}
+              compact secondary icon="link-outline"
+              onPress={reconciliation.pickExpenses}
+            />
+          )}
+          {!income && kind === "none" && (
+            <Button
+              title={links ? `Reimbursed by ${links}…` : "Reimbursed by…"}
+              compact secondary icon="link-outline"
+              onPress={reconciliation.pickReimbursedBy}
+            />
+          )}
+        </Section>
+      )}
       <Form
         key={`${entry.id}:${entry.date}:${entry.amountIn}:${entry.amountOut}:${entry.accountIdentifier}`}
         submit="Save"

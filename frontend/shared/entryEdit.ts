@@ -61,7 +61,22 @@ export function entryEdit(current: EntryAmounts, field: EntryField, value: unkno
 }
 
 /** What a saved entry is linked as: internal, or a reimbursement paying back expenses. */
-export type EntryLinkage = { type?: string; leftoverCategoryId?: string | null } | null;
+export type EntryLinkage = {
+  type?: string;
+  leftoverCategoryId?: string | null;
+  /** Cached from the links: the expenses a reimbursement pays back. */
+  reimbursesAllocations?: Array<{ transactionId?: string; amount: number }>;
+  /** Cached from the links: the money in that paid an expense back ("reimbursed"). */
+  reimbursedByAllocations?: Array<{ transactionId?: string; amount: number }>;
+} | null;
+
+/** How many expenses a reimbursement is linked to, or reimbursements an expense. */
+export function entryLinkCount(linkage: EntryLinkage | undefined): number {
+  return (linkage?.reimbursesAllocations?.length ?? 0) + (linkage?.reimbursedByAllocations?.length ?? 0);
+}
+
+const DROPS_EXPENSE_LINKS = "Remove the reimbursement and its links to expenses?";
+const DROPS_REIMBURSED_BY = "Remove the reimbursements linked to this expense?";
 
 type ReservedKind = "internal" | "reimbursement";
 const RESERVED_NAMES: Record<ReservedKind, string> = { internal: "Internal", reimbursement: "Reimbursement" };
@@ -119,8 +134,14 @@ export function entryCategoryChange(
 ): EntryCategoryChange {
   const linked = current.linkage?.type === "internal" || current.linkage?.type === "reimbursement" ? current.linkage.type : null;
   const kind = reservedCategoryKind(value, categories);
-  const dropsLinks = linked === "reimbursement" && kind !== "reimbursement";
-  const confirm = dropsLinks ? "Remove the reimbursement and its links to expenses?" : undefined;
+  // The server drops a reimbursement's expense links when it stops being one,
+  // and an expense's reimbursed-by links when it becomes internal.
+  const confirm =
+    linked === "reimbursement" && kind !== "reimbursement"
+      ? DROPS_EXPENSE_LINKS
+      : kind === "internal" && current.linkage?.type === "reimbursed" && entryLinkCount(current.linkage) > 0
+        ? DROPS_REIMBURSED_BY
+        : undefined;
   if (kind) {
     if (kind === "reimbursement" && !(Number(current.amountIn ?? 0) > 0)) return { error: "Only money-in rows can be reimbursements." };
     if (linked === kind) return kind === "reimbursement" ? { edit: null, pickExpenses: true } : { edit: null };
@@ -137,6 +158,28 @@ export function entryCategoryChange(
   return {
     edit: { local: { ...edit.local, linkage: null }, body: { ...edit.body, linkage: null } },
     ...(confirm ? { confirm } : {}),
+  };
+}
+
+/**
+ * The row's own linkage controls (Mark as Internal, Mark as Reimbursement,
+ * Clear), as the staged import review has them: the same as picking the
+ * category, and Clear leaves the entry uncategorized when its category was
+ * the reserved one.
+ */
+export function entryLinkageChange(
+  current: EntryAmounts & { categoryId?: string | null; linkage?: EntryLinkage },
+  linkage: { type?: string } | null,
+  categories: Array<{ id: string; name: string }>,
+): EntryCategoryChange {
+  if (linkage?.type === "internal" || linkage?.type === "reimbursement")
+    return entryCategoryChange(current, `__${linkage.type}__`, categories);
+  const linked = current.linkage?.type;
+  if (linked !== "internal" && linked !== "reimbursement") return { edit: null };
+  const categoryId = reservedCategoryKind(current.categoryId, categories) ? null : (current.categoryId ?? null);
+  return {
+    edit: { local: { linkage: null, categoryId }, body: { linkage: null } },
+    ...(linked === "reimbursement" ? { confirm: DROPS_EXPENSE_LINKS } : {}),
   };
 }
 

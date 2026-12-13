@@ -139,6 +139,12 @@ export interface TransactionTableProps {
   deferCellCommit?: boolean;
   lockLinkedReimbursements?: boolean;
   allowReservedCategorySelection?: boolean;
+  /**
+   * An ordinary category on an internal or reimbursement row also calls
+   * onLinkageChange(null) first (default). Off when onUpdateTransaction
+   * clears the linkage itself, as one change.
+   */
+  clearLinkageOnCategoryChange?: boolean;
   renderExpandedActions?: (
     index: number,
     transaction: Transaction,

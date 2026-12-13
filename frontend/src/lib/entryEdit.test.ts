@@ -111,3 +111,30 @@ test("a form sends only what changed, with the same checks", async () => {
   assert.deepEqual(entryPatch(now, { description: "" }), { error: "A description can't be empty" });
   assert.deepEqual(entryPatch(now, { ...now }), { body: {}, local: {} });
 });
+
+test("the row's linkage controls: Mark as Internal, Clear", async () => {
+  const { entryLinkageChange } = await import("./entryEdit");
+  assert.deepEqual(entryLinkageChange({ amountOut: 9, categoryId: "food" }, { type: "internal" }, CATEGORIES), {
+    edit: { local: { linkage: { type: "internal" }, categoryId: "c-int" }, body: { linkage: { type: "internal" } } },
+  });
+  // Clear on internal: uncategorized, as the server leaves it.
+  assert.deepEqual(entryLinkageChange({ amountOut: 9, categoryId: "c-int", linkage: { type: "internal" } }, null, CATEGORIES), {
+    edit: { local: { linkage: null, categoryId: null }, body: { linkage: null } },
+  });
+  // Clear on a reimbursement asks first: its expense links go too.
+  assert.deepEqual(entryLinkageChange({ amountIn: 9, categoryId: "c-reimb", linkage: { type: "reimbursement" } }, null, CATEGORIES), {
+    edit: { local: { linkage: null, categoryId: null }, body: { linkage: null } },
+    confirm: "Remove the reimbursement and its links to expenses?",
+  });
+  assert.deepEqual(entryLinkageChange({ amountOut: 9, categoryId: "food" }, null, CATEGORIES), { edit: null });
+  // Mark as Reimbursement is the category's flow: refused on money out.
+  assert.ok("error" in entryLinkageChange({ amountOut: 9 }, { type: "reimbursement" }, CATEGORIES));
+});
+
+test("an expense paid back asks before it becomes internal", async () => {
+  const { entryCategoryChange, entryLinkCount } = await import("./entryEdit");
+  const repaid = { amountOut: 40, categoryId: "food", linkage: { type: "reimbursed", reimbursedByAllocations: [{ transactionId: "t9", amount: 20 }] } };
+  assert.equal(entryLinkCount(repaid.linkage), 1);
+  const change = entryCategoryChange(repaid, "c-int", CATEGORIES);
+  assert.ok(!("error" in change) && change.confirm === "Remove the reimbursements linked to this expense?");
+});

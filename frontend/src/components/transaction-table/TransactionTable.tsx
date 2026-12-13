@@ -222,6 +222,7 @@ function TransactionTableComponent({
   deferCellCommit = false,
   lockLinkedReimbursements = true,
   allowReservedCategorySelection = false,
+  clearLinkageOnCategoryChange = true,
   renderExpandedActions,
   reviewActionLeft,
   primaryActionLabel,
@@ -1261,6 +1262,7 @@ function TransactionTableComponent({
 
                             if (
                               allowReservedCategorySelection &&
+                              clearLinkageOnCategoryChange &&
                               transaction.linkage &&
                               transaction.linkage.type !== "reimbursed" &&
                               onLinkageChange

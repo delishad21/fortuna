@@ -6,7 +6,15 @@ import { getAccountNumbers } from "@/app/actions/accountNumbers";
 import { updateTransaction } from "@/app/actions/transactions";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
 import type { Transaction, TransactionLinkage } from "@/components/transaction-table/types";
-import { entryCategoryChange, entryEdit, type EntryEdit, type EntryField, type EntryLinkage } from "@/lib/entryEdit";
+import {
+  entryCategoryChange,
+  entryEdit,
+  entryLinkageChange,
+  type EntryCategoryChange,
+  type EntryEdit,
+  type EntryField,
+  type EntryLinkage,
+} from "@/lib/entryEdit";
 import { originalAmountText, isEstimated, isAmountMissing } from "@/lib/foreignAmounts";
 import type { SgdAmountStatus } from "@/lib/foreignAmounts";
 import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
@@ -27,7 +35,7 @@ export interface EditableEntry {
   originalCurrency?: string | null;
   originalAmount?: number | null;
   sgdAmountStatus?: SgdAmountStatus;
-  /** Internal, or a reimbursement paying back expenses: the row's category shows it. */
+  /** Internal, a reimbursement paying back expenses, or an expense paid back ("reimbursed"). */
   linkage?: EntryLinkage;
   /** Tints the row: it needs an answer or a look. */
   attention?: boolean;
@@ -46,7 +54,7 @@ const toRow = (entry: EditableEntry): Transaction => ({
   amountIn: entry.amountIn ?? undefined,
   amountOut: entry.amountOut ?? undefined,
   accountIdentifier: entry.accountIdentifier ?? "",
-  linkage: entry.linkage?.type === "internal" || entry.linkage?.type === "reimbursement" ? (entry.linkage as TransactionLinkage) : null,
+  linkage: ["internal", "reimbursement", "reimbursed"].includes(entry.linkage?.type ?? "") ? (entry.linkage as TransactionLinkage) : null,
   metadata: { ...(entry.details ?? {}), ...(entry.attention ? { reviewTint: "needs_label" } : {}) },
 });
 
@@ -86,7 +94,7 @@ export function EntryTable({
   height,
   nothing,
   onCategoryCreated,
-  reservedCategories = false,
+  linkControls = false,
   onLinked,
 }: {
   entries: EditableEntry[];
@@ -111,19 +119,24 @@ export function EntryTable({
    */
   onCategoryCreated?: (category: Category) => void;
   /**
-   * Internal and Reimbursement in the rows' category pickers, as in the
-   * staged import review: Reimbursement marks a money-in entry and opens the
-   * expense picker; an ordinary category undoes either.
+   * The staged import review's linkage on each row, saved as it is made:
+   * Internal and Reimbursement in the category picker (Reimbursement marks
+   * money in and opens the expense picker; an ordinary category undoes
+   * either), and in the open row Mark as Internal, Mark as Reimbursement,
+   * Reimbursed by… (an expense's repayments) and Clear.
    */
-  reservedCategories?: boolean;
+  linkControls?: boolean;
   /** After an entry's linkage or expense links changed, e.g. to reload what depends on them. */
   onLinked?: (message: string) => void | Promise<void>;
 }) {
   const [rows, setRows] = useState(entries);
   // The entry whose "New category" was pressed (null: none in particular); undefined while closed.
   const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
-  // The reimbursement whose expenses are being chosen; marked: it was just made one.
-  const [linking, setLinking] = useState<{ entry: EditableEntry; marked: boolean } | null>(null);
+  // The entry whose links are being chosen: a reimbursement's expenses, or an
+  // expense's repayments; marked: it was just made a reimbursement.
+  const [linking, setLinking] = useState<{ entry: EditableEntry; mode: "expenses" | "reimbursements"; marked: boolean } | null>(null);
+  const onLinkedRef = useRef(onLinked);
+  onLinkedRef.current = onLinked;
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getAccountNumbers>>>([]);
   const queues = useRef(new Map<string, Promise<unknown>>());
   const rowsRef = useRef(rows);
@@ -164,33 +177,59 @@ export function EntryTable({
     [onError, onSaved, pendingEdits],
   );
 
-  const apply = useCallback(
-    (index: number, field: EntryField, value: unknown) => {
-      const entry = rowsRef.current[index];
-      if (!entry) return;
-      const refuse = (message: string) => {
-        onError(new Error(message));
+  /** A category or linkage change: confirm, save, then pick expenses or reload what depends on it. */
+  const applyChange = useCallback(
+    (entry: EditableEntry, change: EntryCategoryChange) => {
+      if ("error" in change) {
+        onError(new Error(change.error));
         setRows((previous) => [...previous]);
-      };
-      if (field !== "categoryId" || !reservedCategories) {
-        const edit = entryEdit(entry, field, value);
-        if ("error" in edit) return refuse(edit.error);
-        return save(entry, edit);
+        return;
       }
-      const change = entryCategoryChange(entry, value, categories);
-      if ("error" in change) return refuse(change.error);
       if (change.confirm && !window.confirm(change.confirm)) return setRows((previous) => [...previous]);
       const linkageChanged = change.edit !== null && "linkage" in change.edit.body;
       const after = change.pickExpenses
-        ? () => setLinking({ entry: rowsRef.current.find((row) => row.id === entry.id) ?? entry, marked: linkageChanged })
+        ? () =>
+            setLinking({
+              entry: rowsRef.current.find((row) => row.id === entry.id) ?? entry,
+              mode: "expenses",
+              marked: linkageChanged,
+            })
         : linkageChanged
-          ? () => void onLinked?.(change.edit?.body.linkage ? "Marked as internal." : "Reimbursement removed.")
+          ? () => void onLinkedRef.current?.(change.edit?.body.linkage ? "Marked as internal." : "Link removed.")
           : undefined;
       if (change.edit) save(entry, change.edit, after);
       else after?.();
     },
-    [categories, onError, onLinked, reservedCategories, save],
+    [onError, save],
   );
+
+  const apply = useCallback(
+    (index: number, field: EntryField, value: unknown) => {
+      const entry = rowsRef.current[index];
+      if (!entry) return;
+      if (field === "categoryId" && linkControls) return applyChange(entry, entryCategoryChange(entry, value, categories));
+      const edit = entryEdit(entry, field, value);
+      if ("error" in edit) {
+        onError(new Error(edit.error));
+        setRows((previous) => [...previous]);
+        return;
+      }
+      save(entry, edit);
+    },
+    [applyChange, categories, linkControls, onError, save],
+  );
+
+  const changeLinkage = (index: number, linkage: TransactionLinkage | null) => {
+    const entry = rowsRef.current[index];
+    if (entry) applyChange(entry, entryLinkageChange(entry, linkage, categories));
+  };
+
+  const pickReimbursedBy = (index: number) => {
+    const entry = rowsRef.current[index];
+    if (!entry) return;
+    if (!(Number(entry.amountOut ?? 0) > 0)) return onError(new Error("Only money-out rows can be reimbursed."));
+    setLinking({ entry, mode: "reimbursements", marked: false });
+  };
 
   if (!rows.length) return <>{nothing ?? null}</>;
 
@@ -215,8 +254,11 @@ export function EntryTable({
         showSelection={Boolean(selection)}
         deferCellCommit
         lockLinkedReimbursements={false}
-        allowReservedCategorySelection={reservedCategories}
-        onOpenReimbursementSelector={reservedCategories ? (index) => apply(index, "categoryId", "__reimbursement__") : undefined}
+        allowReservedCategorySelection={linkControls}
+        clearLinkageOnCategoryChange={!linkControls}
+        onLinkageChange={linkControls ? changeLinkage : undefined}
+        onOpenReimbursementSelector={linkControls ? (index) => apply(index, "categoryId", "__reimbursement__") : undefined}
+        onOpenReimbursedBySelector={linkControls ? pickReimbursedBy : undefined}
         highlightUnlabelled={false}
         onImport={() => undefined}
         onAccountIdentifierChange={() => undefined}
@@ -249,17 +291,18 @@ export function EntryTable({
         <ReimbursementLinkPicker
           isOpen
           subject={{ transactionId: linking.entry.id }}
-          mode="expenses"
+          mode={linking.mode}
           subjectTitle={linking.entry.label || linking.entry.description}
-          categories={categories}
+          categories={linking.mode === "expenses" ? categories : undefined}
           initialLeftoverCategoryId={linking.entry.linkage?.leftoverCategoryId ?? null}
           onClose={() => {
-            if (linking.marked) void onLinked?.("Marked as a reimbursement. No expense linked yet.");
+            if (linking.marked) void onLinkedRef.current?.("Marked as a reimbursement. No expense linked yet.");
             setLinking(null);
           }}
           onSaved={({ warnings }) => {
             setLinking(null);
-            void onLinked?.(warnings.length ? `Expense links saved. ${warnings.join(" ")}` : "Expense links saved.");
+            const saved = linking.mode === "expenses" ? "Expense links saved." : "Reimbursements linked.";
+            void onLinkedRef.current?.(warnings.length ? `${saved} ${warnings.join(" ")}` : saved);
           }}
         />
       ) : null}

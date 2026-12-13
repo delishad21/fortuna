@@ -28,6 +28,8 @@ export function areTransactionTablePropsEqual(
     previous.lockLinkedReimbursements === next.lockLinkedReimbursements &&
     previous.allowReservedCategorySelection ===
       next.allowReservedCategorySelection &&
+    previous.clearLinkageOnCategoryChange ===
+      next.clearLinkageOnCategoryChange &&
     previous.renderExpandedActions === next.renderExpandedActions &&
     previous.reviewActionLeft === next.reviewActionLeft &&
     previous.parsedData.success === next.parsedData.success &&

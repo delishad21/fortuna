@@ -362,7 +362,6 @@ export function ReviewScreen({ navigation }: any) {
   const [selecting, setSelecting] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [reimbursing, setReimbursing] = useState(false);
-  const [linking, setLinking] = useState(false);
   const [open, setOpen] = useState<string[]>([]);
   const pendingEdits = useRef(new Map<string, Promise<boolean>>());
   const accounts = useResource<Account[]>("getAccounts", { includeArchived: false });
@@ -387,11 +386,11 @@ export function ReviewScreen({ navigation }: any) {
   const chosen = queue.items.filter((e) => selected.includes(e.id));
   const toggle = (id: string) =>
     setSelected((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
-  /** A reimbursement: choose the expense(s) it pays back. */
-  const pickExpenses = (entry: EntryData) =>
+  /** A reimbursement's expenses, or the money in that paid an expense back. */
+  const pickLinks = (entry: EntryData, mode: "expenses" | "reimbursements") =>
     navigation.navigate("LinkPicker", {
       subject: { transactionId: entry.id },
-      mode: "expenses",
+      mode,
       title: entry.label || entry.description,
       leftoverCategoryId: entry.linkage?.leftoverCategoryId ?? null,
     });
@@ -561,8 +560,9 @@ export function ReviewScreen({ navigation }: any) {
                   accounts={choices.accounts}
                   onSaved={reload}
                   pendingEdits={pendingEdits}
-                  reservedCategories
-                  onPickExpenses={pickExpenses}
+                  linkControls
+                  onPickExpenses={(entry) => pickLinks(entry, "expenses")}
+                  onPickReimbursedBy={(entry) => pickLinks(entry, "reimbursements")}
                   tone={item.reimbursementProposal ? "purple" : undefined}
                   selecting={selecting}
                   selected={selected.includes(item.id)}
@@ -583,25 +583,6 @@ export function ReviewScreen({ navigation }: any) {
                       Category from {decided.charAt(0).toLowerCase()}
                       {decided.slice(1)}
                     </Txt>
-                  )}
-                  {!selecting && item.linkage?.type === "reimbursement" && (
-                    <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
-                      <Button
-                        title="Change linked expenses"
-                        compact secondary icon="link-outline" disabled={linking}
-                        onPress={() => pickExpenses(entryOfReview(item))}
-                      />
-                      <Button title="Remove reimbursement" compact secondary disabled={linking} onPress={() =>
-                        confirm("Remove reimbursement?", "This removes its expense links and clears the reimbursement category.", async () => {
-                          setLinking(true);
-                          try {
-                            await call("updateTransaction", item.id, { linkage: null });
-                            toast("Reimbursement and links removed");
-                            await reload();
-                          } catch (error) { notice(error); } finally { setLinking(false); }
-                        })
-                      } />
-                    </View>
                   )}
                   {!!item.reimbursementProposal && !selecting && (
                     <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
