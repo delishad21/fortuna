@@ -251,7 +251,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
       .max(5)
       .nullable()
       .optional()
-      .describe("Questions for the review when you are unsure; shown as choices in the review card and Fortuna's To review screen"),
+      .describe("Questions for the review when you are unsure; answerable through answer_question; Fortuna's To review screen offers direct editing"),
   };
 
   server.registerTool(

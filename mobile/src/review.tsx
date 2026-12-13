@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
@@ -48,7 +48,7 @@ import {
   type ReviewEntry,
   type ReviewQueue,
 } from "../../frontend/shared/reviewTypes";
-import { DecisionBlock, Questions } from "./decision";
+import { DecisionBlock } from "./decision";
 import { EntryCard, entryOfReview, useEntryChoices } from "./entry";
 
 /**
@@ -363,6 +363,7 @@ export function ReviewScreen({ navigation }: any) {
   const [correcting, setCorrecting] = useState(false);
   const [reimbursing, setReimbursing] = useState(false);
   const [open, setOpen] = useState<string[]>([]);
+  const pendingEdits = useRef(new Map<string, Promise<boolean>>());
   const accounts = useResource<Account[]>("getAccounts", { includeArchived: false });
   const choices = useEntryChoices();
   const base = {
@@ -390,6 +391,8 @@ export function ReviewScreen({ navigation }: any) {
   };
   const markReviewed = async (ids: string[]) => {
     try {
+      const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
+      if (saved.some((ok) => !ok)) return;
       await call("setReviewEntriesStatus", ids, "reviewed");
       toast(ids.length === 1 ? "Marked reviewed" : `${ids.length} marked reviewed`);
       setSelected((now) => now.filter((id) => !ids.includes(id)));
@@ -463,12 +466,12 @@ export function ReviewScreen({ navigation }: any) {
           </View>
           {!selecting && queue.items.length > 0 && (
             <View style={{ gap: 6, alignItems: "flex-end" }}>
-              {status !== "reviewed" && queue.items.some((e) => e.reviewStatus === "to_review" && !e.questions?.length) && (
+              {status !== "reviewed" && queue.items.some((e) => e.reviewStatus === "to_review") && (
                 <Button
                   title="Mark the rest reviewed"
                   compact
                   icon="checkmark-done"
-                  onPress={() => void markReviewed(queue.items.filter((e) => e.reviewStatus === "to_review" && !e.questions?.length).map((e) => e.id))}
+                  onPress={() => void markReviewed(queue.items.filter((e) => e.reviewStatus === "to_review").map((e) => e.id))}
                 />
               )}
               <Button title="Select" compact ghost icon="checkbox-outline" onPress={() => setSelecting(true)} />
@@ -541,7 +544,6 @@ export function ReviewScreen({ navigation }: any) {
               const decided = classificationLabel(item.classification);
               const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
               const showing = hasDecision && open.includes(item.id);
-              const asks = !!item.questions?.length;
               return (
                 <EntryCard
                   key={item.id}
@@ -549,14 +551,14 @@ export function ReviewScreen({ navigation }: any) {
                   categories={choices.categories}
                   accounts={choices.accounts}
                   onSaved={reload}
-                  tone={item.reimbursementProposal ? "purple" : asks ? "amber" : undefined}
+                  pendingEdits={pendingEdits}
+                  tone={item.reimbursementProposal ? "purple" : undefined}
                   selecting={selecting}
                   selected={selected.includes(item.id)}
                   onToggle={() => toggle(item.id)}
                   badges={
                     <>
                       {(entryAccount?.name || item.account) && <Pill label={`${entryAccount?.name || item.account}${item.card?.last4 ? ` ·· ${item.card.last4}` : ""}`} />}
-                      {asks && <Pill tone="amber" label="Needs your answer" />}
                       {!!item.reimbursementProposal && <Pill tone="purple" label="Looks like a repayment" />}
                       {!!item.reimbursable && <Pill tone="purple" label={`For ${item.reimbursable.person || "someone"}`} />}
                       {item.reviewReasons.map((r) => (
@@ -573,11 +575,6 @@ export function ReviewScreen({ navigation }: any) {
                   )}
                   {!!item.reimbursementProposal && !selecting && (
                     <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
-                  )}
-                  {asks && !selecting && (
-                    <View style={{ padding: 12, borderRadius: 8, backgroundColor: colors.amberTint }}>
-                      <Questions transactionId={item.id} questions={item.questions} onAnswered={reload} />
-                    </View>
                   )}
                   {showing && (
                     <DecisionBlock
@@ -604,7 +601,7 @@ export function ReviewScreen({ navigation }: any) {
                         <View />
                       )}
                       {item.reviewStatus === "to_review" && (
-                        <Button title={asks ? "Mark reviewed" : "Looks right"} compact icon="checkmark" onPress={() => void markReviewed([item.id])} />
+                        <Button title="Mark reviewed" compact icon="checkmark" onPress={() => void markReviewed([item.id])} />
                       )}
                     </View>
                   )}

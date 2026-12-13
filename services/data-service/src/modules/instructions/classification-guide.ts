@@ -18,7 +18,7 @@ const tools = {
       "find_similar_entries for daily entries, with the merchant, amount and card (find_similar_transactions while working on a staged import): recent reviewed entries for the same merchant on the same card come first and are the strongest evidence. Send what you decided as create_transaction's decision (category, transactionType, label, merchant, reason, confidence, precedentIds).",
     learned: "list_classification_patterns",
     ask:
-      "Send questions with the entry (create_transaction's questions: field, prompt, options), naming the choices (e.g. 'Madeline's or yours?'); they show in the review card and on Fortuna's To review screen, and the answer comes back through answer_question. Don't correct the entry or mark it reviewed until the user answers.",
+      "Send questions with the entry (create_transaction's questions: field, prompt, options), naming the choices (e.g. 'Madeline's or yours?'); they can be answered through answer_question; Fortuna's To review screen offers direct editing instead. Only correct or mark the entry reviewed when the user has agreed.",
     createRule:
       "create_rule with origin assistant_on_request (the user asked; reason is their words) or assistant_detected (reason, and exampleIds of 3+ consistent reviewed entries or a recurringBill); scope it with account or card and give a fixed bill amountMin/amountMax. No confirmed flag is needed.",
     reimbursable:

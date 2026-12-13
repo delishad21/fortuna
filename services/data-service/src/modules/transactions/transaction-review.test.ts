@@ -443,6 +443,45 @@ test("existing, imported and manual rows are reviewed; only assistant entries wa
     );
   }));
 
+test("direct review edits persist with or without an assistant question", () =>
+  withChatDb(async (db) => {
+    const previous = process.env.INTERNAL_SERVICE_TOKEN;
+    process.env.INTERNAL_SERVICE_TOKEN = "direct-review-test";
+    const { user, food, shopping } = await setup(db, "direct-review");
+    const writer = await token(db, user.id, "directwriter", ["transactions:write"]);
+    const app = { "x-internal-service-token": "direct-review-test", "x-authenticated-user-id": user.id, "Content-Type": "application/json" };
+    const { server, call } = await serve(db);
+    try {
+      const pending = await call("POST", "", writer, entry("direct-pending", {
+        questions: [{ field: "category", prompt: "What was this for?", options: ["Food", "Shopping"] }],
+      }));
+      const ordinary = await call("POST", "", writer, entry("direct-ordinary", { amountOut: 10 }));
+      assert.equal(pending.status, 201, JSON.stringify(pending.body));
+      assert.equal(ordinary.status, 201, JSON.stringify(ordinary.body));
+      assert.ok(pending.body.transaction.questions.length);
+      for (const [created, label, category] of [[pending, "Lunch", food], [ordinary, "Supplies", shopping]] as const) {
+        const id = created.body.transaction.id;
+        await withDatabase(db, () => TransactionService.updateTransaction(id, user.id, { label, categoryId: category.id }));
+        const before = await db.transaction.findUniqueOrThrow({ where: { id } });
+        assert.equal(before.label, label);
+        assert.equal(before.categoryId, category.id);
+        assert.equal(before.reviewStatus, "to_review");
+        const marked = await call("POST", "/review/status", app, { ids: [id], status: "reviewed" });
+        assert.equal(marked.status, 200, JSON.stringify(marked.body));
+        const saved = await db.transaction.findUniqueOrThrow({ where: { id } });
+        assert.equal(saved.label, label);
+        assert.equal(saved.categoryId, category.id);
+        assert.equal(saved.description, "KOPITIAM BEDOK");
+        assert.equal(Number(saved.amountOut), created === pending ? 6.8 : 10);
+        assert.equal(saved.reviewStatus, "reviewed");
+        assert.deepEqual(saved.questions, []);
+      }
+    } finally {
+      server.close();
+      process.env.INTERNAL_SERVICE_TOKEN = previous;
+    }
+  }));
+
 test("the apps' To review screen works the same queue as the trusted frontend", () =>
   withChatDb(async (db) => {
     const previous = process.env.INTERNAL_SERVICE_TOKEN;

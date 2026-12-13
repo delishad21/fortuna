@@ -71,6 +71,7 @@ export function ForeignBadges({ entry }: { entry: Pick<EditableEntry, "originalC
  */
 export function EntryTable({
   entries,
+  pendingEdits,
   categories,
   onSaved,
   onError,
@@ -83,6 +84,7 @@ export function EntryTable({
   onCategoryCreated,
 }: {
   entries: EditableEntry[];
+  pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
   categories: Category[];
   /** After a change was saved, e.g. to refresh totals. */
   onSaved?: (entry: EditableEntry, patch: Record<string, unknown>) => void;
@@ -139,14 +141,18 @@ export function EntryTable({
         try {
           await updateTransaction(entry.id, edit.body);
           onSaved?.({ ...entry, ...local } as EditableEntry, edit.local);
+          return true;
         } catch (err) {
           setRows((previous) => previous.map((row) => (row.id === entry.id ? { ...row, ...before, sgdAmountStatus: entry.sgdAmountStatus } : row)));
           onError(err);
+          return false;
         }
       });
       queues.current.set(entry.id, run);
+      pendingEdits?.current.set(entry.id, run);
+      void run.then((ok) => { if (ok && pendingEdits?.current.get(entry.id) === run) pendingEdits.current.delete(entry.id); });
     },
-    [onError, onSaved],
+    [onError, onSaved, pendingEdits],
   );
 
   if (!rows.length) return <>{nothing ?? null}</>;

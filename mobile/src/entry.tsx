@@ -94,6 +94,7 @@ export function EntryCard({
   categories,
   accounts,
   onSaved,
+  pendingEdits,
   tone,
   selecting,
   selected,
@@ -105,6 +106,7 @@ export function EntryCard({
   categories: any[];
   accounts: any[];
   onSaved: () => void | Promise<void>;
+  pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
   /** The card's left edge: a question to answer, or a repayment to confirm. */
   tone?: "amber" | "purple" | "green";
   selecting?: boolean;
@@ -116,7 +118,14 @@ export function EntryCard({
   children?: React.ReactNode;
 }) {
   const { colors } = useTheme();
-  const save = useEntrySave(onSaved);
+  const saveEntry = useEntrySave(onSaved);
+  const save = (current: EntryData, values: Record<string, any>) => {
+    const previous = pendingEdits?.current.get(current.id);
+    const run = (previous ?? Promise.resolve(true)).then(() => saveEntry(current, values));
+    pendingEdits?.current.set(current.id, run);
+    void run.then((ok) => { if (ok && pendingEdits?.current.get(current.id) === run) pendingEdits.current.delete(current.id); });
+    return run;
+  };
   const [label, setLabel] = useState(entry.label || "");
   const [editing, setEditing] = useState(false);
   useEffect(() => setLabel(entry.label || ""), [entry.label]);

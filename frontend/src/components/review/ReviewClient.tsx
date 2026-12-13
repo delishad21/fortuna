@@ -2,10 +2,9 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CheckCircle2, ChevronDown, GitBranch, HelpCircle, Landmark, SlidersHorizontal, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, GitBranch, Landmark, SlidersHorizontal, X } from "lucide-react";
 import { getAccounts } from "@/app/actions/accounts";
 import {
-  answerReviewQuestion,
   confirmReviewAccount,
   correctReviewEntries,
   getReviewQueue,
@@ -33,7 +32,6 @@ import {
   ruleEffectText,
   ruleScopeText,
   suggestRuleMatch,
-  type EntryQuestion,
   type PublicRule,
   type ReviewEntry,
   type ReviewQueue,
@@ -41,16 +39,6 @@ import {
   type ReviewReason,
 } from "@/lib/reviewTypes";
 import { cn } from "@/lib/utils";
-import {
-  SGD_ANSWER_SOURCES,
-  formatOriginal,
-  isAmountMissing,
-  isEstimated,
-  originalAmountText,
-  parseSgdAmount,
-  questionEstimate,
-  type SgdAnswerSource,
-} from "@/lib/foreignAmounts";
 import { RepaymentProposalCard } from "@/components/reimbursables/RepaymentProposalCard";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
 import { clearTransactionsReimbursable, setTransactionsReimbursable } from "@/app/actions/reimbursables";
@@ -86,6 +74,7 @@ export function ReviewClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const requestId = useRef(0);
+  const pendingEdits = useRef(new Map<string, Promise<boolean>>());
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const autoCreated = accounts.filter((account) => account.autoCreated);
@@ -136,6 +125,8 @@ export function ReviewClient({
     setError(null);
     setLoading(true);
     try {
+      const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
+      if (saved.some((ok) => !ok)) { setLoading(false); return; }
       await setReviewEntriesStatus(ids, "reviewed");
       setNotice(`${ids.length === 1 ? "1 entry" : `${ids.length} entries`} marked reviewed.`);
       await refresh();
@@ -160,7 +151,7 @@ export function ReviewClient({
         originalCurrency: row.originalCurrency,
         originalAmount: row.originalAmount,
         sgdAmountStatus: row.sgdAmountStatus,
-        attention: Boolean(row.questions?.length),
+        attention: false,
         details: {
           Source: entrySourceLabel(row.entrySource),
           ...(row.reviewReasons.length ? { Reasons: row.reviewReasons.map(reviewReasonLabel).join(", ") } : {}),
@@ -252,13 +243,13 @@ export function ReviewClient({
               value={(filters.status || "to_review") as "to_review" | "reviewed" | "all"}
               onChange={(status) => changeFilters({ status })}
             />
-            {filters.status !== "reviewed" && rows.some((row) => row.reviewStatus === "to_review" && !row.questions?.length) ? (
+            {filters.status !== "reviewed" && rows.some((row) => row.reviewStatus === "to_review") ? (
               <Button
                 leftIcon={<Check className="size-4" />}
                 disabled={loading}
-                onClick={() => void markReviewed(rows.filter((row) => row.reviewStatus === "to_review" && !row.questions?.length).map((row) => row.id))}
+                onClick={() => void markReviewed(rows.filter((row) => row.reviewStatus === "to_review").map((row) => row.id))}
               >
-                Mark {rows.filter((row) => row.reviewStatus === "to_review" && !row.questions?.length).length === rows.length ? "all" : "the rest"} reviewed
+                Mark {rows.filter((row) => row.reviewStatus === "to_review").length === rows.length ? "all" : "the rest"} reviewed
               </Button>
             ) : null}
           </div>
@@ -361,6 +352,7 @@ export function ReviewClient({
           <EntryTable
             key={rows.map((row) => row.id).join(",")}
             entries={entries}
+            pendingEdits={pendingEdits}
             categories={categories}
             onCategoryCreated={addCategory}
             onError={(err) => fail(err, "Failed to save the change")}
@@ -370,7 +362,7 @@ export function ReviewClient({
               onSelectAll: (ids) => setSelected((previous) => new Set([...previous, ...ids])),
               onDeselectAll: (ids) => setSelected((previous) => new Set([...previous].filter((id) => !ids.includes(id)))),
             }}
-            defaultOpen={(entry) => Boolean(rowById.get(entry.id)?.questions?.length || rowById.get(entry.id)?.reimbursementProposal)}
+            defaultOpen={(entry) => Boolean(rowById.get(entry.id)?.reimbursementProposal)}
             renderBadges={(entry) => {
               const row = rowById.get(entry.id);
               return row ? <ReviewBadges row={row} account={row.accountId ? accountById.get(row.accountId) : undefined} /> : null;
@@ -386,7 +378,6 @@ export function ReviewClient({
                     setNotice(message);
                     await refresh();
                   }}
-                  onAnswered={refresh}
                   onError={(err) => fail(err, "Failed to save the change")}
                 />
               ) : null;
@@ -425,7 +416,7 @@ export function ReviewClient({
   );
 }
 
-/** What a row shows without opening: who the account is, who owes it, what it asks, why it is here. */
+/** What a row shows without opening: who the account is, who owes it, why it is here. */
 function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account }) {
   const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
   return (
@@ -443,9 +434,6 @@ function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account })
           For {row.reimbursable.person || "someone"} · {describeShare(row.reimbursable.share)}
         </span>
       ) : null}
-      {row.questions?.length ? (
-        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">Needs your answer</span>
-      ) : null}
       {row.reimbursementProposal ? (
         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Looks like a repayment</span>
       ) : null}
@@ -459,20 +447,18 @@ function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account })
   );
 }
 
-/** An entry's open row: its questions and repayment, who owes it, how it was decided, and the one action: Mark reviewed. */
+/** An entry's open row: its repayment, who owes it, how it was decided, and the one action: Mark reviewed. */
 function ReviewDetails({
   row,
   disabled,
   onMarkReviewed,
   onLinked,
-  onAnswered,
   onError,
 }: {
   row: ReviewEntry;
   disabled: boolean;
   onMarkReviewed: () => void;
   onLinked: (message: string) => Promise<void>;
-  onAnswered: () => Promise<void>;
   onError: (err: unknown) => void;
 }) {
   const [owing, setOwing] = useState(false);
@@ -483,9 +469,6 @@ function ReviewDetails({
       {row.reimbursementProposal ? (
         <RepaymentProposalCard proposal={row.reimbursementProposal} onConfirmed={onLinked} onError={onError} />
       ) : null}
-      {row.questions?.map((question) => (
-        <QuestionPrompt key={question.id} transactionId={row.id} question={question} disabled={disabled} onAnswered={onAnswered} onError={onError} />
-      ))}
       {canOwe ? (
         owing ? (
           <div className="rounded-lg border border-stroke p-3 dark:border-dark-3">
@@ -537,7 +520,7 @@ function ReviewDetails({
       {row.reviewStatus === "to_review" ? (
         <div>
           <Button size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
-            {row.questions?.length ? "Mark reviewed without answering" : "Looks right, mark reviewed"}
+            Looks right, mark reviewed
           </Button>
         </div>
       ) : null}
@@ -803,173 +786,6 @@ function AutoAccountRow({
         ) : null}
       </div>
     </div>
-  );
-}
-
-/** One open question: a button per option, and a text field when a free answer is allowed. */
-export function QuestionPrompt({
-  transactionId,
-  question,
-  disabled,
-  onAnswered,
-  onError,
-}: {
-  transactionId: string;
-  question: EntryQuestion;
-  disabled: boolean;
-  onAnswered: () => Promise<void>;
-  onError: (err: unknown) => void;
-}) {
-  const [other, setOther] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  if (question.field === "sgdAmount")
-    return (
-      <SgdAmountPrompt
-        transactionId={transactionId}
-        question={question}
-        disabled={disabled}
-        onAnswered={onAnswered}
-        onError={onError}
-      />
-    );
-
-  const answer = async (choice: { option: string } | { value: string }) => {
-    setSaving(true);
-    try {
-      await answerReviewQuestion({ transactionId, questionId: question.id, ...choice });
-      await onAnswered();
-    } catch (err) {
-      onError(err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const busy = disabled || saving;
-  return (
-    <div className="flex flex-col gap-2.5 rounded-lg bg-amber-500/10 p-3">
-      <p className="flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
-        <HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        {question.prompt}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {question.options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            disabled={busy}
-            onClick={() => void answer({ option: option.id })}
-            className="inline-flex items-center rounded-full border border-stroke bg-white px-3.5 py-1.5 text-sm font-medium text-dark transition hover:border-primary hover:text-primary disabled:opacity-60 dark:border-dark-3 dark:bg-dark-2 dark:text-white"
-          >
-            {option.label}
-          </button>
-        ))}
-        {question.allowOther ? (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (other.trim()) void answer({ value: other.trim() });
-            }}
-          >
-            <div className="w-44">
-              <TextInput value={other} placeholder="Other" onChange={(event) => setOther(event.target.value)} aria-label="Other answer" />
-            </div>
-            <Button type="submit" variant="secondary" size="sm" disabled={busy || !other.trim()}>
-              Answer
-            </Button>
-          </form>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-/**
- * "SGD amount?" on a foreign purchase: the amount field, prefilled with the
- * estimate, and who gave it (you, the bank's app, or a statement).
- */
-function SgdAmountPrompt({
-  transactionId,
-  question,
-  disabled,
-  onAnswered,
-  onError,
-}: {
-  transactionId: string;
-  question: EntryQuestion;
-  disabled: boolean;
-  onAnswered: () => Promise<void>;
-  onError: (err: unknown) => void;
-}) {
-  const estimate = questionEstimate(question);
-  const [value, setValue] = useState(estimate ? estimate.toFixed(2) : "");
-  const [source, setSource] = useState<SgdAnswerSource>("user");
-  const [saving, setSaving] = useState(false);
-  const amount = parseSgdAmount(value);
-  const context = question.context as { originalCurrency?: string; originalAmount?: number } | undefined;
-  const original =
-    context?.originalCurrency && context.originalAmount != null
-      ? formatOriginal(context.originalCurrency, context.originalAmount)
-      : null;
-
-  const save = async () => {
-    if (!amount) return;
-    setSaving(true);
-    try {
-      await answerReviewQuestion({ transactionId, questionId: question.id, value: amount.toFixed(2), amountSource: source });
-      await onAnswered();
-    } catch (err) {
-      onError(err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form
-      className="flex flex-col gap-2.5 rounded-lg bg-amber-500/10 p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <p className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-dark dark:text-white">
-        <HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        {question.prompt}
-        {original ? <span className="font-normal text-dark-5 dark:text-dark-6">{original} charged</span> : null}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-32">
-          <TextInput
-            value={value}
-            size="sm"
-            inputMode="decimal"
-            placeholder="0.00"
-            onChange={(event) => setValue(event.target.value)}
-            aria-label="SGD amount"
-          />
-        </div>
-        <div className="w-36">
-          <Select
-            value={source}
-            size="sm"
-            options={SGD_ANSWER_SOURCES}
-            onChange={(value) => setSource(value as SgdAnswerSource)}
-            buttonClassName="w-full min-w-0"
-          />
-        </div>
-        <Button type="submit" variant="secondary" size="sm" disabled={disabled || saving || !amount}>
-          Save
-        </Button>
-      </div>
-      {estimate ? (
-        <p className="text-xs text-dark-5 dark:text-dark-6">Prefilled with Fortuna&apos;s estimate from your own {context?.originalCurrency ?? ""} transactions.</p>
-      ) : (
-        <p className="text-xs text-dark-5 dark:text-dark-6">Nothing to estimate it from yet; it counts as nothing until it&apos;s filled in.</p>
-      )}
-    </form>
   );
 }
 
