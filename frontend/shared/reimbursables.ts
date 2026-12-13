@@ -4,6 +4,8 @@
  * keeps its real category; the flag names the person and what they owe.
  */
 
+import type { SgdAmountSource, SgdAmountStatus } from "./foreignAmounts";
+
 /** What someone owes of an item: all of it, a fraction of it, or a fixed amount. */
 export type ReimbursableShare =
   | { kind: "full" }
@@ -45,6 +47,15 @@ export interface ReimbursableItem {
   category: { id: string; name: string; color: string } | null;
   amountOut: number;
   currency: string;
+  /** The statement identifier of its account, for editing it in place. */
+  accountIdentifier?: string | null;
+  accountId?: string | null;
+  reviewStatus?: string;
+  /** A foreign purchase: what was charged in its own currency (amountOut is SGD). */
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  sgdAmountStatus?: SgdAmountStatus;
+  sgdAmountSource?: SgdAmountSource | null;
   personId: string | null;
   owed: number;
   share: ReimbursableShare;

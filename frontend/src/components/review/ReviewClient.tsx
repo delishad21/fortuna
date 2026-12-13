@@ -21,6 +21,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
+import { EntryTable, type EditableEntry } from "@/components/entries/EntryTable";
 import { EntrySourceBadge } from "@/components/transactions/EntrySourceBadge";
 import { AssistantDecision } from "@/components/review/AssistantDecision";
 import { EmptyText, Segmented, formatCurrency, formatDay } from "@/components/analytics/parts";
@@ -51,7 +52,7 @@ import {
 } from "@/lib/foreignAmounts";
 import { RepaymentProposalCard } from "@/components/reimbursables/RepaymentProposalCard";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
-import { setTransactionsReimbursable } from "@/app/actions/reimbursables";
+import { clearTransactionsReimbursable, setTransactionsReimbursable } from "@/app/actions/reimbursables";
 import { describeShare } from "@/lib/reimbursables";
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
@@ -141,8 +142,30 @@ export function ReviewClient({
     }
   };
 
+  const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const entries = useMemo<EditableEntry[]>(
+    () =>
+      rows.map((row) => ({
+        id: row.id,
+        date: row.date,
+        description: row.description,
+        label: row.label,
+        categoryId: row.category?.id ?? null,
+        amountIn: row.amountIn,
+        amountOut: row.amountOut,
+        accountIdentifier: row.account,
+        originalCurrency: row.originalCurrency,
+        originalAmount: row.originalAmount,
+        sgdAmountStatus: row.sgdAmountStatus,
+        attention: Boolean(row.questions?.length),
+        details: {
+          Source: entrySourceLabel(row.entrySource),
+          ...(row.reviewReasons.length ? { Reasons: row.reviewReasons.map(reviewReasonLabel).join(", ") } : {}),
+        },
+      })),
+    [rows],
+  );
   const selectedRows = rows.filter((row) => selected.has(row.id));
-  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const reasonFilter = filters.reasons ?? [];
 
   const filtersActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length || filters.status !== "to_review");
@@ -226,16 +249,14 @@ export function ReviewClient({
               value={(filters.status || "to_review") as "to_review" | "reviewed" | "all"}
               onChange={(status) => changeFilters({ status })}
             />
-            {rows.length > 0 ? (
-              <label className="flex items-center gap-2 text-sm text-dark-5 dark:text-dark-6">
-                <Checkbox
-                  checked={allSelected}
-                  indeterminate={!allSelected && selected.size > 0}
-                  onChange={(on) => setSelected(on ? new Set(rows.map((row) => row.id)) : new Set())}
-                  aria-label="Select all shown"
-                />
-                Select all shown
-              </label>
+            {filters.status !== "reviewed" && rows.some((row) => row.reviewStatus === "to_review" && !row.questions?.length) ? (
+              <Button
+                leftIcon={<Check className="size-4" />}
+                disabled={loading}
+                onClick={() => void markReviewed(rows.filter((row) => row.reviewStatus === "to_review" && !row.questions?.length).map((row) => row.id))}
+              >
+                Mark {rows.filter((row) => row.reviewStatus === "to_review" && !row.questions?.length).length === rows.length ? "all" : "the rest"} reviewed
+              </Button>
             ) : null}
           </div>
         </div>
@@ -334,23 +355,39 @@ export function ReviewClient({
             <Card><EmptyText>No entries match these filters.</EmptyText></Card>
           )
         ) : (
-          rows.map((row) => (
-            <ReviewRow
-              key={row.id}
-              row={row}
-              account={row.accountId ? accountById.get(row.accountId) : undefined}
-              selected={selected.has(row.id)}
-              onSelect={(on) => toggle(row.id, on)}
-              onMarkReviewed={() => void markReviewed([row.id])}
-              onLinked={async (message) => {
-                setNotice(message);
-                await refresh();
-              }}
-              onAnswered={refresh}
-              onError={(err) => fail(err, "Failed to save the change")}
-              disabled={loading}
-            />
-          ))
+          <EntryTable
+            key={rows.map((row) => row.id).join(",")}
+            entries={entries}
+            categories={categories}
+            onError={(err) => fail(err, "Failed to save the change")}
+            selection={{
+              selected,
+              onToggle: (id) => toggle(id, !selected.has(id)),
+              onSelectAll: (ids) => setSelected((previous) => new Set([...previous, ...ids])),
+              onDeselectAll: (ids) => setSelected((previous) => new Set([...previous].filter((id) => !ids.includes(id)))),
+            }}
+            defaultOpen={(entry) => Boolean(rowById.get(entry.id)?.questions?.length || rowById.get(entry.id)?.reimbursementProposal)}
+            renderBadges={(entry) => {
+              const row = rowById.get(entry.id);
+              return row ? <ReviewBadges row={row} account={row.accountId ? accountById.get(row.accountId) : undefined} /> : null;
+            }}
+            renderDetails={(entry) => {
+              const row = rowById.get(entry.id);
+              return row ? (
+                <ReviewDetails
+                  row={row}
+                  disabled={loading}
+                  onMarkReviewed={() => void markReviewed([row.id])}
+                  onLinked={async (message) => {
+                    setNotice(message);
+                    await refresh();
+                  }}
+                  onAnswered={refresh}
+                  onError={(err) => fail(err, "Failed to save the change")}
+                />
+              ) : null;
+            }}
+          />
         )}
         {rows.length < queue.total ? (
           <button
@@ -383,171 +420,123 @@ export function ReviewClient({
   );
 }
 
-function ReviewRow({
+/** What a row shows without opening: who the account is, who owes it, what it asks, why it is here. */
+function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account }) {
+  const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-dark-5 dark:text-dark-6">
+      {account ? (
+        <span className="inline-flex items-center gap-1">
+          <span className="size-2 rounded-full" style={{ backgroundColor: account.color }} />
+          {account.name}
+          {row.card?.last4 ? ` ·· ${row.card.last4}` : ""}
+        </span>
+      ) : null}
+      <EntrySourceBadge entrySource={row.entrySource} reconciled={row.reconciled} />
+      {row.reimbursable ? (
+        <span className="rounded border border-primary/30 bg-primary/5 px-1.5 py-px text-[11px] text-primary">
+          For {row.reimbursable.person || "someone"} · {describeShare(row.reimbursable.share)}
+        </span>
+      ) : null}
+      {row.questions?.length ? (
+        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">Needs your answer</span>
+      ) : null}
+      {row.reimbursementProposal ? (
+        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Looks like a repayment</span>
+      ) : null}
+      {row.reviewReasons.map((reason) => (
+        <span key={reason} className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+          {reviewReasonLabel(reason)}
+        </span>
+      ))}
+      {decidedBy ? <span>Category: {decidedBy}</span> : null}
+    </span>
+  );
+}
+
+/** An entry's open row: its questions and repayment, who owes it, how it was decided, and the one action: Mark reviewed. */
+function ReviewDetails({
   row,
-  account,
-  selected,
-  onSelect,
+  disabled,
   onMarkReviewed,
   onLinked,
   onAnswered,
   onError,
-  disabled,
 }: {
   row: ReviewEntry;
-  account?: Account;
-  selected: boolean;
-  onSelect: (on: boolean) => void;
+  disabled: boolean;
   onMarkReviewed: () => void;
   onLinked: (message: string) => Promise<void>;
   onAnswered: () => Promise<void>;
   onError: (err: unknown) => void;
-  disabled: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const hasDetails = Boolean(row.decision || row.classification || row.merchant || row.transactionType);
-  const income = (row.amountIn ?? 0) > 0;
-  const original = originalAmountText(row);
-  const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
-  const needsAnswer = Boolean(row.questions?.length);
-  const pending = row.reviewStatus === "to_review";
+  const [owing, setOwing] = useState(false);
+  const hasDecision = Boolean(row.decision || row.classification || row.merchant || row.transactionType);
+  const canOwe = (row.amountOut ?? 0) > 0;
   return (
-    <article
-      className={cn(
-        "overflow-hidden rounded-lg border border-l-4 bg-white shadow-card-1 dark:bg-gray-dark",
-        selected ? "border-primary border-l-primary ring-1 ring-primary" : "border-stroke dark:border-stroke-dark",
-        !selected && (row.reimbursementProposal ? "border-l-primary" : needsAnswer ? "border-l-amber-500" : "border-l-stroke dark:border-l-dark-3"),
-      )}
-    >
-      <div className="flex items-start gap-3 p-4">
-        <div className="pt-2.5">
-          <Checkbox checked={selected} onChange={onSelect} aria-label={`Select ${row.label || row.description}`} />
-        </div>
-        <TransactionAvatar transaction={row} size={40} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="line-clamp-2 break-words text-base font-semibold text-dark dark:text-white">{row.label || row.description}</p>
-              {row.label ? <p className="truncate text-xs text-dark-5 dark:text-dark-6">{row.description}</p> : null}
-            </div>
-            <div className="shrink-0 text-right">
-              <span
-                className={cn(
-                  "text-base font-bold tabular-nums",
-                  isAmountMissing(row) ? "text-amber-600 dark:text-amber-400" : income ? "text-green" : "text-dark dark:text-white",
-                )}
-              >
-                {isAmountMissing(row)
-                  ? "SGD ?"
-                  : income
-                    ? `+${formatCurrency(row.amountIn ?? 0)}`
-                    : `-${formatCurrency(row.amountOut ?? 0)}`}
-              </span>
-              {original ? (
-                <p className="text-xs tabular-nums text-dark-5 dark:text-dark-6">
-                  {original}
-                  {isEstimated(row) ? (
-                    <span className="ml-1.5 rounded bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300">estimated</span>
-                  ) : null}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dark-5 dark:text-dark-6">
-            <span>{formatDay(row.date, "d MMM yyyy")}{row.time ? ` ${row.time}` : ""}</span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full" style={{ backgroundColor: row.category?.color || "#9ca3af" }} />
-              {row.category?.name || "Uncategorized"}
-            </span>
-            {account || row.account ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1.5">
-                  {account ? <span className="size-2 rounded-full" style={{ backgroundColor: account.color }} /> : null}
-                  {account?.name || row.account}
-                  {row.card?.last4 ? ` ·· ${row.card.last4}` : ""}
-                </span>
-              </>
-            ) : null}
-            <EntrySourceBadge entrySource={row.entrySource} reconciled={row.reconciled} />
-            {row.reimbursable ? (
-              <span className="inline-flex items-center rounded border border-primary/30 bg-primary/5 px-1.5 py-px text-[11px] text-primary">
-                For {row.reimbursable.person || "someone"} · {describeShare(row.reimbursable.share)}
-              </span>
-            ) : null}
-          </div>
-          {row.reviewReasons.length || decidedBy ? (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {row.reviewReasons.map((reason) => (
-                <span
-                  key={reason}
-                  className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
-                >
-                  {reviewReasonLabel(reason)}
-                </span>
-              ))}
-              {decidedBy ? (
-                <span className="text-xs text-dark-5 dark:text-dark-6">
-                  Category: {decidedBy}
-                  {row.classification?.suggestedCategory && row.classification.decidedBy !== "assistant"
-                    ? ` · the assistant suggested ${row.classification.suggestedCategory}`
-                    : ""}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      {row.reimbursementProposal || needsAnswer ? (
-        <div className="flex flex-col gap-3 px-4 pb-4 sm:pl-[4.75rem]">
-          {row.reimbursementProposal ? (
-            <RepaymentProposalCard proposal={row.reimbursementProposal} onConfirmed={onLinked} onError={onError} />
-          ) : null}
-          {row.questions?.map((question) => (
-            <QuestionPrompt
-              key={question.id}
-              transactionId={row.id}
-              question={question}
-              disabled={disabled}
-              onAnswered={onAnswered}
-              onError={onError}
+    <div className="flex flex-col gap-3">
+      {row.reimbursementProposal ? (
+        <RepaymentProposalCard proposal={row.reimbursementProposal} onConfirmed={onLinked} onError={onError} />
+      ) : null}
+      {row.questions?.map((question) => (
+        <QuestionPrompt key={question.id} transactionId={row.id} question={question} disabled={disabled} onAnswered={onAnswered} onError={onError} />
+      ))}
+      {canOwe ? (
+        owing ? (
+          <div className="rounded-lg border border-stroke p-3 dark:border-dark-3">
+            <ReimbursableEditor
+              current={row.reimbursable}
+              amountOut={row.amountOut ?? undefined}
+              onCancel={() => setOwing(false)}
+              onSave={async (input) => {
+                try {
+                  await setTransactionsReimbursable({ ids: [row.id], ...input });
+                  setOwing(false);
+                  await onLinked("Marked as owed to you.");
+                } catch (err) {
+                  onError(err);
+                }
+              }}
+              onClear={
+                row.reimbursable
+                  ? async () => {
+                      try {
+                        await clearTransactionsReimbursable([row.id]);
+                        setOwing(false);
+                        await onLinked("No longer owed to you.");
+                      } catch (err) {
+                        onError(err);
+                      }
+                    }
+                  : undefined
+              }
             />
-          ))}
-        </div>
-      ) : null}
-      {open && hasDetails ? (
-        <div className="px-4 pb-4 sm:pl-[4.75rem]">
-          <AssistantDecision
-            classification={row.classification}
-            decision={row.decision}
-            transactionType={row.transactionType}
-            merchant={row.merchant}
-            precedents={row.precedents}
-          />
-        </div>
-      ) : null}
-      {hasDetails || pending ? (
-        <div className="flex items-center justify-between gap-3 border-t border-stroke bg-gray-1 px-4 py-2 dark:border-stroke-dark dark:bg-dark-2">
-          {hasDetails ? (
-            <button
-              type="button"
-              onClick={() => setOpen((value) => !value)}
-              aria-expanded={open}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary"
-            >
-              {open ? "Hide details" : "How it was decided"}
-              <ChevronDown className={cn("size-3.5 transition", open && "rotate-180")} />
-            </button>
-          ) : <span />}
-          {pending ? (
-            <Button variant="secondary" size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
-              Mark reviewed
+          </div>
+        ) : (
+          <div>
+            <Button variant="secondary" size="sm" onClick={() => setOwing(true)}>
+              {row.reimbursable ? `Owed by ${row.reimbursable.person || "someone"}: change` : "Someone owes me for this"}
             </Button>
-          ) : null}
+          </div>
+        )
+      ) : null}
+      {hasDecision ? (
+        <AssistantDecision
+          classification={row.classification}
+          decision={row.decision}
+          transactionType={row.transactionType}
+          merchant={row.merchant}
+          precedents={row.precedents}
+        />
+      ) : null}
+      {row.reviewStatus === "to_review" ? (
+        <div>
+          <Button size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
+            {row.questions?.length ? "Mark reviewed without answering" : "Looks right, mark reviewed"}
+          </Button>
         </div>
       ) : null}
-    </article>
+    </div>
   );
 }
 
@@ -802,7 +791,7 @@ function AutoAccountRow({
 }
 
 /** One open question: a button per option, and a text field when a free answer is allowed. */
-function QuestionPrompt({
+export function QuestionPrompt({
   transactionId,
   question,
   disabled,

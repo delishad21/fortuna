@@ -29,13 +29,13 @@ export interface TransactionLinkage {
 export interface ImportTransaction {
   date: Date | string;
   description: string;
-  label?: string;
+  label?: string | null;
   categoryId?: string | null;
-  amountIn?: number;
-  amountOut?: number;
+  amountIn?: number | null;
+  amountOut?: number | null;
   balance?: number;
   currency?: string;
-  accountIdentifier?: string;
+  accountIdentifier?: string | null;
   source?: string;
   metadata?: any;
   linkage?: TransactionLinkage | null;

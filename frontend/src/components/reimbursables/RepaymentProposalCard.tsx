@@ -77,7 +77,7 @@ export function RepaymentProposalCard({
             <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">{MATCH_LABELS[proposal.match]}</span>
           </p>
           <Button size="sm" disabled={saving} onClick={() => void confirm()}>
-            {saving ? "Linking…" : "Confirm links"}
+            {saving ? "Confirming…" : "Confirm"}
           </Button>
         </div>
         <ul className="flex flex-col gap-2.5">

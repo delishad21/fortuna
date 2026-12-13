@@ -227,8 +227,12 @@ function TransactionTableComponent({
   primaryActionLabel,
   primaryActionDisabled = false,
   showToolbar = true,
+  renderRowAccessory,
+  highlightUnlabelled = true,
+  initiallyExpanded,
+  hideNeedsReviewFilter = false,
 }: TransactionTableProps) {
-  const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
+  const [expandedRows, setExpandedRows] = useState<Set<number>>(() => new Set(initiallyExpanded ?? []));
   // Column filters, sorts, search and toggles. Lives here so it resets when
   // the review screen unmounts.
   const [tableView, setTableView] = useState<TableViewState>(EMPTY_TABLE_VIEW);
@@ -695,6 +699,7 @@ function TransactionTableComponent({
           setTableView((view) => ({ ...view, needsReviewOnly }))
         }
         needsReviewCount={needsReviewCount}
+        hideNeedsReview={hideNeedsReviewFilter}
         visibleCount={visibleRows.length}
         totalCount={baseRows.length}
         hiddenSelectedCount={hiddenSelectedCount}
@@ -929,8 +934,9 @@ function TransactionTableComponent({
               ).trim();
               const reviewTint = String(metadata.reviewTint || "");
               const requiresLabelling =
-                !String(transaction.label || "").trim() ||
-                (!transaction.categoryId && !transaction.linkage);
+                highlightUnlabelled &&
+                (!String(transaction.label || "").trim() ||
+                (!transaction.categoryId && !transaction.linkage));
               const rowTintClass =
                 reviewTint === "needs_label" || requiresLabelling
                   ? "bg-orange-light-4/70 dark:bg-orange-dark-3/15"
@@ -1086,7 +1092,7 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.description }}
                     >
-                      <div className="relative flex w-full min-h-[44px] items-center">
+                      <div className={`relative flex w-full min-h-[44px] ${renderRowAccessory ? "flex-col items-stretch justify-center" : "items-center"}`}>
                         {deferCellCommit ? (
                           <DeferredTextarea
                             value={transaction.description}
@@ -1123,6 +1129,9 @@ function TransactionTableComponent({
                             className="block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed"
                           />
                         )}
+                        {renderRowAccessory ? (
+                          <div className="px-3 pb-2 empty:hidden">{renderRowAccessory(index, transaction)}</div>
+                        ) : null}
                         {!showDuplicatesOnly && (
                           <button
                             onClick={() => handleCopyDescriptionToLabel(index)}

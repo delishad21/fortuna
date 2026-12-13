@@ -8,6 +8,7 @@ interface TransactionTableFilterBarProps {
   needsReviewOnly: boolean;
   onNeedsReviewChange: (value: boolean) => void;
   needsReviewCount: number;
+  hideNeedsReview?: boolean;
   visibleCount: number;
   totalCount: number;
   hiddenSelectedCount: number;
@@ -25,6 +26,7 @@ export function TransactionTableFilterBar({
   needsReviewOnly,
   onNeedsReviewChange,
   needsReviewCount,
+  hideNeedsReview = false,
   visibleCount,
   totalCount,
   hiddenSelectedCount,
@@ -66,6 +68,7 @@ export function TransactionTableFilterBar({
         )}
       </div>
 
+      {!hideNeedsReview && (
       <button
         type="button"
         aria-pressed={needsReviewOnly}
@@ -88,6 +91,7 @@ export function TransactionTableFilterBar({
           {needsReviewCount}
         </span>
       </button>
+      )}
 
       {visibleCount < totalCount && (
         <span className="text-xs text-dark-5 dark:text-dark-6" aria-live="polite">

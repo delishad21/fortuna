@@ -148,4 +148,12 @@ export interface TransactionTableProps {
   primaryActionDisabled?: boolean;
   /** Hide the toolbar when the surrounding page shows its actions. */
   showToolbar?: boolean;
+  /** Small badges under a row's description (foreign amount, estimate, who owes it). */
+  renderRowAccessory?: (index: number, transaction: Transaction) => ReactNode;
+  /** Leave out the "Needs review" filter (the page has its own meaning of it). */
+  hideNeedsReviewFilter?: boolean;
+  /** Rows that start open (by index). */
+  initiallyExpanded?: number[];
+  /** Tint rows without a label or category as needing one (default on, as in an import). */
+  highlightUnlabelled?: boolean;
 }

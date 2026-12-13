@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, Share, View } from "react-native";
+import { EntryCard, entryOfItem, useEntryChoices } from "./entry";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, useResource } from "./api";
 import {
@@ -309,7 +310,7 @@ export function RepaymentProposalCard({
           </Txt>
         )}
         <Button
-          title="Confirm links"
+          title="Confirm"
           compact
           loading={saving}
           onPress={async () => {
@@ -366,13 +367,33 @@ export function SpentForOthers({ summary }: { summary?: ReimbursableSummary | nu
   );
 }
 
-/** Everyone the user pays for, with what each owes. */
+const SETTLED = 0.005;
+const daysSince = (date: string) => Math.max(0, Math.floor((Date.now() - new Date(`${date}T00:00:00`).getTime()) / 86_400_000));
+const openOf = (balance: PersonBalance) => (balance.items || []).filter((item) => item.outstanding > SETTLED);
+const oldestOpen = (balance: PersonBalance) => openOf(balance).map((item) => item.date).sort()[0] || null;
+
+/** A message to send someone who owes: what, how much, and the total. */
+export const reminderText = (balance: PersonBalance) =>
+  `Hi ${balance.person.name}, a reminder of what you owe me (${money(balance.outstanding)}):\n${openOf(balance)
+    .map((item) => `- ${fmtDate(item.date, false)}  ${item.label || item.description}: ${money(item.outstanding)}`)
+    .join("\n")}\nThanks!`;
+
+const sendReminder = (balance: PersonBalance) => void Share.share({ message: reminderText(balance) }).catch(notice);
+
+/**
+ * Who owes you, in the order you would chase them. A repayment that waits for
+ * your confirmation comes first; each person opens into their items.
+ */
 export function ReimbursementsScreen({ navigation }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
-  const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { items: "none" });
+  const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { items: "all" });
+  const proposals = useResource<{ proposals: RepaymentProposalWithRepayment[] }>("getRepaymentProposals", {});
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
+  const reload = async () => {
+    await Promise.all([data.reload(), proposals.reload()]);
+  };
   const add = async () => {
     if (!name.trim()) return;
     try {
@@ -384,7 +405,14 @@ export function ReimbursementsScreen({ navigation }: any) {
       notice(error);
     }
   };
-  const people = data.data?.people || [];
+  const people = [...(data.data?.people || [])].sort((a, b) => {
+    const owingA = a.outstanding > SETTLED;
+    const owingB = b.outstanding > SETTLED;
+    if (owingA !== owingB) return owingA ? -1 : 1;
+    if (!owingA) return a.person.name.localeCompare(b.person.name);
+    return (oldestOpen(a) || "9").localeCompare(oldestOpen(b) || "9");
+  });
+  const waiting = proposals.data?.proposals || [];
   const addForm = (
     <View style={{ gap: 8 }}>
       <Input value={name} onChangeText={setName} placeholder="Name, e.g. Madeline" autoCapitalize="words" onSubmitEditing={() => void add()} />
@@ -392,7 +420,7 @@ export function ReimbursementsScreen({ navigation }: any) {
     </View>
   );
   return (
-    <Screen refreshControl={<RefreshControl refreshing={data.loading && !!data.data} onRefresh={data.reload} />}>
+    <Screen refreshControl={<RefreshControl refreshing={data.loading && !!data.data} onRefresh={reload} />}>
       <State {...data} />
       {data.data && !people.length && (
         <Card style={{ alignItems: "center", gap: 14, paddingVertical: 28 }}>
@@ -400,31 +428,48 @@ export function ReimbursementsScreen({ navigation }: any) {
             <Ionicons name="cash-outline" size={28} color={colors.purple} />
           </View>
           <Txt bold size={18} style={{ textAlign: "center" }}>
-            Keep track of who owes you
+            Nobody owes you yet
           </Txt>
           <Txt muted size={14} style={{ textAlign: "center" }}>
-            Add the people you pay for. Then mark their items from any transaction, or let Fortuna find the past ones.
+            Add the people you pay for. Then mark an item reimbursable from any transaction, or let Fortuna find the past ones.
           </Txt>
           <View style={{ alignSelf: "stretch" }}>{addForm}</View>
-          <Button title="Review past items" compact ghost onPress={() => navigation.navigate("ReimbursableBackfill", { person: "" })} />
+          <Button title="Find past items" compact ghost onPress={() => navigation.navigate("ReimbursableBackfill", { person: "" })} />
         </Card>
       )}
       {data.data && !!people.length && (
         <>
           <Card style={{ gap: 4 }}>
             <Txt muted size={13}>
-              Total owed to you
+              People owe you
             </Txt>
-            <Txt bold size={34} style={{ lineHeight: 42 }}>
+            <Txt bold size={34} tone={data.data.outstanding > SETTLED ? undefined : "green"} style={{ lineHeight: 42 }}>
               {money(data.data.outstanding)}
             </Txt>
             <Txt muted size={13}>
-              across {plural(people.length, "person", "people")}
+              {data.data.outstanding > SETTLED ? `across ${people.filter((p) => p.outstanding > SETTLED).length} of ${plural(people.length, "person", "people")}` : "You're all paid up"}
             </Txt>
           </Card>
-          <View style={{ gap: 10 }}>
+          {!!waiting.length && (
+            <Section title={`Confirm repayments (${waiting.length})`}>
+              <Txt muted size={13}>
+                Money came in that looks like a repayment. Confirm it to mark those items paid back.
+              </Txt>
+              {waiting.map((proposal) => (
+                <RepaymentProposalCard
+                  key={proposal.transactionId}
+                  proposal={proposal}
+                  repayment={proposal.repayment}
+                  markReviewed={proposal.repayment.reviewStatus === "to_review"}
+                  onConfirmed={reload}
+                />
+              ))}
+            </Section>
+          )}
+          <Section title="Who owes you">
             {people.map((entry) => {
-              const settled = entry.outstanding < 0.005;
+              const owing = entry.outstanding > SETTLED;
+              const oldest = oldestOpen(entry);
               return (
                 <Card
                   key={entry.person.id}
@@ -433,32 +478,29 @@ export function ReimbursementsScreen({ navigation }: any) {
                   style={{ gap: 10 }}
                 >
                   <View style={[styles.row, { gap: 12 }]}>
-                    <Avatar name={entry.person.name} />
+                    <Avatar name={entry.person.name} active={owing} />
                     <View style={{ flex: 1 }}>
                       <Txt bold size={16} numberOfLines={1}>
                         {entry.person.name}
                       </Txt>
                       <Txt muted size={12}>
-                        {settled ? "All settled" : plural(entry.openItems, "open item")}
+                        {owing
+                          ? `${plural(entry.openItems, "item")}${oldest ? ` · oldest ${daysSince(oldest) === 0 ? "today" : `${daysSince(oldest)} days ago`}` : ""}`
+                          : `Paid up · ${plural(entry.itemCount, "item")} paid back`}
                       </Txt>
                     </View>
-                    <Txt bold size={18} tone={settled ? "green" : undefined}>
-                      {money(entry.outstanding)}
+                    <Txt bold size={18} tone={owing ? undefined : "green"}>
+                      {owing ? money(entry.outstanding) : "Paid up"}
                     </Txt>
                     <Ionicons name="chevron-forward" size={18} color={colors.faint} />
                   </View>
-                  <View style={{ gap: 4 }}>
-                    <Progress value={entry.owed > 0 ? entry.repaid / entry.owed : 0} color={colors.green} height={6} />
-                    <Txt muted size={11}>
-                      Repaid {money(entry.repaid)} of {money(entry.owed)} spent for them
-                    </Txt>
-                  </View>
+                  {owing && <Button title="Send reminder" compact icon="paper-plane-outline" onPress={() => sendReminder(entry)} />}
                 </Card>
               );
             })}
-          </View>
-          <Button title="Review past items" compact secondary icon="time-outline" onPress={() => navigation.navigate("ReimbursableBackfill", { person: people[0]?.person.name || "" })} />
-          <Button title={adding ? "Cancel" : "Add someone"} compact ghost icon={adding ? undefined : "add"} onPress={() => setAdding(!adding)} />
+          </Section>
+          <Button title="Find past items" compact secondary icon="time-outline" onPress={() => navigation.navigate("ReimbursableBackfill", { person: people[0]?.person.name || "" })} />
+          <Button title={adding ? "Cancel" : "Add a person"} compact ghost icon={adding ? undefined : "add"} onPress={() => setAdding(!adding)} />
           {adding && addForm}
         </>
       )}
@@ -466,14 +508,19 @@ export function ReimbursementsScreen({ navigation }: any) {
   );
 }
 
-/** One person: what they owe by month, their items, possible repayments and their names. */
+type PersonTab = "owed" | "paid" | "all";
+
+/** One person: their items in the import review's row (fix a category, amount or date right there), what is paid back, and their names. */
 export function ReimbursementPersonScreen({ navigation, route }: any) {
   const { call } = useApi();
+  const { colors } = useTheme();
   const id = route.params.id;
-  const [show, setShow] = useState<"open" | "all">("open");
+  const [tab, setTab] = useState<PersonTab>("owed");
   const [showNames, setShowNames] = useState(false);
-  const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { person: id, items: show });
+  const [changing, setChanging] = useState<any>(null);
+  const data = useResource<OutstandingReimbursements>("getOutstandingReimbursements", { person: id, items: "all" });
   const proposals = useResource<{ proposals: RepaymentProposalWithRepayment[] }>("getRepaymentProposals", { person: id });
+  const { categories, accounts } = useEntryChoices();
   const balance = data.data?.people[0];
   const [name, setName] = useState("");
   const [aliases, setAliases] = useState("");
@@ -492,45 +539,35 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
       </Screen>
     );
   const person = balance.person;
-  const { colors } = useTheme();
-  const groups: { month: string; items: NonNullable<PersonBalance["items"]> }[] = [];
-  for (const item of [...(balance.items || [])].reverse()) {
-    const month = item.date.slice(0, 7);
-    const last = groups[groups.length - 1];
-    if (last && last.month === month) last.items.push(item);
-    else groups.push({ month, items: [item] });
-  }
-  const monthStats = new Map(balance.months.map((m) => [m.month, m]));
-  const settled = balance.outstanding < 0.005;
+  const owing = balance.outstanding > SETTLED;
+  const items = balance.items || [];
+  const counts = {
+    owed: items.filter((item) => item.outstanding > SETTLED).length,
+    paid: items.filter((item) => item.outstanding <= SETTLED).length,
+    all: items.length,
+  };
+  const shown = items
+    .filter((item) => (tab === "owed" ? item.outstanding > SETTLED : tab === "paid" ? item.outstanding <= SETTLED : true))
+    .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <Screen refreshControl={<RefreshControl refreshing={data.loading} onRefresh={reload} />}>
-      <Card style={{ gap: 12 }}>
+      <Card style={{ gap: 10 }}>
         <View style={{ gap: 2 }}>
           <Txt muted size={13}>
             {person.name} owes you
           </Txt>
-          <Txt bold size={36} tone={settled ? "green" : undefined} style={{ lineHeight: 44 }}>
+          <Txt bold size={36} tone={owing ? undefined : "green"} style={{ lineHeight: 44 }}>
             {money(balance.outstanding)}
           </Txt>
           <Txt muted size={13}>
-            {settled ? "Everything is settled" : plural(balance.openItems, "open item")}
+            {owing ? plural(balance.openItems, "item") : "Paid up"} · spent {money(balance.owed)} · paid back {money(balance.repaid)}
           </Txt>
         </View>
-        <View style={{ gap: 6 }}>
-          <Progress value={balance.owed > 0 ? balance.repaid / balance.owed : 0} color={colors.green} height={8} />
-          <View style={styles.between}>
-            <Txt size={12} tone="green">
-              Repaid {money(balance.repaid)}
-            </Txt>
-            <Txt muted size={12}>
-              of {money(balance.owed)} spent for them
-            </Txt>
-          </View>
-        </View>
+        {owing && <Button title="Send reminder" compact icon="paper-plane-outline" onPress={() => sendReminder(balance)} />}
       </Card>
       {proposals.error && <State {...proposals} />}
       {!!proposals.data?.proposals.length && (
-        <Section title={`Waiting for your confirmation (${proposals.data.proposals.length})`}>
+        <Section title={`Confirm repayments (${proposals.data.proposals.length})`}>
           {proposals.data.proposals.map((proposal) => (
             <RepaymentProposalCard
               key={proposal.transactionId}
@@ -542,87 +579,86 @@ export function ReimbursementPersonScreen({ navigation, route }: any) {
           ))}
         </Section>
       )}
-      <Section title={show === "open" ? "Open items" : "All items"}>
-        <Segmented values={["open", "all"]} labels={{ open: "Open", all: "All" }} value={show} onChange={(v) => setShow(v as "open" | "all")} />
-        {groups.length ? (
-          groups.map((group) => {
-            const stats = monthStats.get(group.month);
+      <Section title="Items">
+        <Segmented
+          values={["owed", "paid", "all"]}
+          labels={{ owed: `Still owed (${counts.owed})`, paid: `Paid back (${counts.paid})`, all: `All (${counts.all})` }}
+          value={tab}
+          onChange={(v) => setTab(v as PersonTab)}
+        />
+        {shown.length ? (
+          shown.map((item) => {
+            const done = item.outstanding <= SETTLED;
             return (
-              <View key={group.month} style={{ gap: 6 }}>
-                <View style={[styles.between, { paddingHorizontal: 4, marginTop: 4 }]}>
-                  <Txt bold muted size={12} style={{ textTransform: "uppercase", letterSpacing: 0.5 }}>
-                    {fmtMonth(group.month)}
+              <EntryCard
+                key={item.id}
+                entry={entryOfItem(item)}
+                categories={categories}
+                accounts={accounts}
+                onSaved={reload}
+                tone={done ? "green" : undefined}
+                badges={
+                  <>
+                    <Pill tone="purple" label={`${person.name} owes ${money(item.owed)}${item.share.kind === "full" ? "" : ` (${describeShare(item.share)})`}`} />
+                    {done ? (
+                      <Pill tone="green" label="Paid back" />
+                    ) : item.repaid > SETTLED ? (
+                      <Pill tone="amber" label={`${money(item.repaid)} paid · ${money(item.outstanding)} left`} />
+                    ) : (
+                      <Pill label="Not paid yet" />
+                    )}
+                  </>
+                }
+              >
+                {!!item.note && (
+                  <Txt muted size={12}>
+                    {item.note}
                   </Txt>
-                  {!!stats && (
-                    <Txt size={12} muted>
-                      {money(stats.owed)} spent ·{" "}
-                      <Txt size={12} bold tone={stats.outstanding > 0.005 ? "purple" : undefined}>
-                        {money(stats.outstanding)} left
-                      </Txt>
-                    </Txt>
-                  )}
+                )}
+                {item.repayments.map((repayment) => (
+                  <Txt key={repayment.transactionId} size={12} tone="green">
+                    Paid {money(repayment.amount)} on {fmtDate(repayment.date, false)}
+                  </Txt>
+                ))}
+                <View style={[styles.row, { gap: 8 }]}>
+                  <Button title="Who owes it" compact secondary icon="people-outline" onPress={() => setChanging(item)} />
+                  <Button
+                    title="Unmark"
+                    compact
+                    ghost
+                    onPress={() =>
+                      confirm("Not reimbursable?", `${item.label || item.description} stops counting as owed.`, async () => {
+                        await call("clearTransactionsReimbursable", [item.id]);
+                        toast("Unmarked");
+                        await reload();
+                      }, "Unmark")
+                    }
+                  />
                 </View>
-                <Group>
-                  {group.items.map((item) => {
-                    const done = item.outstanding < 0.005;
-                    return (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={item.label || item.description}
-                        onPress={() => navigation.navigate("Transaction", { id: item.id })}
-                        style={({ pressed }) => ({ flexDirection: "row", gap: 12, padding: 12, backgroundColor: pressed ? colors.sunken : "transparent" })}
-                      >
-                        <View style={{ width: 34, alignItems: "center" }}>
-                          <Txt bold size={18} style={{ lineHeight: 22 }}>
-                            {item.date.slice(8, 10).replace(/^0/, "")}
-                          </Txt>
-                          <Txt muted size={10} style={{ textTransform: "uppercase" }}>
-                            {fmtMonth(item.date.slice(0, 7), true).split(" ")[0]}
-                          </Txt>
-                        </View>
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Txt bold size={15} numberOfLines={1}>
-                            {item.label || item.description}
-                          </Txt>
-                          <View style={[styles.row, { gap: 5 }]}>
-                            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: item.category?.color || colors.faint }} />
-                            <Txt muted size={12} numberOfLines={1} style={{ flexShrink: 1 }}>
-                              {item.category?.name || "Uncategorized"} · owes {describeShare(item.share)} of {money(item.amountOut)}
-                            </Txt>
-                          </View>
-                          {item.repaid > 0.005 && (
-                            <View style={{ gap: 3, marginTop: 2 }}>
-                              <Progress value={item.owed > 0 ? item.repaid / item.owed : 0} color={colors.green} height={4} />
-                              <Txt size={11} tone="green">
-                                Repaid {money(item.repaid)}
-                              </Txt>
-                            </View>
-                          )}
-                        </View>
-                        <View style={{ alignItems: "flex-end", gap: 2 }}>
-                          {done ? <Pill label="Settled" tone="green" /> : <Txt bold size={15}>{money(item.outstanding)}</Txt>}
-                          <Txt muted size={11}>
-                            {done ? money(item.owed) : `of ${money(item.owed)}`}
-                          </Txt>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </Group>
-              </View>
+              </EntryCard>
             );
           })
         ) : (
           <Card>
             <Empty
               icon="checkmark-done-outline"
-              title={show === "open" ? `${person.name} owes nothing right now` : balance.months.length ? "No items" : `Nothing marked for ${person.name} yet`}
+              title={tab === "owed" ? `${person.name} doesn't owe you anything right now` : tab === "paid" ? "Nothing paid back yet" : `Nothing marked for ${person.name} yet`}
             />
           </Card>
         )}
       </Section>
-      <Button title={showNames ? "Hide names" : "Manage names"} compact secondary onPress={() => setShowNames(!showNames)} />
+      <ReimbursableSheet
+        visible={!!changing}
+        ids={changing ? [changing.id] : []}
+        current={changing ? { personId: changing.personId, person: person.name, owed: changing.owed, share: changing.share, note: changing.note } : null}
+        amountOut={changing ? Number(changing.amountOut || 0) : undefined}
+        onClose={() => setChanging(null)}
+        onSaved={async () => {
+          setChanging(null);
+          await reload();
+        }}
+      />
+      <Button title={showNames ? "Hide names" : "Names " + person.name + " pays with"} compact secondary onPress={() => setShowNames(!showNames)} />
       {showNames && (
       <Section title="Names" hint="Money in naming them, or one of these other names (e.g. the full name on a PayNow transfer), is offered as their repayment.">
         <Input label="Name" value={name} onChangeText={setName} />

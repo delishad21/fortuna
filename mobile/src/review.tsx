@@ -47,6 +47,7 @@ import {
   type ReviewQueue,
 } from "../../frontend/shared/reviewTypes";
 import { DecisionBlock, Questions } from "./decision";
+import { EntryCard, entryOfReview, useEntryChoices } from "./entry";
 
 /**
  * To review: entries the assistant logged (and anything put back in the
@@ -320,6 +321,7 @@ export function ReviewScreen({ navigation }: any) {
   const [reimbursing, setReimbursing] = useState(false);
   const [open, setOpen] = useState<string[]>([]);
   const accounts = useResource<Account[]>("getAccounts", { includeArchived: false });
+  const choices = useEntryChoices();
   const base = {
     status,
     ...(source ? { entrySource: [source] } : {}),
@@ -416,7 +418,17 @@ export function ReviewScreen({ navigation }: any) {
             </Txt>
           </View>
           {!selecting && queue.items.length > 0 && (
-            <Button title="Select" compact secondary icon="checkbox-outline" onPress={() => setSelecting(true)} />
+            <View style={{ gap: 6, alignItems: "flex-end" }}>
+              {status !== "reviewed" && queue.items.some((e) => e.reviewStatus === "to_review" && !e.questions?.length) && (
+                <Button
+                  title="Mark the rest reviewed"
+                  compact
+                  icon="checkmark-done"
+                  onPress={() => void markReviewed(queue.items.filter((e) => e.reviewStatus === "to_review" && !e.questions?.length).map((e) => e.id))}
+                />
+              )}
+              <Button title="Select" compact ghost icon="checkbox-outline" onPress={() => setSelecting(true)} />
+            </View>
           )}
         </View>
         <Segmented values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
@@ -486,70 +498,54 @@ export function ReviewScreen({ navigation }: any) {
               const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
               const showing = hasDecision && open.includes(item.id);
               const asks = !!item.questions?.length;
-              const accent = item.reimbursementProposal ? colors.purple : asks ? colors.amber : colors.line;
               return (
-                <View
+                <EntryCard
                   key={item.id}
-                  style={{
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor: selected.includes(item.id) ? colors.purple : colors.line,
-                    borderLeftWidth: 4,
-                    borderLeftColor: selected.includes(item.id) ? colors.purple : accent,
-                    backgroundColor: colors.card,
-                    overflow: "hidden",
-                  }}
+                  entry={entryOfReview(item)}
+                  categories={choices.categories}
+                  accounts={choices.accounts}
+                  onSaved={reload}
+                  tone={item.reimbursementProposal ? "purple" : asks ? "amber" : undefined}
+                  selecting={selecting}
+                  selected={selected.includes(item.id)}
+                  onToggle={() => toggle(item.id)}
+                  badges={
+                    <>
+                      {(entryAccount?.name || item.account) && <Pill label={`${entryAccount?.name || item.account}${item.card?.last4 ? ` ·· ${item.card.last4}` : ""}`} />}
+                      {asks && <Pill tone="amber" label="Needs your answer" />}
+                      {!!item.reimbursementProposal && <Pill tone="purple" label="Looks like a repayment" />}
+                      {!!item.reimbursable && <Pill tone="purple" label={`For ${item.reimbursable.person || "someone"}`} />}
+                      {item.reviewReasons.map((r) => (
+                        <Pill key={r} label={REVIEW_REASON_LABELS[r] || r} tone="amber" />
+                      ))}
+                    </>
+                  }
                 >
-                  <TransactionRow
-                    item={{ ...item, accountColor: undefined, accountLabel: entryAccount?.name || item.account }}
-                    leading={<TransactionThumb item={item} />}
-                    showDate
-                    selectable={selecting}
-                    selected={selected.includes(item.id)}
-                    onPress={() => (selecting ? toggle(item.id) : navigation.navigate("Transaction", { id: item.id, item }))}
-                    onLongPress={() => {
-                      setSelecting(true);
-                      toggle(item.id);
-                    }}
-                  />
-                  {(!!item.reviewReasons.length || !!decided) && (
-                    <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }}>
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-                        {item.reviewReasons.map((r) => (
-                          <Pill key={r} label={REVIEW_REASON_LABELS[r] || r} tone="amber" />
-                        ))}
-                      </View>
-                      {!!decided && (
-                        <Txt muted size={12}>
-                          Category from {decided.charAt(0).toLowerCase()}
-                          {decided.slice(1)}
-                        </Txt>
-                      )}
-                    </View>
+                  {!!decided && (
+                    <Txt muted size={12}>
+                      Category from {decided.charAt(0).toLowerCase()}
+                      {decided.slice(1)}
+                    </Txt>
                   )}
                   {!!item.reimbursementProposal && !selecting && (
-                    <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
-                      <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
-                    </View>
+                    <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
                   )}
                   {asks && !selecting && (
-                    <View style={{ marginHorizontal: 12, marginBottom: 12, padding: 12, borderRadius: 8, backgroundColor: colors.amberTint }}>
+                    <View style={{ padding: 12, borderRadius: 8, backgroundColor: colors.amberTint }}>
                       <Questions transactionId={item.id} questions={item.questions} onAnswered={reload} />
                     </View>
                   )}
                   {showing && (
-                    <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
-                      <DecisionBlock
-                        classification={item.classification}
-                        decision={item.decision}
-                        merchant={item.merchant}
-                        transactionType={item.transactionType}
-                        precedents={item.precedents}
-                      />
-                    </View>
+                    <DecisionBlock
+                      classification={item.classification}
+                      decision={item.decision}
+                      merchant={item.merchant}
+                      transactionType={item.transactionType}
+                      precedents={item.precedents}
+                    />
                   )}
-                  {!selecting && (hasDecision || item.reviewStatus === "to_review") && (
-                    <View style={[styles.between, { paddingHorizontal: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.sunken }]}>
+                  {!selecting && (
+                    <View style={[styles.between, { gap: 8 }]}>
                       {hasDecision ? (
                         <Button
                           title={showing ? "Hide decision" : "How it was decided"}
@@ -564,11 +560,11 @@ export function ReviewScreen({ navigation }: any) {
                         <View />
                       )}
                       {item.reviewStatus === "to_review" && (
-                        <Button title="Mark reviewed" compact secondary icon="checkmark" onPress={() => void markReviewed([item.id])} />
+                        <Button title={asks ? "Mark reviewed" : "Looks right"} compact icon="checkmark" onPress={() => void markReviewed([item.id])} />
                       )}
                     </View>
                   )}
-                </View>
+                </EntryCard>
               );
             })}
             {queue.items.length < queue.total && (
