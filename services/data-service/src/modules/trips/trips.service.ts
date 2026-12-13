@@ -365,7 +365,7 @@ export class TripService {
       transactionIds?: string[];
       items?: SourceTransactionItem[];
       categoryId?: string | null;
-      entryType?: "spending" | "reimbursement" | "funding_out" | "settlement";
+      entryType?: "funding_in" | "spending" | "reimbursement" | "funding_out" | "settlement";
       counterpartyId?: string | null;
       fundingOut?: {
         destinationType?: "bank" | "trip" | "wallet" | "external";

@@ -1,4 +1,4 @@
-import { getTrip, getTripEntries, getTripFundings } from "@/app/actions/trips";
+import { getTrip } from "@/app/actions/trips";
 import { getTripMembers } from "@/app/actions/tripSharing";
 import { TripDetailsClient } from "@/components/trips/TripDetailsClient";
 import { TripMembersPanel } from "@/components/trips/TripMembersPanel";
@@ -10,18 +10,13 @@ interface TripDetailsPageProps {
 
 export default async function TripDetailsPage({ params }: TripDetailsPageProps) {
   const { tripId } = await params;
-  const [trip, entries, fundings] = await Promise.all([
-    getTrip(tripId),
-    getTripEntries(tripId, { limit: 1 }),
-    getTripFundings(tripId),
-  ]);
-  const hasActivity = entries.total > 0 || fundings.length > 0;
+  const trip = await getTrip(tripId);
   const sharing = tripSharingOf(trip);
   const members = sharing ? await getTripMembers(tripId) : null;
 
   return (
     <div className="space-y-4">
-      <TripDetailsClient trip={trip} hasActivity={hasActivity} />
+      <TripDetailsClient trip={trip} />
       <div className="max-w-3xl">
         <TripMembersPanel
           tripId={trip.id}

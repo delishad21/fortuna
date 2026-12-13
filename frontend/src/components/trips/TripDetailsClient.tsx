@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
@@ -18,16 +18,13 @@ import {
   TRIP_STATUS_OPTIONS,
   TripCoverUploadButton,
 } from "@/components/trips/TripsClient";
-import { getCurrencyOptions } from "@/lib/currencies";
 
 interface TripDetailsClientProps {
   trip: Trip;
-  /** The trip has entries or funding, so its base currency is fixed. */
-  hasActivity: boolean;
 }
 
-export function TripDetailsClient({ trip, hasActivity }: TripDetailsClientProps) {
-  // In a shared trip the owner manages the name, dates, status, cover and currency.
+export function TripDetailsClient({ trip }: TripDetailsClientProps) {
+  // In a shared trip the owner manages the name, dates, status, cover.
   const sharing = tripSharingOf(trip);
   const sharedLocked = !!sharing && sharing.role !== "owner";
   const router = useRouter();
@@ -50,13 +47,11 @@ export function TripDetailsClient({ trip, hasActivity }: TripDetailsClientProps)
   const [form, setForm] = useState({
     name: trip.name || "",
     coverImageUrl: trip.coverImageUrl || "",
-    baseCurrency: trip.baseCurrency || "SGD",
     startDate: trip.startDate ? String(trip.startDate).slice(0, 10) : "",
     endDate: trip.endDate ? String(trip.endDate).slice(0, 10) : "",
     status: trip.status || "active",
     notes: trip.notes || "",
   });
-  const currencyOptions = useMemo(() => getCurrencyOptions(), []);
 
   useEffect(() => {
     setHeaderConfig({
@@ -99,9 +94,6 @@ export function TripDetailsClient({ trip, hasActivity }: TripDetailsClientProps)
       }
       await updateTrip(trip.id, {
         name: form.name.trim(),
-        ...(form.baseCurrency !== trip.baseCurrency
-          ? { baseCurrency: form.baseCurrency }
-          : {}),
         coverImageUrl: form.coverImageUrl.trim() || null,
         startDate: form.startDate,
         endDate: form.endDate || null,
@@ -157,24 +149,6 @@ export function TripDetailsClient({ trip, hasActivity }: TripDetailsClientProps)
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
               placeholder="Trip name"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-              Base currency
-            </label>
-            <Select
-              value={form.baseCurrency}
-              onChange={(value) => setForm((prev) => ({ ...prev, baseCurrency: value }))}
-              options={currencyOptions}
-              disabled={hasActivity || sharedLocked}
-              className="w-full"
-              buttonClassName="w-full"
-            />
-            {hasActivity && (
-              <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
-                Can&apos;t change after the trip has transactions or funding.
-              </p>
-            )}
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">

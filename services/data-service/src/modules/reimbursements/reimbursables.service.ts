@@ -131,7 +131,7 @@ export async function overview(userId: string, query: OverviewQuery = {}) {
   const links = await savedLinks(userId, [...reimbursables, ...reimbursements].map((row) => row.id));
   const lists = reimbursementLists({
     reimbursables: reimbursables.map((row) => ({ id: row.id, owed: toNumber(row.reimbursableAmount), resolved: false })),
-    reimbursements: reimbursements.map((row) => ({ id: row.id, amountIn: toNumber(row.amountIn), resolved: false })),
+    reimbursements: reimbursements.map((row) => ({ id: row.id, amountIn: toNumber(row.amountIn), resolved: !!(row.linkage as { tripSync?: unknown } | null)?.tripSync })),
     links,
   });
   const names = await linkedRows(userId, links);

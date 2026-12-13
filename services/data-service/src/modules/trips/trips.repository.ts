@@ -2,6 +2,7 @@ import prisma from "../../lib/prisma";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "crypto";
 import {
+  tripMoney,
   calculateReimbursementLeftoverBase,
   collectImpactedReimbursementEntryIds,
   hasFundingCoreValueChanged,
@@ -22,7 +23,7 @@ import {
   replaceLinks,
   syncTransactionCaches,
 } from "../reimbursements/links.service";
-import { LinkError } from "../reimbursements/links.core";
+
 
 type PropagationTraceStep = {
   phase: "recalculate_wallet" | "sync_linked_fundings";
@@ -72,13 +73,16 @@ type TripEntryLinkage = {
     reimbursingFxRate?: number;
     reimbursedFxRate?: number;
   }>;
+  syncToBankLedger?: boolean;
   leftoverBaseAmount?: number;
   leftoverCategoryId?: string | null;
 };
 
-export type SourceTransactionEntryType = "spending" | "reimbursement" | "funding_out" | "settlement";
+export type SourceTransactionEntryType = "funding_in" | "spending" | "reimbursement" | "funding_out" | "settlement";
 
 export interface SourceTransactionItem {
+  walletId?: string;
+  walletAmount?: number;
   transactionId: string;
   /** Unset: spending for money out, reimbursement for money in. */
   entryType?: SourceTransactionEntryType;
@@ -112,6 +116,7 @@ export function sourceTransactionItems(input: {
     if (!item.transactionId || seen.has(item.transactionId)) continue;
     seen.add(item.transactionId);
     items.push({
+      ...(item.walletId ? { walletId: item.walletId, walletAmount: item.walletAmount } : {}),
       transactionId: item.transactionId,
       entryType: item.entryType,
       categoryId: item.entryType === undefined || item.entryType === "spending" ? item.categoryId ?? null : null,
@@ -251,16 +256,6 @@ export class TripRepository {
     }
 
     return feeAmount;
-  }
-
-  private static async getUserBaseCurrency(userId: string) {
-    const [row] = await prisma.$queryRaw<Array<{ currency: string | null }>>`
-      SELECT currency
-      FROM user_settings
-      WHERE user_id = ${userId}
-      LIMIT 1
-    `;
-    return normalizeCurrencyCode(row?.currency, "SGD");
   }
 
   private static buildTripCategoryFilterSql(categoryId: string) {
@@ -694,6 +689,9 @@ export class TripRepository {
         ? { ...(funding.metadata as Record<string, unknown>) }
         : {};
 
+    if (funding.bankTransactionId) {
+      await TripRepository.markTravelTx(tx, userId, funding.bankTransactionId);
+    }
     const localAmount = Number(funding.destinationAmount || 0);
     // Without a stored base value, only an amount already in the trip's currency can stand in.
     const baseAmount =
@@ -1541,6 +1539,7 @@ export class TripRepository {
             reimbursementBaseAmount: Number(entry.baseAmount || 0),
             allocationBaseAmounts: [allocatedBase],
           }),
+          syncToBankLedger: previous?.syncToBankLedger,
           leftoverCategoryId: previous?.leftoverCategoryId ?? null,
         } as TripEntryLinkage;
       } else {
@@ -1571,6 +1570,7 @@ export class TripRepository {
     if (type !== "reimbursement" && type !== "reimbursed") return null;
     return {
       type,
+      syncToBankLedger: candidate.syncToBankLedger === true,
       reimbursesAllocations: Array.isArray(candidate.reimbursesAllocations)
         ? (candidate.reimbursesAllocations as TripEntryLinkage["reimbursesAllocations"])
         : undefined,
@@ -1657,6 +1657,18 @@ export class TripRepository {
     };
   }
 
+  private static async markTravelTx(tx: Prisma.TransactionClient, userId: string, id: string) {
+    const travel = await tx.category.upsert({
+      where: { userId_name: { userId, name: "Travel" } },
+      create: { userId, name: "Travel" },
+      update: { tripOnly: false },
+    });
+    await tx.transaction.update({
+      where: { id, userId },
+      data: { categoryId: travel.id },
+    });
+  }
+
   private static async ensureMainReimbursementCategoryTx(
     tx: Prisma.TransactionClient,
     userId: string,
@@ -1691,17 +1703,12 @@ export class TripRepository {
     return created.id;
   }
 
-  /**
-   * Marks the bank credit behind a trip reimbursement as a main-ledger reimbursement and
-   * links it, through the links service, to the bank expenses behind the trip entries it
-   * reimburses. The previous category is kept so the sync can be undone. Credits the user
-   * already linked or marked internal are left alone.
-   */
+  // Only an explicit booking refund owns an expense link. Ordinary credits belong to the trip.
   private static async syncTripReimbursementToBankLedgerTx(
     tx: Prisma.TransactionClient,
     userId: string,
     bankTransactionId: string,
-    source: { tripId: string; tripEntryId: string },
+    source: { tripId: string; tripEntryId: string; bookingRefund?: boolean },
   ) {
     const transaction = await tx.transaction.findFirst({
       where: { id: bankTransactionId, userId },
@@ -1717,21 +1724,31 @@ export class TripRepository {
       existing?.detectionReason === "trip_sync" && existing.tripSync && typeof existing.tripSync === "object"
         ? (existing.tripSync as Record<string, unknown>)
         : null;
-    if (existing && !existingSync) return false;
-
-    const [trip] = await tx.$queryRaw<Array<{ baseCurrency: string }>>`
-      SELECT base_currency AS "baseCurrency" FROM trips WHERE id = ${source.tripId} AND user_id = ${userId}
-    `;
-    const expenses = await tx.$queryRaw<Array<{ transactionId: string; amountBase: unknown }>>`
-      SELECT te.source_transaction_id AS "transactionId", SUM(a.amount_base) AS "amountBase"
+    if (existing && !existingSync && existing.type !== "reimbursement") {
+      throw new Error("Remove the existing bank mark before using this credit for a trip.");
+    }
+    if (existingSync && existingSync.tripEntryId !== source.tripEntryId) {
+      throw new Error("This credit already belongs to a trip.");
+    }
+    const trip = await tx.trip.findFirstOrThrow({ where: { id: source.tripId, userId }, select: { name: true } });
+    const previousLinks = !existingSync && existing
+      ? await tx.reimbursementLink.count({ where: { userId, reimbursementTransactionId: transaction.id } })
+      : 0;
+    if (previousLinks) {
+      throw new Error("This credit already repays a bank expense. Remove that link before assigning it to the trip.");
+    }
+    const refund = source.bookingRefund ?? (existingSync?.bookingRefund === true);
+    const expenses = refund ? await tx.$queryRaw<Array<{ transactionId: string | null; amountBase: unknown }>>`
+      SELECT te.source_transaction_id AS "transactionId", a.amount_base AS "amountBase"
       FROM trip_reimbursement_allocations a
-      INNER JOIN trip_entries te ON te.id = a.reimbursed_entry_id
-      WHERE a.trip_id = ${source.tripId}
-        AND a.reimbursement_entry_id = ${source.tripEntryId}
-        AND te.source_transaction_id IS NOT NULL
-      AND NOT EXISTS (SELECT FROM trip_cost_parts p WHERE p.entry_id=te.id)
-      GROUP BY te.source_transaction_id
-    `;
+      JOIN trip_entries te ON te.id = a.reimbursed_entry_id
+      WHERE a.trip_id = ${source.tripId} AND a.reimbursement_entry_id = ${source.tripEntryId}
+        AND te.type = 'spending'
+        AND NOT EXISTS (SELECT FROM trip_cost_parts p WHERE p.entry_id = te.id)
+    ` : [];
+    if (source.bookingRefund && (expenses.length !== 1 || !expenses[0].transactionId)) {
+      throw new Error("For a booking refund, select one direct bank purchase.");
+    }
 
     const reimbursementCategoryId = await TripRepository.ensureMainReimbursementCategoryTx(tx, userId);
     await tx.transaction.update({
@@ -1746,6 +1763,9 @@ export class TripRepository {
           tripSync: {
             tripId: source.tripId,
             tripEntryId: source.tripEntryId,
+            tripName: trip.name,
+            bookingRefund: !!expenses[0]?.transactionId,
+            previousLinkage: existingSync ? existingSync.previousLinkage ?? null : existing,
             previousCategoryId: existingSync
               ? (existingSync.previousCategoryId ?? null)
               : transaction.categoryId,
@@ -1754,27 +1774,14 @@ export class TripRepository {
       },
     });
 
-    // Amounts only carry across when the trip and the bank account share a currency.
-    const sameCurrency =
-      !!trip && trip.baseCurrency.toUpperCase() === String(transaction.currency || "").toUpperCase();
-    const links = sameCurrency
-      ? expenses
-          .map((row) => ({ other: { transactionId: row.transactionId }, amount: Number(row.amountBase || 0) }))
-          .filter((row) => row.amount > 0)
-      : [];
-    try {
+    if (refund || existingSync?.bookingRefund) {
+      const target = expenses[0];
       await replaceLinks(tx, userId, {
         subject: { transactionId: transaction.id },
         role: "reimbursement",
-        links,
-      });
-    } catch (error) {
-      // An expense already reimbursed elsewhere keeps its links; the credit stays leftover.
-      if (!(error instanceof LinkError)) throw error;
-      await replaceLinks(tx, userId, {
-        subject: { transactionId: transaction.id },
-        role: "reimbursement",
-        links: [],
+        links: target?.transactionId
+          ? [{ other: { transactionId: target.transactionId }, amount: Number(target.amountBase) }]
+          : [],
       });
     }
     await syncTransactionCaches(tx, userId, [transaction.id]);
@@ -1807,7 +1814,7 @@ export class TripRepository {
         where: { id: row.id },
         data: {
           categoryId: (tripSync.previousCategoryId as string | null | undefined) ?? null,
-          linkage: Prisma.DbNull,
+          linkage: (tripSync.previousLinkage as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
         },
       });
     }
@@ -2095,6 +2102,7 @@ export class TripRepository {
     // A value the user chose must survive later wallet recalculations.
     if (valuationRequested) reimbursementMetadata.baseAmountLocked = true;
     reimbursementMetadata.linkage = {
+      syncToBankLedger: options?.syncToBankLedger === true,
       type: "reimbursement",
       reimbursesAllocations: allocationRows.map((row) => ({
         transactionId: row.reimbursedEntryId,
@@ -2183,7 +2191,7 @@ export class TripRepository {
       `;
     }
 
-    if (options?.syncToBankLedger) {
+    if (options?.syncToBankLedger !== undefined) {
       const [sourceRow] = await tx.$queryRaw<
         Array<{ sourceTransactionId: string | null }>
       >`
@@ -2197,7 +2205,7 @@ export class TripRepository {
           tx,
           userId,
           sourceRow.sourceTransactionId,
-          { tripId, tripEntryId: reimbursementEntryId },
+          { tripId, tripEntryId: reimbursementEntryId, bookingRefund: options.syncToBankLedger },
         );
       }
     }
@@ -2206,17 +2214,14 @@ export class TripRepository {
   static async createTrip(userId: string, data: {
     name: string;
     coverImageUrl?: string | null;
-    baseCurrency: string;
+    baseCurrency?: string;
     startDate: Date;
     endDate?: Date | null;
     status?: string;
     notes?: string | null;
   }) {
-    const userBaseCurrency = await TripRepository.getUserBaseCurrency(userId);
-    const baseCurrency = normalizeCurrencyCode(
-      data.baseCurrency,
-      userBaseCurrency,
-    );
+    if (data.baseCurrency && data.baseCurrency !== "SGD") throw new Error("Trip currency must be SGD.");
+    const baseCurrency = "SGD";
     const id = randomUUID();
     const [trip] = await prisma.$queryRaw<any[]>`
       INSERT INTO trips (
@@ -2321,17 +2326,13 @@ export class TripRepository {
     },
   ) {
     const existing = await prisma.$queryRaw<
-      Array<{ id: string; baseCurrency: string; startDate: Date; endDate: Date | null; hasActivity: boolean }>
+      Array<{ id: string; baseCurrency: string; startDate: Date; endDate: Date | null }>
     >`
       SELECT
         t.id,
         t.base_currency AS "baseCurrency",
         t.start_date AS "startDate",
-        t.end_date AS "endDate",
-        (
-          EXISTS (SELECT 1 FROM trip_entries te WHERE te.trip_id = t.id)
-          OR EXISTS (SELECT 1 FROM trip_fundings tf WHERE tf.trip_id = t.id)
-        ) AS "hasActivity"
+        t.end_date AS "endDate"
       FROM trips t
       WHERE t.id = ${tripId} AND t.user_id = ${userId}
       LIMIT 1
@@ -2345,17 +2346,7 @@ export class TripRepository {
       ...data,
       baseCurrency,
     });
-    // Stored base amounts are in the trip's currency; relabelling them would be wrong.
-    if (
-      baseCurrency &&
-      baseCurrency !== existing[0].baseCurrency.toUpperCase() &&
-      existing[0].hasActivity
-    ) {
-      throw Object.assign(
-        new Error("The base currency can't change once the trip has transactions or funding."),
-        { status: 409 },
-      );
-    }
+    if (baseCurrency && baseCurrency !== "SGD") throw new Error("Trip currency must be SGD.");
     const nextStart = data.startDate ?? existing[0].startDate;
     const nextEnd = data.endDate === undefined ? existing[0].endDate : data.endDate;
     if (nextEnd && nextEnd.getTime() < new Date(nextStart).getTime()) {
@@ -2558,8 +2549,36 @@ export class TripRepository {
     baseAmount?: number | null;
     metadata?: Prisma.InputJsonValue | null;
   }) {
+    const row = await prisma.$transaction((tx) => TripRepository.createFundingTx(tx, userId, input));
+    let propagationTrace: PropagationTrace | null = null;
+    if (input.walletId) {
+      const recalcResult = await TripRepository.recalculateWalletEntriesToBase(
+        userId,
+        input.tripId,
+        input.walletId,
+        {
+          mode: "weighted",
+        },
+      ).catch(TripRepository.recalcFailed);
+      propagationTrace = recalcResult?.propagationTrace ?? null;
+    }
+
+    const created = await TripRepository.getFundingsByTrip(userId, input.tripId);
+    const match = created.find((item) => item.id === row.id);
+    if (!match) {
+      throw new Error("Failed to create funding");
+    }
+    return {
+      funding: match,
+      propagationTrace,
+    };
+  }
+
+  private static async createFundingTx(
+    tx: Prisma.TransactionClient, userId: string, input: Parameters<typeof TripRepository.createFunding>[1],
+  ) {
     const id = randomUUID();
-    const trip = await prisma.$queryRaw<Array<{ id: string; baseCurrency: string }>>`
+    const trip = await tx.$queryRaw<Array<{ id: string; baseCurrency: string }>>`
       SELECT id, base_currency AS "baseCurrency"
       FROM trips
       WHERE id = ${input.tripId} AND user_id = ${userId}
@@ -2574,7 +2593,7 @@ export class TripRepository {
     let bankTransactionAmountOut: number | null = null;
     let bankTransactionCurrency: string | null = null;
     if (input.bankTransactionId) {
-      const transaction = await prisma.$queryRaw<
+      const transaction = await tx.$queryRaw<
       Array<{
         id: string;
         date: Date;
@@ -2596,7 +2615,7 @@ export class TripRepository {
       if (!transaction[0]) {
         throw new Error("Bank transaction not found or unauthorized");
       }
-      await TripRepository.assertBankTransactionAvailable(prisma, userId, input.bankTransactionId);
+      await TripRepository.assertBankTransactionAvailable(tx, userId, input.bankTransactionId);
       const txAmountOut = Number(transaction[0].amountOut || 0);
       if (!(txAmountOut > 0)) {
         throw new Error(
@@ -2623,7 +2642,7 @@ export class TripRepository {
 
     let walletCurrency: string | null = null;
     if (input.walletId) {
-      const wallet = await prisma.$queryRaw<Array<{ id: string; currency: string }>>`
+      const wallet = await tx.$queryRaw<Array<{ id: string; currency: string }>>`
         SELECT w.id
         , w.currency
         FROM wallets w
@@ -2674,98 +2693,72 @@ export class TripRepository {
       baseAmount: input.baseAmount ?? null,
     });
 
-    const [row] = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM trips WHERE id = ${input.tripId} FOR UPDATE`;
-      if (input.bankTransactionId && input.walletId && bankTransactionDate) {
-        await TripRepository.assertBankTransactionAvailable(tx, userId, input.bankTransactionId);
-        // Statement first. Attach the later bank debit to the pending top-up.
-        const pending = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM trip_fundings
-          WHERE trip_id = ${input.tripId} AND wallet_id = ${input.walletId}
-            AND source_type = 'imported_topup' AND bank_transaction_id IS NULL
-            AND metadata->>'matchReviewState' = 'pending_review'
-            AND left(metadata->>'originalDate', 10) = ${bankTransactionDate.toISOString().slice(0, 10)}
-            AND source_currency = ${normalized.sourceCurrency} AND source_amount = ${normalized.sourceAmount}
-          FOR UPDATE
-        `;
-        if (pending.length > 1) throw new Error("Several top-ups match. Choose one in funding review.");
-        if (pending.length) {
-          const fundingId = pending[0].id;
-          await tx.$executeRaw`
-            UPDATE trip_fundings SET bank_transaction_id = ${input.bankTransactionId},
-              metadata = metadata || '{"matchReviewState":"linked_confirmed","matchReviewStatus":"accepted"}'::jsonb
-            WHERE id = ${fundingId}
-          `;
-          await TripRepository.upsertFundingEntryTx(tx, userId, input.tripId, fundingId);
-          return pending;
-        }
-      }
-      const inserted = await tx.$queryRaw<any[]>`
-        INSERT INTO trip_fundings (
-          id,
-          trip_id,
-          wallet_id,
-          entry_id,
-          bank_transaction_id,
-          source_type,
-          source_currency,
-          source_amount,
-          destination_currency,
-          destination_amount,
-          fx_rate,
-          base_amount,
-          fee_amount,
-          fee_currency,
-          metadata,
-          created_at
-        )
-        VALUES (
-          ${id},
-          ${input.tripId},
-          ${input.walletId ?? null},
-          NULL,
-          ${input.bankTransactionId ?? null},
-          ${input.sourceType},
-          ${normalized.sourceCurrency},
-          ${normalized.sourceAmount},
-          ${normalized.destinationCurrency},
-          ${normalized.destinationAmount},
-          ${normalized.fxRate},
-          ${normalized.baseAmount},
-          ${normalized.feeAmount},
-          ${normalized.feeCurrency},
-          ${metadata as Prisma.InputJsonValue},
-          NOW()
-        )
-        RETURNING id
+    await tx.$queryRaw`SELECT id FROM trips WHERE id = ${input.tripId} FOR UPDATE`;
+    if (input.bankTransactionId && input.walletId && bankTransactionDate) {
+      // Statement first. Attach the later bank debit to the pending top-up.
+      const pending = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM trip_fundings
+        WHERE trip_id = ${input.tripId} AND wallet_id = ${input.walletId}
+          AND source_type = 'imported_topup' AND bank_transaction_id IS NULL
+          AND metadata->>'matchReviewState' = 'pending_review'
+          AND left(metadata->>'originalDate', 10) = ${bankTransactionDate.toISOString().slice(0, 10)}
+          AND source_currency = ${normalized.sourceCurrency} AND source_amount = ${normalized.sourceAmount}
+        FOR UPDATE
       `;
-
-      await TripRepository.upsertFundingEntryTx(tx, userId, input.tripId, id);
-      return inserted;
-    });
-
-    let propagationTrace: PropagationTrace | null = null;
-    if (input.walletId) {
-      const recalcResult = await TripRepository.recalculateWalletEntriesToBase(
-        userId,
-        input.tripId,
-        input.walletId,
-        {
-          mode: "weighted",
-        },
-      ).catch(TripRepository.recalcFailed);
-      propagationTrace = recalcResult?.propagationTrace ?? null;
+      if (pending.length > 1) throw new Error("Several top-ups match. Choose one in funding review.");
+      if (pending.length) {
+        const fundingId = pending[0].id;
+        await tx.$executeRaw`
+          UPDATE trip_fundings SET bank_transaction_id = ${input.bankTransactionId},
+            metadata = metadata || '{"matchReviewState":"linked_confirmed","matchReviewStatus":"accepted"}'::jsonb
+          WHERE id = ${fundingId}
+        `;
+        await TripRepository.upsertFundingEntryTx(tx, userId, input.tripId, fundingId);
+        return pending[0];
+      }
     }
+    const inserted = await tx.$queryRaw<any[]>`
+      INSERT INTO trip_fundings (
+        id,
+        trip_id,
+        wallet_id,
+        entry_id,
+        bank_transaction_id,
+        source_type,
+        source_currency,
+        source_amount,
+        destination_currency,
+        destination_amount,
+        fx_rate,
+        base_amount,
+        fee_amount,
+        fee_currency,
+        metadata,
+        created_at
+      )
+      VALUES (
+        ${id},
+        ${input.tripId},
+        ${input.walletId ?? null},
+        NULL,
+        ${input.bankTransactionId ?? null},
+        ${input.sourceType},
+        ${normalized.sourceCurrency},
+        ${normalized.sourceAmount},
+        ${normalized.destinationCurrency},
+        ${normalized.destinationAmount},
+        ${normalized.fxRate},
+        ${normalized.baseAmount},
+        ${normalized.feeAmount},
+        ${normalized.feeCurrency},
+        ${metadata as Prisma.InputJsonValue},
+        NOW()
+      )
+      RETURNING id
+    `;
 
-    const created = await TripRepository.getFundingsByTrip(userId, input.tripId);
-    const match = created.find((item) => item.id === row.id);
-    if (!match) {
-      throw new Error("Failed to create funding");
-    }
-    return {
-      funding: match,
-      propagationTrace,
-    };
+    await TripRepository.upsertFundingEntryTx(tx, userId, input.tripId, id);
+    return inserted[0];
   }
 
   static async reviewFundingMatch(
@@ -3734,7 +3727,7 @@ export class TripRepository {
       if (!(amount > 0) || amount - candidate.balance > 0.0001) {
         throw new Error(`You can carry over at most ${candidate.balance} ${candidate.currency} from ${candidate.name}.`);
       }
-      const rate = item.fxRate ?? candidate.fxRate;
+      const rate = candidate.fxRate ?? item.fxRate;
       if (!rate) throw new Error(`${candidate.name} has no funding to value it; enter a rate.`);
       let destinationWalletId = item.destinationWalletId ?? candidate.destinationWalletId;
       if (!destinationWalletId) {
@@ -5642,7 +5635,7 @@ export class TripRepository {
           AND UPPER(te.local_currency) = UPPER(t.base_currency)
       `;
       for (const entry of entries) {
-        const next = entry.type === "spending" ? amountOut : amountIn;
+        const next = entry.type === "spending" || entry.type === "settlement" ? amountOut : amountIn;
         if (!(next > 0)) {
           flipped.push(source.id);
           continue;
@@ -6200,7 +6193,7 @@ export class TripRepository {
       /** Legacy form: one type, category and person for every transaction. */
       transactionIds?: string[];
       categoryId?: string | null;
-      entryType?: "spending" | "reimbursement" | "funding_out" | "settlement";
+      entryType?: "funding_in" | "spending" | "reimbursement" | "funding_out" | "settlement";
       /** For settlements: the person this bank payment paid back. */
       counterpartyId?: string | null;
       /** Each transaction with its own type, category and (settlements) person. */
@@ -6313,6 +6306,32 @@ export class TripRepository {
           (amountOut > 0 ? "spending" : amountIn > 0 ? "reimbursement" : null);
 
         if (!resolvedType) continue;
+        let wallet: { id: string; currency: string } | null = null;
+        let walletAmount = 0;
+        if (resolvedType === "funding_in" || resolvedType === "funding_out") {
+          if (item?.walletId) {
+            wallet = await tx.wallet.findFirst({
+              where: { id: item.walletId, tripId }, select: { id: true, currency: true },
+            });
+            if (!wallet) throw new Error("Wallet not found in this trip.");
+            walletAmount = item.walletAmount ?? (wallet.currency === "SGD" ? amountOut || amountIn : 0);
+            if (!(walletAmount > 0)) throw new Error("Enter the wallet amount in " + wallet.currency);
+            touchedWallets.set(wallet.id, { tripId, walletId: wallet.id });
+          }
+          if (resolvedType === "funding_in") {
+            if (!wallet) throw new Error("Choose a wallet to fund.");
+            await TripRepository.createFundingTx(tx, userId, {
+              tripId, walletId: wallet.id, bankTransactionId: source.id,
+              sourceType: "bank_wallet_topup", sourceCurrency: "SGD", sourceAmount: amountOut,
+              destinationCurrency: wallet.currency, destinationAmount: walletAmount,
+            });
+            created++;
+            continue;
+          }
+          if (input.fundingOut?.destinationType && input.fundingOut.destinationType !== "bank") {
+            throw new Error("A bank credit must return money to the bank.");
+          }
+        }
 
         if (resolvedType === "settlement" && !(amountOut > 0)) {
           throw new Error("A settlement must be a payment out of the bank account.");
@@ -6341,37 +6360,14 @@ export class TripRepository {
         let normalizedFundingOut:
           | Awaited<ReturnType<typeof TripRepository.normalizeFundingOutConfig>>
           | null = null;
-        const fundingOutSourceCurrency = trip.baseCurrency;
-        const fundingOutSourceAmount = baseAmount;
         if (resolvedType === "funding_out") {
-          const requestedDestinationType = String(
-            input.fundingOut?.destinationType || "bank",
-          ).toLowerCase() as "bank" | "trip" | "external";
-          const defaultBankTransactionId =
-            requestedDestinationType === "bank" ? source.id : null;
-
-          normalizedFundingOut = await TripRepository.normalizeFundingOutConfig(
-            tx,
-            userId,
-            {
-              tripBaseCurrency: trip.baseCurrency,
-              sourceCurrency: fundingOutSourceCurrency,
-              sourceAmount: fundingOutSourceAmount,
-              sourceBaseAmount: baseAmount,
-              fundingOut: {
-                destinationType: requestedDestinationType,
-                destinationTripId: input.fundingOut?.destinationTripId ?? null,
-                bankTransactionId:
-                  input.fundingOut?.bankTransactionId ?? defaultBankTransactionId,
-                destinationCurrency:
-                  input.fundingOut?.destinationCurrency ?? trip.baseCurrency,
-                destinationAmount: input.fundingOut?.destinationAmount ?? null,
-                fxRate: input.fundingOut?.fxRate ?? null,
-                feeAmount: input.fundingOut?.feeAmount ?? null,
-                feeCurrency: input.fundingOut?.feeCurrency ?? null,
-              },
-            },
-          );
+          normalizedFundingOut = await TripRepository.normalizeFundingOutConfig(tx, userId, {
+            tripBaseCurrency: trip.baseCurrency,
+            sourceCurrency: wallet?.currency ?? trip.baseCurrency,
+            sourceAmount: wallet ? walletAmount : baseAmount,
+            sourceBaseAmount: baseAmount,
+            fundingOut: { destinationType: "bank", bankTransactionId: source.id },
+          });
           fundingOutMetadata = {
             destinationType: normalizedFundingOut.destinationType,
             destinationTripId: normalizedFundingOut.destinationTripId,
@@ -6425,7 +6421,7 @@ export class TripRepository {
           VALUES (
             ${entryId},
             ${tripId},
-            NULL,
+            ${wallet?.id ?? null},
             ${resolvedType === "funding_out"
               ? "external_bank_funding_out"
               : resolvedType === "settlement"
@@ -6436,14 +6432,14 @@ export class TripRepository {
             ${source.date},
             ${source.description},
             ${source.label},
-            ${trip.baseCurrency},
-            ${baseAmount},
-            1,
+            ${wallet?.currency ?? trip.baseCurrency},
+            ${wallet ? walletAmount : baseAmount},
+            ${wallet ? baseAmount / walletAmount : 1},
             ${baseAmount},
             ${normalizedFundingOut?.feeAmount ?? null},
             ${normalizedFundingOut?.feeCurrency ?? null},
             ${resolvedType === "spending" ? item?.categoryId ?? null : null},
-            NULL,
+            ${wallet?.id ?? null},
             ${resolvedType === "settlement" ? item?.counterpartyId ?? null : null},
             ${metadataPayload},
             NOW()
@@ -6456,41 +6452,10 @@ export class TripRepository {
           await TripRepository.rebuildEntryLinkageCachesTx(tx, tripId, touched);
         }
 
-        if (
-          resolvedType === "funding_out" &&
-          normalizedFundingOut?.destinationType === "trip" &&
-          normalizedFundingOut.destinationTripId
-        ) {
-          const downstream = await TripRepository.upsertFundingFromTripOutgoingTx(tx, userId, {
-            sourceTripId: tripId,
-            sourceTripName: trip.name,
-            sourceEntryId: entryId,
-            sourceDate: source.date,
-            sourceDescription: source.description,
-            sourceLabel: source.label ?? null,
-            destinationTripId: normalizedFundingOut.destinationTripId,
-            destinationCurrency: normalizedFundingOut.destinationCurrency,
-            destinationAmount: normalizedFundingOut.destinationAmount,
-            sourceCurrency: fundingOutSourceCurrency,
-            sourceAmount: fundingOutSourceAmount,
-            fxRate: normalizedFundingOut.fxRate,
-            baseAmount: baseAmount,
-            feeAmount: normalizedFundingOut.feeAmount,
-            feeCurrency: normalizedFundingOut.feeCurrency,
-            sourceMetadata:
-              metadataPayload && typeof metadataPayload === "object"
-                ? (metadataPayload as Record<string, unknown>)
-                : null,
-          });
-          if (downstream?.walletId) {
-            touchedWallets.set(
-              `${normalizedFundingOut.destinationTripId}:${downstream.walletId}`,
-              {
-                tripId: normalizedFundingOut.destinationTripId,
-                walletId: downstream.walletId,
-              },
-            );
-          }
+        if (amountOut > 0) {
+          await TripRepository.markTravelTx(tx, userId, source.id);
+        } else {
+          await TripRepository.syncTripReimbursementToBankLedgerTx(tx, userId, source.id, { tripId, tripEntryId: entryId });
         }
 
         created += 1;
@@ -6860,6 +6825,11 @@ export class TripRepository {
         )
       `;
 
+      if (normalizedFundingOut?.bankTransactionId) {
+        const bankId = normalizedFundingOut.bankTransactionId;
+        await TripRepository.assertBankTransactionAvailable(tx, userId, bankId, { entryIds: [id] });
+        await TripRepository.syncTripReimbursementToBankLedgerTx(tx, userId, bankId, { tripId, tripEntryId: id });
+      }
       if (input.type === "settlement") {
         const ious = await TripIouRepository.allocateSettlementTx(tx, tripId, id);
         const touched = await TripRepository.reconcileReimbursementAllocationsTx(tx, tripId, ious);
@@ -7155,6 +7125,14 @@ export class TripRepository {
       `;
 
       if (normalizedFundingOut) {
+        const bankId = normalizedFundingOut.bankTransactionId;
+        if (previousFundingOut.bankTransactionId !== bankId) {
+          await TripRepository.releaseTripSyncedBankTransactionsTx(tx, userId, tripId, [entryId]);
+          if (bankId) {
+            await TripRepository.assertBankTransactionAvailable(tx, userId, bankId, { entryIds: [entryId] });
+            await TripRepository.syncTripReimbursementToBankLedgerTx(tx, userId, bankId, { tripId, tripEntryId: entryId });
+          }
+        }
         const linked =
           normalizedFundingOut.destinationType === "trip" || normalizedFundingOut.destinationType === "wallet";
         const destinationTripId =
@@ -7874,7 +7852,7 @@ export class TripRepository {
         SET metadata = ${metadata as Prisma.InputJsonValue}
         WHERE id = ${entryId} AND trip_id = ${tripId}
       `;
-      await TripRepository.releaseTripSyncedBankTransactionsTx(tx, userId, tripId, [entryId]);
+      await TripRepository.resyncTripSyncedBankTransactionsTx(tx, userId, tripId, [entryId]);
 
       const counterpartIds = Array.from(new Set(counterparts.map((row) => row.id)));
       await TripRepository.rebuildEntryLinkageCachesTx(tx, tripId, counterpartIds);
@@ -8231,127 +8209,49 @@ export class TripRepository {
       throw new Error("Trip not found or unauthorized");
     }
 
-    const [totalsRow] = await prisma.$queryRaw<
-      Array<{
-        totalFunding: unknown;
-        totalFundingIn: unknown;
-        totalLinkedFundingIn: unknown;
-        totalUnlinkedFundingIn: unknown;
-        totalUnlinkedFundingCount: unknown;
-        totalFundingOut: unknown;
-        totalSpent: unknown;
-        totalReimbursed: unknown;
-      }>
-    >`
-      SELECT
-        COALESCE((
-          SELECT SUM(te.base_amount)
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type = 'funding_in'
-            -- Moving money between wallets of the same trip is not funding.
-            AND te.source_type <> 'funding_in_wallet_conversion'
-            AND (
-              te.source_type NOT IN ('funding_in_imported_topup', 'funding_in_opening_balance')
-              OR (
-                COALESCE(te.metadata->>'matchReviewState', '') <> 'rejected'
-                AND COALESCE(te.metadata->>'matchReviewStatus', '') <> 'rejected'
-              )
-            )
-        ), 0) AS "totalFunding",
-        COALESCE((
-          SELECT SUM(te.base_amount)
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type = 'funding_in'
-            -- Moving money between wallets of the same trip is not funding.
-            AND te.source_type <> 'funding_in_wallet_conversion'
-            AND (
-              te.source_type NOT IN ('funding_in_imported_topup', 'funding_in_opening_balance')
-              OR (
-                COALESCE(te.metadata->>'matchReviewState', '') <> 'rejected'
-                AND COALESCE(te.metadata->>'matchReviewStatus', '') <> 'rejected'
-              )
-            )
-        ), 0) AS "totalFundingIn",
-        COALESCE((
-          SELECT SUM(te.base_amount)
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type = 'funding_in'
-            -- Moving money between wallets of the same trip is not funding.
-            AND te.source_type <> 'funding_in_wallet_conversion'
-            AND (
-              te.source_type NOT IN ('funding_in_imported_topup', 'funding_in_opening_balance')
-              OR (
-                COALESCE(te.metadata->>'matchReviewState', '') <> 'rejected'
-                AND COALESCE(te.metadata->>'matchReviewStatus', '') <> 'rejected'
-              )
-            )
-            AND COALESCE(te.metadata->>'bankTransactionId', '') <> ''
-        ), 0) AS "totalLinkedFundingIn",
-        COALESCE((
-          SELECT SUM(te.base_amount)
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type = 'funding_in'
-            -- Moving money between wallets of the same trip is not funding.
-            AND te.source_type <> 'funding_in_wallet_conversion'
-            AND (
-              te.source_type NOT IN ('funding_in_imported_topup', 'funding_in_opening_balance')
-              OR (
-                COALESCE(te.metadata->>'matchReviewState', '') <> 'rejected'
-                AND COALESCE(te.metadata->>'matchReviewStatus', '') <> 'rejected'
-              )
-            )
-            AND COALESCE(te.metadata->>'bankTransactionId', '') = ''
-        ), 0) AS "totalUnlinkedFundingIn",
-        COALESCE((
-          SELECT COUNT(*)::numeric
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type = 'funding_in'
-            -- Moving money between wallets of the same trip is not funding.
-            AND te.source_type <> 'funding_in_wallet_conversion'
-            AND (
-              te.source_type NOT IN ('funding_in_imported_topup', 'funding_in_opening_balance')
-              OR (
-                COALESCE(te.metadata->>'matchReviewState', '') <> 'rejected'
-                AND COALESCE(te.metadata->>'matchReviewStatus', '') <> 'rejected'
-              )
-            )
-            AND COALESCE(te.metadata->>'bankTransactionId', '') = ''
-        ), 0) AS "totalUnlinkedFundingCount",
-        COALESCE((
-          SELECT SUM(CASE WHEN te.metadata->'fundingOut'->>'destinationType' = 'bank'
-            THEN COALESCE((te.metadata->'fundingOut'->>'destinationAmount')::numeric, te.base_amount)
-            ELSE te.base_amount END)
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type = 'funding_out'
-            AND COALESCE(te.source_type, '') <> 'wallet_conversion_out'
-        ), 0) AS "totalFundingOut",
-        COALESCE((
-          SELECT SUM(te.base_amount)
-          FROM trip_entries te
-          WHERE
-            te.trip_id = ${tripId}
-            AND te.type IN ('spending', 'adjustment')
-        ), 0) AS "totalSpent",
-        COALESCE((
-          SELECT SUM(a.amount_base)
-          FROM trip_reimbursement_allocations a
-          INNER JOIN trip_entries te ON te.id = a.reimbursement_entry_id
-          WHERE
-            a.trip_id = ${tripId}
-        ), 0) AS "totalReimbursed"
+    // Read each economic event once. A funding's mirror entry already carries its
+    // SGD basis. Bank returns use proceeds, carry-over uses the wallet basis.
+    const flows = await prisma.$queryRaw<Array<{
+      id: string; label: string; type: string; source: string; wallet: string | null;
+      bank: string | null; destination: string | null; amount: number;
+      owed: number; linkedRefund: number; settled: number;
+    }>>`
+      SELECT e.id, COALESCE(NULLIF(e.label, ''), e.description) AS label,
+        e.type, e.source_type AS source, e.wallet_id AS wallet, e.source_transaction_id AS bank,
+        e.metadata->'fundingOut'->>'destinationType' AS destination,
+        (CASE WHEN e.type = 'funding_out' AND e.metadata->'fundingOut'->>'destinationType' = 'bank'
+          THEN COALESCE(credit.amount_in, (e.metadata->'fundingOut'->>'destinationAmount')::numeric, e.base_amount)
+          ELSE e.base_amount END)::float8 AS amount,
+        COALESCE((SELECT SUM(other.base_amount - COALESCE((
+          SELECT SUM(a.amount_base) FROM trip_settlement_allocations a WHERE a.iou_entry_id = other.id
+        ), 0)) FROM trip_entries other WHERE other.shared_from_entry_id = e.id), 0)::float8 AS owed,
+        COALESCE((SELECT SUM(l.amount) FROM reimbursement_links l
+          WHERE l.expense_transaction_id = e.source_transaction_id AND l.user_id = ${userId}
+            AND l.reimbursement_transaction_id IS NOT NULL
+            AND NOT EXISTS (SELECT FROM trip_entries back WHERE back.trip_id = e.trip_id
+              AND back.source_transaction_id = l.reimbursement_transaction_id)
+        ), 0)::float8 AS "linkedRefund",
+        COALESCE((SELECT SUM(a.amount_base) FROM trip_settlement_allocations a WHERE a.iou_entry_id = e.id), 0)::float8 AS settled
+      FROM trip_entries e
+      LEFT JOIN transactions credit ON credit.id = e.metadata->'fundingOut'->>'bankTransactionId'
+        AND credit.user_id = ${userId}
+      WHERE e.trip_id = ${tripId}
+        AND e.source_type NOT IN ('funding_in_wallet_conversion', 'wallet_conversion_out')
+        AND NOT (e.source_type IN ('funding_in_imported_topup', 'funding_in_opening_balance')
+          AND (COALESCE(e.metadata->>'matchReviewState','') = 'rejected'
+            OR COALESCE(e.metadata->>'matchReviewStatus','') = 'rejected'))
+      ORDER BY e.transaction_date, e.id
     `;
+    // Split parts: what others still owe me, offsets closed against what I owe
+    // them, and debts a friend forgave. A share I wrote off stays my cost.
+    const sharedItems = await costItems(prisma, tripId);
+    const [offsets] = await prisma.$queryRaw<{ base: unknown }[]>`
+      SELECT SUM(p.closed_base - p.resolved_base) AS base FROM trip_cost_parts p
+      JOIN trip_entries e ON e.id = p.entry_id WHERE e.trip_id = ${tripId} AND e.source_type <> 'iou'`;
+    const splitOwed = netBase(sharedItems.filter((i) => i.incoming)) +
+      sharedItems.filter((i) => !i.incoming).reduce((sum, i) => sum + i.resolved, 0) +
+      Number(offsets?.base || 0);
+    const totals = tripMoney(flows, splitOwed);
 
     const highlightRows = await prisma.$queryRaw<
       Array<{ categoryKey: string | null; total: unknown }>
@@ -8396,12 +8296,11 @@ export class TripRepository {
       reimbursement_by_day AS (
         SELECT
           DATE_TRUNC('day', re.transaction_date)::date AS day,
-          SUM(a.amount_base) AS reimbursement
-        FROM trip_reimbursement_allocations a
-        INNER JOIN trip_entries re ON re.id = a.reimbursement_entry_id
+          SUM(re.base_amount) AS reimbursement
+        FROM trip_entries re
         INNER JOIN trips t ON t.id = re.trip_id
         WHERE
-          a.trip_id = ${tripId}
+          re.trip_id = ${tripId} AND re.type = 'reimbursement'
           AND t.user_id = ${userId}
         GROUP BY DATE_TRUNC('day', re.transaction_date)::date
       )
@@ -8534,23 +8433,6 @@ export class TripRepository {
       (highlightMap.get("accommodations") || 0);
     const attractions = highlightMap.get("attractions") || 0;
 
-    const totalFunding = Number(totalsRow?.totalFunding || 0);
-    const totalFundingIn = Number(totalsRow?.totalFundingIn || 0);
-    const totalLinkedFundingIn = Number(totalsRow?.totalLinkedFundingIn || 0);
-    const totalUnlinkedFundingIn = Number(totalsRow?.totalUnlinkedFundingIn || 0);
-    const totalUnlinkedFundingCount = Number(totalsRow?.totalUnlinkedFundingCount || 0);
-    const totalFundingOut = Number(totalsRow?.totalFundingOut || 0);
-    const sharedItems = await costItems(prisma,tripId);
-    // Incoming cash already reduces net cost. Also exclude outstanding and
-    // offset shares, and debts forgiven by a friend. Write-offs I grant cost me.
-    const excluded = netBase(sharedItems.filter(i=>i.incoming)) +
-      sharedItems.filter(i=>!i.incoming).reduce((sum,i)=>sum+i.resolved,0);
-    const [offsets] = await prisma.$queryRaw<{base:unknown}[]>`
-      SELECT SUM(p.closed_base-p.resolved_base) AS base FROM trip_cost_parts p
-      JOIN trip_entries e ON e.id=p.entry_id WHERE e.trip_id=${tripId} AND e.source_type <> 'iou'`;
-    const totalSpent = Number(totalsRow?.totalSpent || 0);
-    const totalReimbursed = Number(totalsRow?.totalReimbursed || 0);
-
     const highlightTransactions = {
       flights: [] as Array<{
         id: string;
@@ -8615,17 +8497,7 @@ export class TripRepository {
         name: trip.name,
         baseCurrency: trip.baseCurrency,
       },
-      totals: {
-        totalFunding,
-        totalFundingIn,
-        totalLinkedFundingIn,
-        totalUnlinkedFundingIn,
-        totalUnlinkedFundingCount,
-        totalFundingOut,
-        totalSpent,
-        totalReimbursed,
-        netTripCost: TripRepository.roundMoney(totalSpent - totalReimbursed - excluded - Number(offsets.base||0)),
-      },
+      totals,
       highlights: {
         flights,
         accommodations,

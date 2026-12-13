@@ -9,7 +9,6 @@ import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { type Trip } from "@/app/actions/trips";
-import { getCurrencyOptions } from "@/lib/currencies";
 import { createTrip } from "@/lib/tripMutations";
 import type { CarryOverSource } from "@/app/actions/tripWallets";
 import { getCarryOverSources } from "@/lib/tripWalletMutations";
@@ -17,7 +16,6 @@ import { TripCarryOverPrompt } from "@/components/trips/TripCarryOverPrompt";
 
 interface TripsClientProps {
   trips: Trip[];
-  baseCurrency: string;
 }
 
 export const DEFAULT_TRIP_COVER_URL = "/images/trips/default-trip-cover.jpg";
@@ -60,9 +58,8 @@ export function TripCoverUploadButton({
   );
 }
 
-const emptyForm = (baseCurrency: string) => ({
+const emptyForm = () => ({
   name: "",
-  baseCurrency,
   status: "active",
   startDate: "",
   endDate: "",
@@ -79,18 +76,17 @@ const formatDate = (value: string | null | undefined) => {
   });
 };
 
-export function TripsClient({ trips, baseCurrency }: TripsClientProps) {
+export function TripsClient({ trips }: TripsClientProps) {
   const router = useRouter();
   const [items, setItems] = useState(trips);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState(() => emptyForm(baseCurrency));
+  const [form, setForm] = useState(() => emptyForm());
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [carryOver, setCarryOver] = useState<{
     trip: Trip;
     sources: CarryOverSource[];
   } | null>(null);
-  const currencyOptions = useMemo(() => getCurrencyOptions(), []);
   const endBeforeStart = Boolean(
     form.startDate && form.endDate && form.endDate < form.startDate,
   );
@@ -109,7 +105,6 @@ export function TripsClient({ trips, baseCurrency }: TripsClientProps) {
     try {
       const trip = await createTrip({
         name: form.name.trim(),
-        baseCurrency: form.baseCurrency,
         status: form.status,
         startDate: form.startDate,
         endDate: form.endDate || null,
@@ -118,7 +113,7 @@ export function TripsClient({ trips, baseCurrency }: TripsClientProps) {
       });
       setItems((prev) => [trip, ...prev]);
       setShowCreate(false);
-      setForm(emptyForm(baseCurrency));
+      setForm(emptyForm());
       if (items.length > 0) {
         // Offering carry-over is a nice-to-have, so a failed lookup stays quiet.
         const sources = await getCarryOverSources(trip.id).catch(() => []);
@@ -226,18 +221,6 @@ export function TripsClient({ trips, baseCurrency }: TripsClientProps) {
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    Base currency
-                  </label>
-                  <Select
-                    value={form.baseCurrency}
-                    onChange={(value) => setForm((prev) => ({ ...prev, baseCurrency: value }))}
-                    options={currencyOptions}
-                    className="w-full"
-                    buttonClassName="w-full"
-                  />
-                </div>
                 <div className="flex flex-col gap-2">
                   <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
                     Status

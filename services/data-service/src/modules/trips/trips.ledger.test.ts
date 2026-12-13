@@ -211,17 +211,17 @@ test("a bank transaction can back only one trip record", () =>
     }),
   ));
 
-test("base currency is fixed once a trip has activity, and end dates follow start dates", () =>
+test("base currency is always SGD, and end dates follow start dates", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
       const { user, trip, wallet, fund } = await seed(db);
-      await TripRepository.updateTrip(user.id, trip.id, { baseCurrency: "USD" });
+      await assert.rejects(TripRepository.updateTrip(user.id, trip.id, { baseCurrency: "USD" }), /SGD/);
       await TripRepository.updateTrip(user.id, trip.id, { baseCurrency: "SGD" });
       const usd = await wallet("Revolut", "USD");
       await fund(usd.id, 135, 100);
       await assert.rejects(
         TripRepository.updateTrip(user.id, trip.id, { baseCurrency: "USD" }),
-        /can't change/,
+        /SGD/,
       );
       await assert.rejects(
         TripRepository.updateTrip(user.id, trip.id, { endDate: new Date("2026-08-01") }),
@@ -230,7 +230,7 @@ test("base currency is fixed once a trip has activity, and end dates follow star
     }),
   ));
 
-test("syncing a trip reimbursement links the bank credit and unlinking restores it", () =>
+test("a booking refund links one purchase and clearing keeps the trip reimbursement", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
       const { user, trip, food } = await seed(db);
@@ -271,8 +271,11 @@ test("syncing a trip reimbursement links the bank credit and unlinking restores 
 
       await TripRepository.clearTripEntryLinkage(user.id, trip.id, refundEntry.id);
       const released = await db.transaction.findUniqueOrThrow({ where: { id: payback.id } });
-      assert.equal(released.linkage, null);
-      assert.equal(released.categoryId, food.id, "the original category is back");
+      assert.equal((released.linkage as any).tripSync.tripId, trip.id);
+      await TripRepository.deleteTrip(user.id, trip.id);
+      const restored = await db.transaction.findUniqueOrThrow({ where: { id: payback.id } });
+      assert.equal(restored.linkage, null);
+      assert.equal(restored.categoryId, food.id);
       assert.equal(await db.reimbursementLink.count({ where: { reimbursementTransactionId: payback.id } }), 0);
     }),
   ));

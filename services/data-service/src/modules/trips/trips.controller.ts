@@ -15,7 +15,7 @@ const TripCreateSchema = z.object({
   userId: z.string(),
   name: z.string().min(1),
   coverImageUrl: z.string().optional().nullable(),
-  baseCurrency: z.string().optional().nullable(),
+  baseCurrency: z.literal("SGD").optional(),
   startDate: z.string().transform((value) => new Date(value)),
   endDate: z
     .string()
@@ -30,7 +30,7 @@ const TripUpdateSchema = z.object({
   userId: z.string(),
   name: z.string().min(1).optional(),
   coverImageUrl: z.string().optional().nullable(),
-  baseCurrency: z.string().optional().nullable(),
+  baseCurrency: z.literal("SGD").optional(),
   startDate: z
     .string()
     .optional()
@@ -317,7 +317,7 @@ const SourceTransactionsQuerySchema = z.object({
     .transform((value) => (value ? Number(value) : undefined)),
 });
 
-const SourceEntryTypeSchema = z.enum(["spending", "reimbursement", "funding_out", "settlement"]);
+const SourceEntryTypeSchema = z.enum(["funding_in", "spending", "reimbursement", "funding_out", "settlement"]);
 
 const AddEntriesFromSourceSchema = z.object({
   userId: z.string(),
@@ -330,6 +330,8 @@ const AddEntriesFromSourceSchema = z.object({
       z.object({
         transactionId: z.string().min(1),
         entryType: SourceEntryTypeSchema.optional(),
+        walletId: z.string().min(1).optional(),
+        walletAmount: z.number().positive().optional(),
         categoryId: z.string().optional().nullable(),
         counterpartyId: z.string().optional().nullable(),
       }),
@@ -427,7 +429,7 @@ tripsRouter.post("/", async (req: Request, res: Response) => {
     const trip = await TripService.createTrip(input.userId, {
       name: input.name,
       coverImageUrl: input.coverImageUrl ?? null,
-      baseCurrency: input.baseCurrency ?? "",
+      baseCurrency: "SGD",
       startDate: input.startDate,
       endDate: input.endDate ?? null,
       status: input.status ?? undefined,

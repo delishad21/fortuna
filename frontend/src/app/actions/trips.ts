@@ -349,7 +349,6 @@ export async function getTrips(): Promise<Trip[]> {
 async function createTripRequest(input: {
   name: string;
   coverImageUrl?: string | null;
-  baseCurrency: string;
   startDate: string;
   endDate?: string | null;
   status?: string | null;
@@ -365,7 +364,6 @@ async function createTripRequest(input: {
       userId: session.user.id,
       name: input.name,
       ...(input.coverImageUrl ? { coverImageUrl: input.coverImageUrl } : {}),
-      baseCurrency: input.baseCurrency,
       startDate: input.startDate,
       ...(input.endDate ? { endDate: input.endDate } : {}),
       ...(input.status ? { status: input.status } : {}),

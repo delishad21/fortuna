@@ -466,3 +466,65 @@ export const resolveTripImportBaseAmount = (input: TripImportBaseAmountInput) =>
     "A base amount is required when neither import currency matches the trip base currency.",
   );
 };
+
+// Net cost follows money committed to the trip. Wallet purchases affect gross
+// spending only. A settlement replaces the settled part of an estimated IOU.
+export function tripMoney(rows: Array<{
+  id: string; label: string; type: string; source: string; wallet: string | null;
+  bank: string | null; destination: string | null; amount: number;
+  owed: number; linkedRefund: number; settled: number;
+}>, splitOwed = 0) {
+  const round = (value: number) => Math.round(value * 10000) / 10000;
+  const inputs: Array<{ id: string; label: string; amount: number; kind: string }> = [];
+  let totalSpent = 0, totalReimbursed = 0, bankReturns = 0, carryIn = 0, carryOut = 0, owed = 0;
+  let totalFundingIn = 0, totalLinkedFundingIn = 0, totalUnlinkedFundingCount = 0;
+  for (const row of rows) {
+    const { amount, id, label } = row;
+    if (row.type === "spending") {
+      totalSpent += amount;
+      owed += row.owed;
+      totalReimbursed += row.linkedRefund;
+      if (!row.wallet && amount > row.settled) {
+        inputs.push({ id, label, amount: round(amount - row.settled), kind: row.source === "iou" ? "IOU" : "Direct" });
+      }
+    } else if (row.type === "adjustment") {
+      // Unaccounted cash left the wallet: spending, never a new input.
+      totalSpent += amount;
+    } else if (row.type === "settlement" && !row.wallet) {
+      inputs.push({ id, label, amount, kind: "Settlement" });
+    } else if (row.type === "funding_in") {
+      totalFundingIn += amount;
+      if (row.bank) totalLinkedFundingIn += amount;
+      else totalUnlinkedFundingCount++;
+      const carry = row.source === "funding_in_trip";
+      if (carry) carryIn += amount;
+      inputs.push({ id, label, amount, kind: carry ? "Carry-in" : "Funding" });
+    } else if (row.type === "funding_out") {
+      if (row.destination === "trip") carryOut += amount;
+      else bankReturns += amount;
+    } else if (row.type === "reimbursement") {
+      totalReimbursed += amount;
+    }
+  }
+  const totalInputs = round(inputs.reduce((sum, input) => sum + input.amount, 0));
+  const moneyBack = round(bankReturns + totalReimbursed);
+  owed += splitOwed;
+  const netTripCost = round(totalInputs - moneyBack - carryOut - owed);
+  // Round cumulative shares to cents so the displayed rows add to the headline.
+  let running = 0, assigned = 0;
+  const inputBreakdown = inputs.map((input) => {
+    running += input.amount;
+    const cents = totalInputs ? Math.round(100 * netTripCost * running / totalInputs) : 0;
+    const share = (cents - assigned) / 100;
+    assigned = cents;
+    return { ...input, share };
+  });
+  return {
+    totalFunding: round(totalFundingIn), totalFundingIn: round(totalFundingIn),
+    totalLinkedFundingIn: round(totalLinkedFundingIn), totalUnlinkedFundingIn: round(totalFundingIn - totalLinkedFundingIn),
+    totalUnlinkedFundingCount, totalFundingOut: round(bankReturns + carryOut),
+    totalSpent: round(totalSpent), totalReimbursed: round(totalReimbursed), bankReturns: round(bankReturns),
+    carryIn: round(carryIn), carryOut: round(carryOut), owed: round(owed),
+    totalInputs, moneyBack, netTripCost, inputBreakdown,
+  };
+}

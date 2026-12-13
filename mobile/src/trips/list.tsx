@@ -163,16 +163,11 @@ async function pickCover() {
 export function TripEditorScreen({ route, navigation }: any) {
   const { call } = useApi();
   const trip = route.params?.trip;
-  const user = useResource("getCurrentUser");
   const trips = useResource("getTrips");
-  const entries = useResource(trip ? "getTripEntries" : "", trip?.id, { limit: 1 });
-  const fundings = useResource(trip ? "getTripFundings" : "", trip?.id);
   const role = trip ? roleOf(trip) : "owner";
   const locked = !!trip?.sharing && role !== "owner";
-  const hasActivity = !!trip && ((entries.data?.total || 0) > 0 || (fundings.data?.length || 0) > 0);
   const [form, setForm] = useState<any>({
     name: trip?.name || "",
-    baseCurrency: trip?.baseCurrency || "",
     status: trip?.status || "active",
     startDate: String(trip?.startDate || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
     endDate: String(trip?.endDate || "").slice(0, 10),
@@ -182,13 +177,11 @@ export function TripEditorScreen({ route, navigation }: any) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (patch: any) => setForm((f: any) => ({ ...f, ...patch }));
-  const currency = form.baseCurrency || user.data?.baseCurrency || "SGD";
   const save = async () => {
     setError("");
     if (!form.name.trim()) return setError("Give your trip a name");
     if (!form.startDate) return setError("Choose a start date");
     if (form.endDate && form.endDate < form.startDate) return setError("End date can't be before the start date");
-    if (!/^[A-Z]{3}$/.test(currency)) return setError("Use a three-letter currency code, such as SGD");
     setBusy(true);
     try {
       if (trip) {
@@ -199,7 +192,6 @@ export function TripEditorScreen({ route, navigation }: any) {
             ? { notes: form.notes.trim() || null }
             : {
                 name: form.name.trim(),
-                ...(currency !== trip.baseCurrency ? { baseCurrency: currency } : {}),
                 coverImageUrl: form.coverImageUrl.trim() || null,
                 startDate: form.startDate,
                 endDate: form.endDate || null,
@@ -214,7 +206,6 @@ export function TripEditorScreen({ route, navigation }: any) {
       const hadTrips = (trips.data || []).length > 0;
       const created = await call("createTrip", {
         name: form.name.trim(),
-        baseCurrency: currency,
         status: form.status,
         startDate: form.startDate,
         endDate: form.endDate || null,
@@ -276,15 +267,6 @@ export function TripEditorScreen({ route, navigation }: any) {
       </TripCover>
       <Card>
         <Input label="Trip name" value={form.name} editable={!locked} onChangeText={(name: string) => set({ name })} placeholder="Tokyo in spring" />
-        <Input
-          label="Base currency"
-          value={currency}
-          editable={!locked && !hasActivity}
-          autoCapitalize="characters"
-          maxLength={3}
-          hint={hasActivity ? "Can't change after the trip has transactions or funding." : "Every amount is valued in this currency."}
-          onChangeText={(v: string) => set({ baseCurrency: v.toUpperCase() })}
-        />
         {locked ? (
           <Txt muted>{tripDates({ startDate: form.startDate, endDate: form.endDate })}</Txt>
         ) : (
