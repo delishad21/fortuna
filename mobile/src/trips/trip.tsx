@@ -185,6 +185,7 @@ export function TripScreen({ route, navigation }: any) {
                       a.totals.bankReturns ? `${money(a.totals.bankReturns, base)} back to the bank` : "",
                       a.totals.totalReimbursed ? `${money(a.totals.totalReimbursed, base)} reimbursed` : "",
                       a.totals.owed ? `${money(a.totals.owed, base)} still owed to you` : "",
+                      a.totals.inWallets ? `My share includes ${money(a.totals.inWallets, base)} still in wallets` : "",
                     ].filter(Boolean).join(" · ")}
                   </Txt>
                   {a.totals.inputBreakdown?.length > 0 && (

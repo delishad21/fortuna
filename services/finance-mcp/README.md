@@ -472,5 +472,6 @@ average rate and arrives in the next as an input.
 `get_trip_context` returns the trip's `totals`: `netTripCost` (My share:
 inputs less money back, carry-over out and what others still owe),
 `totalSpent` (gross spending), `moneyBack`, `bankReturns`, `totalReimbursed`,
-`carryIn`, `carryOut`, `owed`, and `inputBreakdown` (My share spread over the
+`carryIn`, `carryOut`, `owed`, `inWallets` (SGD still in the wallets, part
+of My share until it is spent, carried over or returned), and `inputBreakdown` (My share spread over the
 inputs in proportion, for display only).

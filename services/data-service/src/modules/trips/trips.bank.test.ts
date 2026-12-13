@@ -155,6 +155,7 @@ test("my share: top-up, direct spend, SGD back, booking refund, bank repayment a
       assert.equal(totals.totalInputs, 500);
       assert.equal(totals.totalSpent, 0);
       assert.equal(totals.netTripCost, 500);
+      assert.equal(totals.inWallets, 500, "all of it is still in the wallet");
       const travel = await db.category.findFirstOrThrow({ where: { userId: user.id, name: "Travel" } });
       assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: topUp.id } })).categoryId, travel.id,
         "the top-up is Travel in the month it happened");
@@ -204,6 +205,7 @@ test("my share: top-up, direct spend, SGD back, booking refund, bank repayment a
       totals = await net();
       assert.equal(totals.carryOut, 200);
       assert.equal(totals.netTripCost, 355);
+      assert.equal(totals.inWallets, 0, "the wallet is empty once the leftover is carried");
       const nextTotals = await net(next.id);
       assert.equal(nextTotals.carryIn, 200);
       assert.equal(nextTotals.netTripCost, 200);

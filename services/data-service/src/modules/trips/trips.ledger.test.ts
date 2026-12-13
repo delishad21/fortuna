@@ -837,7 +837,8 @@ test("shared dinner, paid-by offset, SGD bank and yen wallet repayments stay set
     assert.equal((await entry(taxi)).walletId,null);
     const before = await TripIouRepository.getBalances(user.id,trip.id);
     assert.deepEqual(before.people.map(p=>p.netBase),[20,30]);
-    const myShare = async ()=>(await TripRepository.getTripAnalytics(user.id,trip.id)).totals.netTripCost;
+    // What I consumed: My share less the cash still sitting in the wallets.
+    const myShare = async ()=>{ const t = (await TripRepository.getTripAnalytics(user.id,trip.id)).totals; return Math.round((t.netTripCost-t.inWallets)*100)/100; };
     assert.equal(await myShare(),40);
     const bank = await db.transaction.create({data:{userId:user.id,date:new Date(),description:"PayNow",accountIdentifier:"DBS",amountIn:20}});
     await TripRepository.addEntriesFromSourceTransactions(user.id,trip.id,{transactionIds:[bank.id],entryType:"reimbursement"});
@@ -875,7 +876,11 @@ test("Mark resolved: writing off what a friend owes stays my cost, a forgiven de
       const card = await wallet("Card", "SGD");
       await fund(card.id, 500, 500, "SGD");
       const change = (input: import("./trips.costs").CostAction) => TripRepository.changeCosts(user.id, trip.id, input);
-      const myShare = async () => (await TripRepository.getTripAnalytics(user.id, trip.id)).totals.netTripCost;
+      // What I consumed: My share less the cash still sitting in the wallets.
+      const myShare = async () => {
+        const t = (await TripRepository.getTripAnalytics(user.id, trip.id)).totals;
+        return Math.round((t.netTripCost - t.inWallets) * 100) / 100;
+      };
 
       // Hotel S$100 by shares: me 2, Alice 1, Bob 1.
       const hotel = entryIdOf(await spend(card.id, 100, { localCurrency: "SGD" }));

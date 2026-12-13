@@ -152,7 +152,9 @@ export function TripOverviewClient({
       title: "My share",
       icon: TrendingDown,
       value: t.netTripCost,
-      detail: `of ${formatCurrency(t.totalSpent, trip.baseCurrency)} spent`,
+      detail: t.inWallets
+        ? `includes ${formatCurrency(t.inWallets, trip.baseCurrency)} still in wallets`
+        : `of ${formatCurrency(t.totalSpent, trip.baseCurrency)} spent`,
       borderClass: "border-primary/50 dark:border-primary/60",
       iconWrapClass: "bg-primary/10 text-primary dark:bg-primary/20",
       valueClass: "text-primary",

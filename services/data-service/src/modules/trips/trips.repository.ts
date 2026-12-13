@@ -8251,7 +8251,20 @@ export class TripRepository {
     const splitOwed = netBase(sharedItems.filter((i) => i.incoming)) +
       sharedItems.filter((i) => !i.incoming).reduce((sum, i) => sum + i.resolved, 0) +
       Number(offsets?.base || 0);
-    const totals = tripMoney(flows, splitOwed);
+    // SGD basis still in the wallets: what went in less what came out, at the
+    // values the entries carry. Part of My share until spent, carried, returned or written off.
+    const [walletBasis] = await prisma.$queryRaw<{ base: unknown }[]>`
+      SELECT SUM(CASE
+        WHEN te.type IN ('funding_in', 'reimbursement') THEN te.base_amount
+        WHEN te.type IN ('spending', 'funding_out', 'settlement', 'adjustment') THEN -te.base_amount
+        ELSE 0 END) AS base
+      FROM trip_entries te
+      WHERE te.trip_id = ${tripId} AND te.wallet_id IS NOT NULL
+        AND NOT (te.source_type IN ('funding_in_imported_topup', 'funding_in_opening_balance')
+          AND (COALESCE(te.metadata->>'matchReviewState','') = 'rejected'
+            OR COALESCE(te.metadata->>'matchReviewStatus','') = 'rejected'))`;
+    const inWallets = Math.max(0, Number(walletBasis?.base || 0));
+    const totals = { ...tripMoney(flows, splitOwed), inWallets: TripRepository.roundMoney(inWallets) };
 
     const highlightRows = await prisma.$queryRaw<
       Array<{ categoryKey: string | null; total: unknown }>

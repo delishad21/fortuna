@@ -268,6 +268,8 @@ export interface TripAnalytics {
     moneyBack: number;
     /** My share: inputs less money back, carry-over out and what others owe. */
     netTripCost: number;
+    /** SGD still in the wallets, included in My share until it leaves them. */
+    inWallets: number;
     /** Each input with its part of My share, for display only. */
     inputBreakdown: Array<{ id: string; label: string; amount: number; kind: string; share: number }>;
   };
