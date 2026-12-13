@@ -5,11 +5,12 @@ import type { ReactNode } from "react";
 import { getAccountNumbers } from "@/app/actions/accountNumbers";
 import { updateTransaction } from "@/app/actions/transactions";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
-import type { Transaction } from "@/components/transaction-table/types";
-import { entryEdit, type EntryField } from "@/lib/entryEdit";
+import type { Transaction, TransactionLinkage } from "@/components/transaction-table/types";
+import { entryCategoryChange, entryEdit, type EntryEdit, type EntryField, type EntryLinkage } from "@/lib/entryEdit";
 import { originalAmountText, isEstimated, isAmountMissing } from "@/lib/foreignAmounts";
 import type { SgdAmountStatus } from "@/lib/foreignAmounts";
 import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
+import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 
 /** A saved transaction as the editable table shows it. */
 export interface EditableEntry {
@@ -26,6 +27,8 @@ export interface EditableEntry {
   originalCurrency?: string | null;
   originalAmount?: number | null;
   sgdAmountStatus?: SgdAmountStatus;
+  /** Internal, or a reimbursement paying back expenses: the row's category shows it. */
+  linkage?: EntryLinkage;
   /** Tints the row: it needs an answer or a look. */
   attention?: boolean;
   /** What the expanded row lists under "Raw Data". */
@@ -43,6 +46,7 @@ const toRow = (entry: EditableEntry): Transaction => ({
   amountIn: entry.amountIn ?? undefined,
   amountOut: entry.amountOut ?? undefined,
   accountIdentifier: entry.accountIdentifier ?? "",
+  linkage: entry.linkage?.type === "internal" || entry.linkage?.type === "reimbursement" ? (entry.linkage as TransactionLinkage) : null,
   metadata: { ...(entry.details ?? {}), ...(entry.attention ? { reviewTint: "needs_label" } : {}) },
 });
 
@@ -82,6 +86,8 @@ export function EntryTable({
   height,
   nothing,
   onCategoryCreated,
+  reservedCategories = false,
+  onLinked,
 }: {
   entries: EditableEntry[];
   pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
@@ -104,10 +110,20 @@ export function EntryTable({
    * `categories`, and the row gets it. Without it the button points to Settings.
    */
   onCategoryCreated?: (category: Category) => void;
+  /**
+   * Internal and Reimbursement in the rows' category pickers, as in the
+   * staged import review: Reimbursement marks a money-in entry and opens the
+   * expense picker; an ordinary category undoes either.
+   */
+  reservedCategories?: boolean;
+  /** After an entry's linkage or expense links changed, e.g. to reload what depends on them. */
+  onLinked?: (message: string) => void | Promise<void>;
 }) {
   const [rows, setRows] = useState(entries);
   // The entry whose "New category" was pressed (null: none in particular); undefined while closed.
   const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
+  // The reimbursement whose expenses are being chosen; marked: it was just made one.
+  const [linking, setLinking] = useState<{ entry: EditableEntry; marked: boolean } | null>(null);
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getAccountNumbers>>>([]);
   const queues = useRef(new Map<string, Promise<unknown>>());
   const rowsRef = useRef(rows);
@@ -120,19 +136,11 @@ export function EntryTable({
 
   const transactions = useMemo(() => rows.map(toRow), [rows]);
 
-  const apply = useCallback(
-    (index: number, field: EntryField, value: unknown) => {
-      const entry = rowsRef.current[index];
-      if (!entry) return;
-      const edit = entryEdit(entry, field, value);
-      if ("error" in edit) {
-        onError(new Error(edit.error));
-        setRows((previous) => [...previous]);
-        return;
-      }
+  const save = useCallback(
+    (entry: EditableEntry, edit: EntryEdit, after?: () => void) => {
       const before = Object.fromEntries(Object.keys(edit.local).map((key) => [key, (entry as unknown as Record<string, unknown>)[key]]));
       const changed = Object.entries(edit.local).some(([key, next]) => before[key] !== next);
-      if (!changed) return;
+      if (!changed) return after?.();
       const known = ("amountIn" in edit.local || "amountOut" in edit.local) && entry.originalCurrency ? { sgdAmountStatus: "known" as const } : {};
       const local = { ...edit.local, ...known };
       setRows((previous) => previous.map((row) => (row.id === entry.id ? { ...row, ...local } : row)));
@@ -141,6 +149,7 @@ export function EntryTable({
         try {
           await updateTransaction(entry.id, edit.body);
           onSaved?.({ ...entry, ...local } as EditableEntry, edit.local);
+          after?.();
           return true;
         } catch (err) {
           setRows((previous) => previous.map((row) => (row.id === entry.id ? { ...row, ...before, sgdAmountStatus: entry.sgdAmountStatus } : row)));
@@ -153,6 +162,34 @@ export function EntryTable({
       void run.then((ok) => { if (ok && pendingEdits?.current.get(entry.id) === run) pendingEdits.current.delete(entry.id); });
     },
     [onError, onSaved, pendingEdits],
+  );
+
+  const apply = useCallback(
+    (index: number, field: EntryField, value: unknown) => {
+      const entry = rowsRef.current[index];
+      if (!entry) return;
+      const refuse = (message: string) => {
+        onError(new Error(message));
+        setRows((previous) => [...previous]);
+      };
+      if (field !== "categoryId" || !reservedCategories) {
+        const edit = entryEdit(entry, field, value);
+        if ("error" in edit) return refuse(edit.error);
+        return save(entry, edit);
+      }
+      const change = entryCategoryChange(entry, value, categories);
+      if ("error" in change) return refuse(change.error);
+      if (change.confirm && !window.confirm(change.confirm)) return setRows((previous) => [...previous]);
+      const linkageChanged = change.edit !== null && "linkage" in change.edit.body;
+      const after = change.pickExpenses
+        ? () => setLinking({ entry: rowsRef.current.find((row) => row.id === entry.id) ?? entry, marked: linkageChanged })
+        : linkageChanged
+          ? () => void onLinked?.(change.edit?.body.linkage ? "Marked as internal." : "Reimbursement removed.")
+          : undefined;
+      if (change.edit) save(entry, change.edit, after);
+      else after?.();
+    },
+    [categories, onError, onLinked, reservedCategories, save],
   );
 
   if (!rows.length) return <>{nothing ?? null}</>;
@@ -178,6 +215,8 @@ export function EntryTable({
         showSelection={Boolean(selection)}
         deferCellCommit
         lockLinkedReimbursements={false}
+        allowReservedCategorySelection={reservedCategories}
+        onOpenReimbursementSelector={reservedCategories ? (index) => apply(index, "categoryId", "__reimbursement__") : undefined}
         highlightUnlabelled={false}
         onImport={() => undefined}
         onAccountIdentifierChange={() => undefined}
@@ -206,6 +245,24 @@ export function EntryTable({
           return entry && renderDetails ? renderDetails(entry) : null;
         }}
       />
+      {linking ? (
+        <ReimbursementLinkPicker
+          isOpen
+          subject={{ transactionId: linking.entry.id }}
+          mode="expenses"
+          subjectTitle={linking.entry.label || linking.entry.description}
+          categories={categories}
+          initialLeftoverCategoryId={linking.entry.linkage?.leftoverCategoryId ?? null}
+          onClose={() => {
+            if (linking.marked) void onLinked?.("Marked as a reimbursement. No expense linked yet.");
+            setLinking(null);
+          }}
+          onSaved={({ warnings }) => {
+            setLinking(null);
+            void onLinked?.(warnings.length ? `Expense links saved. ${warnings.join(" ")}` : "Expense links saved.");
+          }}
+        />
+      ) : null}
       {onCategoryCreated ? (
         <NewCategoryModal
           isOpen={newCategoryFor !== undefined}

@@ -153,6 +153,7 @@ export function ReviewClient({
         originalCurrency: row.originalCurrency,
         originalAmount: row.originalAmount,
         sgdAmountStatus: row.sgdAmountStatus,
+        linkage: row.linkage ?? null,
         attention: false,
         details: {
           Source: entrySourceLabel(row.entrySource),
@@ -357,6 +358,11 @@ export function ReviewClient({
             pendingEdits={pendingEdits}
             categories={categories}
             onCategoryCreated={addCategory}
+            reservedCategories
+            onLinked={async (message) => {
+              setNotice(message);
+              await refresh();
+            }}
             onError={(err) => fail(err, "Failed to save the change")}
             selection={{
               selected,
@@ -471,28 +477,19 @@ function ReviewDetails({
   const canOwe = (row.amountOut ?? 0) > 0;
   return (
     <div className="flex flex-col gap-3">
-      {(row.amountIn ?? 0) > 0 && row.linkage?.type !== "internal" ? (
+      {isReimbursement ? (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" disabled={disabled || linkBusy} onClick={async () => {
-            try {
-              setLinkBusy(true);
-              if (!isReimbursement) {
-                await updateTransaction(row.id, { linkage: { type: "reimbursement", leftoverCategoryId: null } });
-                await onLinked("Marked as a reimbursement. Choose the original expense.");
-              }
-              setPickerOpen(true);
-            } catch (err) { onError(err); } finally { setLinkBusy(false); }
-          }}>
-            {isReimbursement ? "Change linked expenses" : "Link refund or reimbursement to an expense"}
+          <Button variant="secondary" size="sm" disabled={disabled || linkBusy} onClick={() => setPickerOpen(true)}>
+            Change linked expenses
           </Button>
-          {isReimbursement ? <Button variant="secondary" size="sm" disabled={disabled || linkBusy} onClick={async () => {
+          <Button variant="secondary" size="sm" disabled={disabled || linkBusy} onClick={async () => {
             if (!window.confirm("Remove the reimbursement and its expense links? Its reimbursement category will be cleared.")) return;
             try {
               setLinkBusy(true);
               await updateTransaction(row.id, { linkage: null });
               await onLinked("Reimbursement and links removed. Choose a category if needed.");
             } catch (err) { onError(err); } finally { setLinkBusy(false); }
-          }}>Remove reimbursement</Button> : null}
+          }}>Remove reimbursement</Button>
         </div>
       ) : null}
       <ReimbursementLinkPicker isOpen={pickerOpen} subject={{ transactionId: row.id }} mode="expenses"

@@ -39,7 +39,7 @@ export function entryEdit(current: EntryAmounts, field: EntryField, value: unkno
     }
     case "categoryId": {
       const id = value ? String(value) : null;
-      if (id?.startsWith("__")) return { error: "Use Link or Unmark to make this internal or a reimbursement" };
+      if (id?.startsWith("__")) return { error: "Pick Internal or Reimbursement from the row's category list" };
       return { local: { categoryId: id }, body: { categoryId: id } };
     }
     case "accountIdentifier": {
@@ -58,6 +58,86 @@ export function entryEdit(current: EntryAmounts, field: EntryField, value: unkno
       return { local: patch, body: patch };
     }
   }
+}
+
+/** What a saved entry is linked as: internal, or a reimbursement paying back expenses. */
+export type EntryLinkage = { type?: string; leftoverCategoryId?: string | null } | null;
+
+type ReservedKind = "internal" | "reimbursement";
+const RESERVED_NAMES: Record<ReservedKind, string> = { internal: "Internal", reimbursement: "Reimbursement" };
+
+/** Internal or Reimbursement: the placeholder ids the pickers use, or the user's own categories of those names. */
+export function reservedCategoryKind(categoryId: unknown, categories: Array<{ id: string; name: string }>): ReservedKind | null {
+  const id = categoryId ? String(categoryId) : "";
+  if (!id) return null;
+  if (id === "__internal__") return "internal";
+  if (id === "__reimbursement__") return "reimbursement";
+  const name = categories.find((category) => category.id === id)?.name.toLowerCase();
+  return name === "internal" ? "internal" : name === "reimbursement" ? "reimbursement" : null;
+}
+
+/** The categories a saved entry's picker lists, with Internal and Reimbursement there even before the user has them. */
+export function withReservedCategories<C extends { id: string; name: string; color?: string }>(categories: C[]): Array<C | { id: string; name: string; color: string }> {
+  const missing = (["internal", "reimbursement"] as const).filter(
+    (kind) => !categories.some((category) => category.name.toLowerCase() === kind),
+  );
+  return [...categories, ...missing.map((kind) => ({ id: `__${kind}__`, name: RESERVED_NAMES[kind], color: kind === "internal" ? "#9ca3af" : "#22c55e" }))];
+}
+
+/** The category a saved entry shows: Internal or Reimbursement when it is linked as one. */
+export function entryShownCategoryId(
+  entry: { categoryId?: string | null; linkage?: EntryLinkage },
+  categories: Array<{ id: string; name: string }>,
+): string | null {
+  const type = entry.linkage?.type;
+  if (type !== "internal" && type !== "reimbursement") return entry.categoryId ?? null;
+  return categories.find((category) => category.name.toLowerCase() === type)?.id ?? `__${type}__`;
+}
+
+export type EntryCategoryChange =
+  | { error: string }
+  | {
+      /** Nothing to save when the entry already is what was picked. */
+      edit: EntryEdit | null;
+      /** Ask this first: the change drops the entry's links to expenses. */
+      confirm?: string;
+      /** A reimbursement: choose the expense(s) it pays back next. */
+      pickExpenses?: boolean;
+    };
+
+/**
+ * A category picked in a saved entry's row, as the staged import review
+ * handles it: Internal and Reimbursement set the entry's linkage (a
+ * reimbursement must be money in, and then its expenses are chosen), and an
+ * ordinary category on an internal or reimbursement entry clears that
+ * linkage, and with it the reimbursement's links.
+ */
+export function entryCategoryChange(
+  current: EntryAmounts & { categoryId?: string | null; linkage?: EntryLinkage },
+  value: unknown,
+  categories: Array<{ id: string; name: string }>,
+): EntryCategoryChange {
+  const linked = current.linkage?.type === "internal" || current.linkage?.type === "reimbursement" ? current.linkage.type : null;
+  const kind = reservedCategoryKind(value, categories);
+  const dropsLinks = linked === "reimbursement" && kind !== "reimbursement";
+  const confirm = dropsLinks ? "Remove the reimbursement and its links to expenses?" : undefined;
+  if (kind) {
+    if (kind === "reimbursement" && !(Number(current.amountIn ?? 0) > 0)) return { error: "Only money-in rows can be reimbursements." };
+    if (linked === kind) return kind === "reimbursement" ? { edit: null, pickExpenses: true } : { edit: null };
+    const linkage = kind === "internal" ? { type: "internal" } : { type: "reimbursement", leftoverCategoryId: null };
+    const categoryId = categories.find((category) => category.name.toLowerCase() === kind)?.id ?? current.categoryId ?? null;
+    return {
+      edit: { local: { linkage, categoryId }, body: { linkage } },
+      ...(confirm ? { confirm } : {}),
+      ...(kind === "reimbursement" ? { pickExpenses: true } : {}),
+    };
+  }
+  const edit = entryEdit(current, "categoryId", value);
+  if ("error" in edit || !linked) return "error" in edit ? edit : { edit };
+  return {
+    edit: { local: { ...edit.local, linkage: null }, body: { ...edit.body, linkage: null } },
+    ...(confirm ? { confirm } : {}),
+  };
 }
 
 export interface EntryValues {

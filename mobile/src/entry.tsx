@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
-import { Button, Checkbox, Choice, Form, Pill, Sheet, styles, toast, notice, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
+import { Button, Checkbox, Choice, Form, Pill, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
-import { entryPatch } from "../../frontend/shared/entryEdit";
+import { entryCategoryChange, entryPatch, entryShownCategoryId, withReservedCategories, type EntryLinkage } from "../../frontend/shared/entryEdit";
 import { isAmountMissing, isEstimated, originalAmountText } from "../../frontend/shared/foreignAmounts";
 import type { SgdAmountStatus } from "../../frontend/shared/foreignAmounts";
 
@@ -29,6 +29,8 @@ export interface EntryData {
   originalCurrency?: string | null;
   originalAmount?: number | null;
   sgdAmountStatus?: SgdAmountStatus;
+  /** Internal, or a reimbursement paying back expenses: the category shows it. */
+  linkage?: EntryLinkage;
 }
 
 export const entryOfReview = (e: any): EntryData => ({
@@ -44,6 +46,7 @@ export const entryOfReview = (e: any): EntryData => ({
   originalCurrency: e.originalCurrency,
   originalAmount: e.originalAmount,
   sgdAmountStatus: e.sgdAmountStatus,
+  linkage: e.linkage ?? null,
 });
 
 export const entryOfItem = (i: any): EntryData => ({
@@ -101,6 +104,8 @@ export function EntryCard({
   onToggle,
   badges,
   children,
+  reservedCategories,
+  onPickExpenses,
 }: {
   entry: EntryData;
   categories: any[];
@@ -116,15 +121,51 @@ export function EntryCard({
   badges?: React.ReactNode;
   /** What this card asks or offers: questions, repayments, who owes it. */
   children?: React.ReactNode;
+  /**
+   * Internal and Reimbursement in the category picker, as in the staged
+   * import review: Reimbursement marks money in and then asks for its
+   * expenses; an ordinary category undoes either.
+   */
+  reservedCategories?: boolean;
+  /** Choose the expenses a reimbursement pays back (the link picker). */
+  onPickExpenses?: (entry: EntryData) => void;
 }) {
   const { colors } = useTheme();
+  const { call } = useApi();
   const saveEntry = useEntrySave(onSaved);
-  const save = (current: EntryData, values: Record<string, any>) => {
-    const previous = pendingEdits?.current.get(current.id);
-    const run = (previous ?? Promise.resolve(true)).then(() => saveEntry(current, values));
-    pendingEdits?.current.set(current.id, run);
-    void run.then((ok) => { if (ok && pendingEdits?.current.get(current.id) === run) pendingEdits.current.delete(current.id); });
+  // One save at a time per entry, in the order they were made.
+  const queue = (id: string, task: () => Promise<boolean>) => {
+    const previous = pendingEdits?.current.get(id);
+    const run = (previous ?? Promise.resolve(true)).then(task);
+    pendingEdits?.current.set(id, run);
+    void run.then((ok) => { if (ok && pendingEdits?.current.get(id) === run) pendingEdits.current.delete(id); });
     return run;
+  };
+  const save = (current: EntryData, values: Record<string, any>) => queue(current.id, () => saveEntry(current, values));
+  const send = (body: Record<string, unknown>) =>
+    queue(entry.id, async () => {
+      try {
+        await call("updateTransaction", entry.id, body);
+        await onSaved();
+        return true;
+      } catch (error) {
+        notice(error);
+        return false;
+      }
+    });
+  const categoryList = reservedCategories
+    ? withReservedCategories(categories)
+    : categories.filter((c) => !["internal", "reimbursement"].includes(String(c.name).toLowerCase()));
+  const pickCategory = (categoryId: string) => {
+    if (!reservedCategories) return void save(entry, { categoryId: categoryId || null });
+    const change = entryCategoryChange(entry, categoryId || null, categoryList);
+    if ("error" in change) return notice(new Error(change.error));
+    const go = async () => {
+      if (change.edit && !(await send(change.edit.body))) return;
+      if (change.pickExpenses) onPickExpenses?.({ ...entry, ...(change.edit?.local ?? {}) });
+    };
+    if (change.confirm) confirm("Remove reimbursement?", change.confirm, go, "Remove");
+    else void go();
   };
   const [label, setLabel] = useState(entry.label || "");
   const [editing, setEditing] = useState(false);
@@ -200,9 +241,9 @@ export function EntryCard({
             compact
             label="Category"
             placeholder="Uncategorized"
-            value={entry.categoryId || ""}
-            options={[{ label: "Uncategorized", value: "" }, ...categories.map((c) => ({ label: c.name, value: c.id, color: c.color }))]}
-            onChange={(categoryId) => void save(entry, { categoryId: categoryId || null })}
+            value={(reservedCategories ? entryShownCategoryId(entry, categoryList) : entry.categoryId) || ""}
+            options={[{ label: "Uncategorized", value: "" }, ...categoryList.map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
+            onChange={pickCategory}
           />
         </View>
         <Button title="Edit" label={`Edit ${entry.label || entry.description}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
