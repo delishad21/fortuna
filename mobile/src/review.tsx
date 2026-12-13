@@ -362,6 +362,7 @@ export function ReviewScreen({ navigation }: any) {
   const [selecting, setSelecting] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [reimbursing, setReimbursing] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [open, setOpen] = useState<string[]>([]);
   const pendingEdits = useRef(new Map<string, Promise<boolean>>());
   const accounts = useResource<Account[]>("getAccounts", { includeArchived: false });
@@ -572,6 +573,37 @@ export function ReviewScreen({ navigation }: any) {
                       Category from {decided.charAt(0).toLowerCase()}
                       {decided.slice(1)}
                     </Txt>
+                  )}
+                  {!selecting && Number(item.amountIn || 0) > 0 && item.linkage?.type !== "internal" && (
+                    <View style={{ gap: 8, alignItems: "flex-start" }}>
+                      <Button
+                        title={item.linkage?.type === "reimbursement" ? "Change linked expenses" : "Link refund or reimbursement to an expense"}
+                        compact secondary icon="link-outline" disabled={linking}
+                        onPress={async () => {
+                          setLinking(true);
+                          try {
+                            if (item.linkage?.type !== "reimbursement") {
+                              await call("updateTransaction", item.id, { linkage: { type: "reimbursement", leftoverCategoryId: null } });
+                            }
+                            navigation.navigate("LinkPicker", {
+                              subject: { transactionId: item.id }, mode: "expenses",
+                              title: item.label || item.description,
+                              leftoverCategoryId: item.linkage?.leftoverCategoryId ?? null,
+                            });
+                          } catch (error) { notice(error); } finally { setLinking(false); }
+                        }}
+                      />
+                      {item.linkage?.type === "reimbursement" && <Button title="Remove reimbursement" compact secondary disabled={linking} onPress={() =>
+                        confirm("Remove reimbursement?", "This removes its expense links and clears the reimbursement category.", async () => {
+                          setLinking(true);
+                          try {
+                            await call("updateTransaction", item.id, { linkage: null });
+                            toast("Reimbursement and links removed");
+                            await reload();
+                          } catch (error) { notice(error); } finally { setLinking(false); }
+                        })
+                      } />}
+                    </View>
                   )}
                   {!!item.reimbursementProposal && !selecting && (
                     <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />

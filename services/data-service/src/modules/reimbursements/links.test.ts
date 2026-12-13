@@ -14,6 +14,8 @@ import {
 import { replaceLinks, runInTransaction } from "./links.service";
 import { listCandidates } from "./links.queries";
 import { TransactionService } from "../transactions/transactions.service";
+import { publicEntry } from "../transactions/assistant-entries.service";
+import { getEffectiveIn, getEffectiveOut } from "../analytics/analytics.utils";
 import { HermesWorkflowService } from "../imports/hermes-workflow.service";
 
 const end = (overrides: Partial<EndInfo>): EndInfo => ({
@@ -453,3 +455,41 @@ test("discarding a draft removes its links to other drafts", () =>
       assert.ok(after.version > before.version, "the other draft's row is re-versioned");
     }),
   ));
+
+
+test("logged reversal links, corrects and undoes without changing the original amounts", () =>
+  withChatDb((db) => withDatabase(db, async () => {
+    const { user, tx } = await seed(db);
+    const refund = await tx({ description: "Google Pay reversal", amountIn: 10, reviewStatus: "to_review" });
+    const charge = await tx({ description: "Google Pay temporary charge", amountOut: 10 });
+    const other = await tx({ description: "Other purchase", amountOut: 10 });
+    await TransactionService.updateTransaction(refund.id, user.id, { linkage: reimbursementLinkage as any });
+    const replace = (expenseId: string, amount: number) => runInTransaction((dbx) => replaceLinks(dbx, user.id, {
+      subject: { transactionId: refund.id }, role: "reimbursement",
+      links: [{ other: { transactionId: expenseId }, amount }],
+    }));
+    await replace(charge.id, 10);
+    let savedCharge = await db.transaction.findUniqueOrThrow({ where: { id: charge.id } });
+    let savedRefund = await db.transaction.findUniqueOrThrow({ where: { id: refund.id } });
+    assert.equal(getEffectiveOut(savedCharge), 0);
+    assert.equal(getEffectiveIn(savedRefund), 0);
+    const reviewRow = await db.transaction.findUniqueOrThrow({ where: { id: refund.id }, include: { category: true } });
+    assert.equal((publicEntry(reviewRow).linkage as any).type, "reimbursement");
+    await assert.rejects(replace(other.id, 11));
+    await replace(other.id, 6);
+    savedCharge = await db.transaction.findUniqueOrThrow({ where: { id: charge.id } });
+    const savedOther = await db.transaction.findUniqueOrThrow({ where: { id: other.id } });
+    assert.equal(getEffectiveOut(savedCharge), 10);
+    assert.equal(getEffectiveOut(savedOther), 4);
+    await TransactionService.updateTransaction(refund.id, user.id, { linkage: null });
+    savedRefund = await db.transaction.findUniqueOrThrow({ where: { id: refund.id } });
+    const afterOther = await db.transaction.findUniqueOrThrow({ where: { id: other.id } });
+    assert.equal(getEffectiveIn(savedRefund), 10);
+    const clearedRow = await db.transaction.findUniqueOrThrow({ where: { id: refund.id }, include: { category: true } });
+    assert.equal(publicEntry(clearedRow).linkage, null);
+    assert.equal(getEffectiveOut(afterOther), 10);
+    assert.equal(Number(savedRefund.amountIn), 10);
+    assert.equal(Number(savedCharge.amountOut), 10);
+    assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 0);
+  })),
+);

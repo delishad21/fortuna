@@ -632,6 +632,7 @@ export function publicEntry(transaction: Stored) {
     reconciled: transaction.reconciled,
     reconciledAt: transaction.reconciledAt,
     reviewStatus: transaction.reviewStatus,
+    linkage: transaction.linkage,
     reviewReasons: transaction.reviewReasons,
     reviewedAt: transaction.reviewedAt,
     /** Which step decided (decidedBy) and with what; the assistant's own decision is in classification.assistant. */

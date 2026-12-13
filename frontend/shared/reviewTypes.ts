@@ -176,6 +176,7 @@ export interface ReviewEntry {
   entrySource: EntrySource;
   reconciled: boolean;
   reviewStatus: ReviewStatus;
+  linkage?: { type?: string; leftoverCategoryId?: string | null } | null;
   reviewReasons: ReviewReason[];
   reviewedAt: string | null;
   classification: EntryClassification | null;
