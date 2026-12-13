@@ -861,3 +861,56 @@ test("shared dinner, paid-by offset, SGD bank and yen wallet repayments stay set
     await fund(cash.id,10,10000,"JPY");
     assert.equal(Number((await entry(other)).baseAmount),locked);
   })));
+
+test("Mark resolved: writing off what a friend owes stays my cost, a forgiven debt doesn't", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, trip, wallet, fund, spend } = await seed(db);
+      const { TripIouRepository } = await import("./trips.ious");
+      const alice = await TripIouRepository.createParticipant(user.id, trip.id, "Alice");
+      const bob = await TripIouRepository.createParticipant(user.id, trip.id, "Bob");
+      const card = await wallet("Card", "SGD");
+      await fund(card.id, 500, 500, "SGD");
+      const change = (input: import("./trips.costs").CostAction) => TripRepository.changeCosts(user.id, trip.id, input);
+      const myShare = async () => (await TripRepository.getTripAnalytics(user.id, trip.id)).totals.netTripCost;
+
+      // Hotel S$100 by shares: me 2, Alice 1, Bob 1.
+      const hotel = entryIdOf(await spend(card.id, 100, { localCurrency: "SGD" }));
+      const split = await change({
+        action: "split",
+        entryId: hotel,
+        mode: "shares",
+        parts: [
+          { participantId: null, value: 2 },
+          { participantId: alice.id, value: 1 },
+          { participantId: bob.id, value: 1 },
+        ],
+      });
+      assert.deepEqual(split.people.map((p) => p.netBase), [25, 25]);
+      assert.equal(await myShare(), 50);
+
+      // Bob paid a S$30 museum for me.
+      await TripRepository.createTripEntry(user.id, trip.id, {
+        type: "spending",
+        date: new Date("2026-09-03"),
+        description: "Museum",
+        paidByParticipantId: bob.id,
+        localCurrency: "SGD",
+        localAmount: 30,
+      } as never);
+      const both = await TripIouRepository.getBalances(user.id, trip.id);
+      assert.deepEqual(both.people.map((p) => p.netBase), [25, -5], "Bob's balance nets both ways");
+      assert.equal(await myShare(), 80);
+
+      // I let Alice off: her part becomes my cost.
+      const afterAlice = await change({ action: "resolve", participantId: alice.id });
+      assert.equal(afterAlice.people[0].netBase, 0);
+      assert.equal(await myShare(), 105);
+
+      // Bob forgives the S$5 left after offsetting his hotel part: it's no longer my cost.
+      const afterBob = await change({ action: "resolve", participantId: bob.id });
+      assert.equal(afterBob.people[1].netBase, 0);
+      assert.equal(await myShare(), 100);
+      await assert.rejects(change({ action: "resolve", participantId: bob.id }), /Nothing left/);
+    }),
+  ));
