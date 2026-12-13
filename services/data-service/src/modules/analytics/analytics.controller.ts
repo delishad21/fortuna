@@ -24,7 +24,7 @@ import {
 } from "./analytics.utils";
 import { inferImportSourceFilename } from "../imports/import-source";
 import { dayDate, partialPeriod, resolveToday, sameDayIn, shiftDayKey } from "./month-to-date";
-import { loadMonthToDate, reimbursementPeopleNames, resolveWorkflowMode } from "./month-to-date.service";
+import { loadMonthToDate, resolveWorkflowMode } from "./month-to-date.service";
 
 export const analyticsRouter = Router();
 
@@ -1204,12 +1204,8 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
       /** Set while the period is still running: how far in, and its totals at this pace. */
       partial,
       summary,
-      /** Spent for people who pay it back, apart from (or, with the setting, inside) the totals. */
-      reimbursable: buildReimbursableSummary(
-        transactions,
-        await reimbursementPeopleNames(userId as string),
-        preferences.countReimbursableAsOwn,
-      ),
+      /** Reimbursable spending, apart from (or, with the setting, inside) the totals. */
+      reimbursable: buildReimbursableSummary(transactions, preferences.countReimbursableAsOwn),
       previousPeriod: {
         start: previousStart,
         end: comparedEnd,

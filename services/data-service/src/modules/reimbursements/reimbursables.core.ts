@@ -1,119 +1,122 @@
 /**
- * Pure rules for reimbursable spending: money out paid for someone who pays it
- * back. Kept free of database access so they can be unit tested; the service
- * (reimbursables.service.ts) loads rows and writes through the links service.
+ * Pure rules for reimbursements, kept free of database access so they can be
+ * unit tested; the service (reimbursables.service.ts) loads rows and writes
+ * through the links service.
+ *
+ * An expense is Reimbursable (with what is owed back and a free-text note); money
+ * in is a Reimbursement. Links between them are optional. The Reimbursements tab
+ * lists what is still owed and money in not used up, each with what is left;
+ * Mark resolved takes a row off whatever its amounts.
  */
 
 import { EPSILON, money } from "./links.core";
 
-/** What someone owes of an item: all of it, a fraction of it, or a fixed amount. */
-export type Share =
-  | { kind: "full" }
-  | { kind: "fraction"; fraction: number }
-  | { kind: "amount"; amount: number };
+export type ListLink = { reimbursementId: string; expenseId: string; amount: number };
 
-export class ShareError extends Error {}
+export type OwedInput = { id: string; owed: number; resolved: boolean };
+export type MoneyInInput = { id: string; amountIn: number; resolved: boolean };
+
+export type OwedLine = { id: string; owed: number; covered: number; outstanding: number };
+export type UnusedLine = { id: string; amountIn: number; used: number; outstanding: number };
 
 /**
- * Reads a share as the apps and agents send it: "full", "half", "1/3",
- * "50%", a fraction like 0.5, or { amount } / { fraction }.
+ * The tab's two lists. Owed to me: reimbursables not resolved whose linked
+ * reimbursements cover less than is owed. Unused money in: reimbursements not
+ * resolved whose links use less than came in. Only saved links count. Covering
+ * more than is owed (an expense paid back in full when only part was owed)
+ * leaves nothing outstanding.
  */
-export function parseShare(input: unknown): Share {
-  if (input === undefined || input === null || input === "full") return { kind: "full" };
-  if (typeof input === "object") {
-    const value = input as Record<string, unknown>;
-    if (value.kind === "full") return { kind: "full" };
-    if (typeof value.amount === "number") return checkShare({ kind: "amount", amount: value.amount });
-    if (typeof value.fraction === "number") return checkShare({ kind: "fraction", fraction: value.fraction });
-    throw new ShareError("A share is full, { amount } or { fraction }");
+export function reimbursementLists(input: { reimbursables: OwedInput[]; reimbursements: MoneyInInput[]; links: ListLink[] }) {
+  const covered = new Map<string, number>();
+  const used = new Map<string, number>();
+  for (const link of input.links) {
+    covered.set(link.expenseId, (covered.get(link.expenseId) || 0) + link.amount);
+    used.set(link.reimbursementId, (used.get(link.reimbursementId) || 0) + link.amount);
   }
-  if (typeof input === "number") return checkShare({ kind: "fraction", fraction: input });
-  const text = String(input).trim().toLowerCase();
-  if (text === "half") return { kind: "fraction", fraction: 0.5 };
-  const percent = /^(\d+(?:\.\d+)?)\s*%$/.exec(text);
-  if (percent) return checkShare({ kind: "fraction", fraction: Number(percent[1]) / 100 });
-  const ratio = /^(\d+)\s*\/\s*(\d+)$/.exec(text);
-  if (ratio) return checkShare({ kind: "fraction", fraction: Number(ratio[1]) / Number(ratio[2]) });
-  throw new ShareError(`Unknown share "${input}"; use full, half, 1/3, 50%, { amount } or { fraction }`);
+  const owed: OwedLine[] = [];
+  for (const item of input.reimbursables) {
+    if (item.resolved) continue;
+    const paid = money(covered.get(item.id) || 0);
+    const outstanding = money(Math.max(item.owed - paid, 0));
+    if (outstanding > EPSILON) owed.push({ id: item.id, owed: money(item.owed), covered: paid, outstanding });
+  }
+  const unused: UnusedLine[] = [];
+  for (const item of input.reimbursements) {
+    if (item.resolved) continue;
+    const spent = money(used.get(item.id) || 0);
+    const outstanding = money(Math.max(item.amountIn - spent, 0));
+    if (outstanding > EPSILON) unused.push({ id: item.id, amountIn: money(item.amountIn), used: spent, outstanding });
+  }
+  return {
+    owed,
+    unused,
+    totals: {
+      owed: money(owed.reduce((sum, item) => sum + item.outstanding, 0)),
+      unused: money(unused.reduce((sum, item) => sum + item.outstanding, 0)),
+    },
+  };
 }
 
-const NOT_SHARED = new Set(["no", "none", "not shared", "not reimbursable", "mine", "just me", "only me", "nobody", "no one"]);
+/**
+ * What is owed when an expense is marked reimbursable: the whole amount unless
+ * a smaller amount is given. Null when the amount can't be owed.
+ */
+export function owedAmount(amountOut: number, amount?: number | null): number | null {
+  if (!(amountOut > 0)) return null;
+  if (amount === undefined || amount === null) return money(amountOut);
+  if (!Number.isFinite(amount) || amount <= 0 || amount - amountOut > EPSILON) return null;
+  return money(amount);
+}
+
+const NOT_OWED = new Set(["no", "none", "not shared", "not reimbursable", "mine", "just me", "only me", "nobody", "no one"]);
 
 /**
- * Reads the answer to a reimbursable question: "Full", "Half", "1/3", "50%"
- * or an amount ("12.50", "S$12.50") is a share; "Not shared", "No" or
- * "Mine" means no one pays it back. A trailing note in brackets is ignored
- * ("Half (S$48)"). Null when it says neither.
+ * Reads the answer to a reimbursable question as what is owed: "Full" (or
+ * "All"), "Half", "1/3", "50%" or an amount ("12.50", "S$12.50"). "Not
+ * shared", "No" or "Mine" means nothing is owed. A trailing note in brackets
+ * is ignored ("Half (S$48)"). Null when it says neither.
  */
-export function shareFromAnswer(text: string): Share | "not_shared" | null {
+export function owedFromAnswer(text: string, amountOut: number): number | "not_owed" | null {
   const value = text.trim().toLowerCase().replace(/\s*\([^)]*\)\s*$/, "").replace(/[.!]+$/, "").trim();
   if (!value) return null;
-  if (NOT_SHARED.has(value) || value.startsWith("not ")) return "not_shared";
-  if (value === "all" || value === "all of it" || value === "the full amount") return { kind: "full" };
+  if (NOT_OWED.has(value) || value.startsWith("not ")) return "not_owed";
+  const fraction = (part: number) => (part > 0 && part <= 1 ? money(amountOut * part) : null);
+  if (["full", "all", "all of it", "the full amount", "in full"].includes(value)) return money(amountOut);
+  if (value === "half") return fraction(0.5);
+  const percent = /^(\d+(?:\.\d+)?)\s*%$/.exec(value);
+  if (percent) return fraction(Number(percent[1]) / 100);
+  const ratio = /^(\d+)\s*\/\s*(\d+)$/.exec(value);
+  if (ratio) return Number(ratio[2]) ? fraction(Number(ratio[1]) / Number(ratio[2])) : null;
   const amount = /^(?:sgd\s*|s?\$\s*)?(\d+(?:\.\d{1,2})?)$/.exec(value);
-  try {
-    if (amount) return checkShare({ kind: "amount", amount: Number(amount[1]) });
-    return parseShare(value);
-  } catch (error) {
-    if (error instanceof ShareError) return null;
-    throw error;
-  }
-}
-
-function checkShare(share: Share): Share {
-  if (share.kind === "fraction") {
-    if (!Number.isFinite(share.fraction) || share.fraction <= 0 || share.fraction > 1)
-      throw new ShareError("A fraction share is more than 0 and at most 1");
-    if (Math.abs(share.fraction - 1) < 1e-9) return { kind: "full" };
-  }
-  if (share.kind === "amount" && (!Number.isFinite(share.amount) || share.amount <= 0))
-    throw new ShareError("A share amount must be more than 0");
-  return share;
-}
-
-/**
- * The columns a share writes: the amount owed and the fraction (1 for full,
- * null for a fixed amount). A fixed amount can't be more than the item.
- */
-export function resolveShare(amountOut: number, share: Share) {
-  if (!(amountOut > 0)) throw new ShareError("Only money out can be reimbursable");
-  if (share.kind === "full") return { amount: money(amountOut), fraction: 1 };
-  if (share.kind === "fraction")
-    return { amount: money(amountOut * share.fraction), fraction: Number(share.fraction.toFixed(6)) };
-  if (share.amount - amountOut > EPSILON)
-    throw new ShareError(`The share (${share.amount.toFixed(2)}) is more than the item (${amountOut.toFixed(2)})`);
-  return { amount: money(share.amount), fraction: null };
-}
-
-/** The share stored on a row, as the API shows it. */
-export function describeShare(amount: number, fraction: number | null): Share {
-  if (fraction === null) return { kind: "amount", amount: money(amount) };
-  if (Math.abs(fraction - 1) < 1e-9) return { kind: "full" };
-  return { kind: "fraction", fraction };
+  if (amount) return owedAmount(amountOut, Number(amount[1]));
+  return null;
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The names a person goes by, normalised: their name and aliases, without blanks or repeats. */
-export function personNames(person: { name: string; aliases?: string[] | null }) {
-  return [...new Set([person.name, ...(person.aliases || [])].map((name) => name.trim()).filter(Boolean))];
+/** Words too common in notes to say who or what a payment is for. */
+const COMMON = new Set([
+  "the", "and", "for", "her", "his", "its", "our", "their", "half", "full", "owes", "owed", "paid", "pay", "back",
+  "from", "with", "share", "shared", "part", "split", "me", "she", "him", "them", "you", "to", "of", "on", "in",
+  "reimbursement", "reimbursable", "transfer", "payment", "money",
+]);
+
+/** The words of a note that can name who pays it back: three or more letters, not common words. */
+export function noteWords(note: string | null | undefined) {
+  return [...new Set((note || "").split(/[^\p{L}\p{N}]+/u).map((word) => word.trim()).filter((word) => /\p{L}{3,}/u.test(word) && !COMMON.has(word.toLowerCase())))];
 }
 
-/** Matches text naming the person: any of their names as whole words, any case. */
-export function nameMatcher(person: { name: string; aliases?: string[] | null }) {
-  const patterns = personNames(person).map(
-    (name) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name).replace(/\s+/g, "\\s+")}(?=$|[^\\p{L}\\p{N}])`, "iu"),
-  );
+/** Matches text naming any word of the note, as a whole word in any case. */
+export function noteMatcher(note: string | null | undefined) {
+  const patterns = noteWords(note).map((word) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(word)}(?=$|[^\\p{L}\\p{N}])`, "iu"));
   return (...texts: Array<string | null | undefined>) =>
-    patterns.some((pattern) => texts.some((text) => !!text && pattern.test(text)));
+    patterns.length > 0 && patterns.some((pattern) => texts.some((text) => !!text && pattern.test(text)));
 }
 
 export type OpenItem = {
   id: string;
   /** YYYY-MM-DD */
   date: string;
-  owed: number;
-  repaid: number;
   outstanding: number;
 };
 
@@ -122,9 +125,9 @@ export type AllocationMatch = "exact" | "exact_set" | "oldest_first" | "none";
 export type Allocation = {
   match: AllocationMatch;
   links: Array<{ transactionId: string; amount: number }>;
-  /** What the repayment covers beyond the proposed items (stays unallocated). */
+  /** What the reimbursement covers beyond the proposed items (stays unused). */
   unallocated: number;
-  /** What the proposed items still owe after this repayment (a partial payment). */
+  /** What the proposed items still owe after this reimbursement (a partial payment). */
   remainingOnItems: number;
 };
 
@@ -132,10 +135,10 @@ const cents = (value: number) => Math.round(value * 100);
 const byAge = (a: OpenItem, b: OpenItem) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
 
 /**
- * How a repayment of `available` pays off a person's open items: one item
- * owing exactly that much (the oldest such), else a run of items that adds up
+ * How a reimbursement of `available` pays off open items: one item owing
+ * exactly that much (the oldest such), else a run of items that adds up
  * exactly (the oldest items, or one month's), else the oldest items first,
- * the last one partly. Items dated after the repayment are left out.
+ * the last one partly. Items dated after the reimbursement are left out.
  */
 export function proposeAllocation(available: number, items: OpenItem[], repaymentDate?: string): Allocation {
   const total = cents(available);
@@ -183,111 +186,38 @@ export function proposeAllocation(available: number, items: OpenItem[], repaymen
   return { match: "oldest_first", links, unallocated: left / 100, remainingOnItems: remainingOnItems / 100 };
 }
 
-export type BalanceItem = {
-  id: string;
-  /** YYYY-MM-DD */
-  date: string;
-  owed: number;
-  repaid: number;
-};
-
-/** Owed, repaid and outstanding in total and per month of the item, oldest month first. */
-export function summarizeBalance(items: BalanceItem[]) {
-  const months = new Map<string, { month: string; owed: number; repaid: number; outstanding: number; itemCount: number; openItems: number }>();
-  let owed = 0;
-  let repaid = 0;
-  let outstanding = 0;
-  let openItems = 0;
-  for (const item of items) {
-    const left = Math.max(item.owed - item.repaid, 0);
-    const counted = Math.min(item.repaid, item.owed);
-    const key = item.date.slice(0, 7);
-    const month = months.get(key) || { month: key, owed: 0, repaid: 0, outstanding: 0, itemCount: 0, openItems: 0 };
-    month.owed += item.owed;
-    month.repaid += counted;
-    month.outstanding += left;
-    month.itemCount += 1;
-    if (left > EPSILON) month.openItems += 1;
-    months.set(key, month);
-    owed += item.owed;
-    repaid += counted;
-    outstanding += left;
-    if (left > EPSILON) openItems += 1;
-  }
-  return {
-    owed: money(owed),
-    repaid: money(repaid),
-    outstanding: money(outstanding),
-    itemCount: items.length,
-    openItems,
-    months: [...months.values()]
-      .sort((a, b) => a.month.localeCompare(b.month))
-      .map((month) => ({
-        ...month,
-        owed: money(month.owed),
-        repaid: money(month.repaid),
-        outstanding: money(month.outstanding),
-      })),
-  };
-}
-
-export type BackfillGuess = {
-  share: Share;
-  /** Ticked in the review by default. */
-  selected: boolean;
-  confidence: "high" | "low";
-  reason: string;
-};
-
 /**
- * What a label naming the person suggests about an existing item, before
- * looking at repayments: "MRT/Bus (Madeline)" and "Keyboard for Madeline" are
- * hers in full; "for Madeline and me" is half; "Sushiro with Madeline" was
- * probably a shared outing (left unticked, half suggested); "Madeline's place"
- * or "(reimbursed)" need a look.
+ * The links Fortuna suggests for money in, or null: among open items whose
+ * note names a word of the money in's text, any allocation; without such
+ * items, only an exact one (one item, or a run adding up exactly) among all
+ * open items. A suggestion is never applied without the user.
  */
-export function guessFromLabel(label: string, person: { name: string; aliases?: string[] | null }): BackfillGuess | null {
-  if (!nameMatcher(person)(label)) return null;
-  const names = personNames(person).map((name) => escape(name).replace(/\s+/g, "\\s+")).join("|");
-  const text = label.toLowerCase();
-  if (/\b(and me|me and|split|shared|half)\b/.test(text))
-    return { share: { kind: "fraction", fraction: 0.5 }, selected: true, confidence: "high", reason: "Shared (the label says so): half each" };
-  if (new RegExp(`\\bwith\\s+(${names})\\b`, "iu").test(label))
-    return {
-      share: { kind: "fraction", fraction: 0.5 },
-      selected: false,
-      confidence: "low",
-      reason: `“with ${person.name}”: maybe a shared outing you paid for both; tick it and set the share if ${person.name} owes part`,
-    };
-  if (/\breimbursed\b/.test(text))
-    return {
-      share: { kind: "full" },
-      selected: false,
-      confidence: "low",
-      reason: "The label says reimbursed, but no repayment is linked; ticking it counts it as owed",
-    };
-  if (new RegExp(`\\b(${names})['’]s\\b`, "iu").test(label))
-    return {
-      share: { kind: "full" },
-      selected: false,
-      confidence: "low",
-      reason: `Names ${person.name}'s place or things; tick it if ${person.name} owes it`,
-    };
-  return { share: { kind: "full" }, selected: true, confidence: "high", reason: `Labelled for ${person.name}: owed in full` };
+export function suggestAllocation(
+  moneyIn: { date: string; available: number; texts: Array<string | null | undefined> },
+  items: Array<OpenItem & { note: string | null }>,
+): (Allocation & { named: boolean }) | null {
+  if (moneyIn.available <= EPSILON) return null;
+  const after = new Date(Date.parse(`${moneyIn.date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const named = items.filter((item) => noteMatcher(item.note)(...moneyIn.texts));
+  if (named.length) {
+    const allocation = proposeAllocation(moneyIn.available, named, after);
+    if (allocation.match !== "none") return { ...allocation, named: true };
+  }
+  const allocation = proposeAllocation(moneyIn.available, items, after);
+  return allocation.match === "exact" || allocation.match === "exact_set" ? { ...allocation, named: false } : null;
 }
 
-/** The reimbursable part of a transaction as the APIs show it. */
-export function reimbursableOf(
-  row: { reimbursablePersonId: string | null; reimbursableAmount: unknown; reimbursableShare: unknown; reimbursableNote: string | null },
-  person: { id: string; name: string } | null | undefined,
-) {
-  if (!row.reimbursablePersonId) return null;
-  const owed = money(Number(row.reimbursableAmount ?? 0));
+/** The reimbursable part of a transaction as the APIs show it, or null. */
+export function reimbursableOf(row: {
+  reimbursable?: boolean | null;
+  reimbursableAmount?: unknown;
+  reimbursableNote?: string | null;
+  reimbursementResolvedAt?: Date | string | null;
+}) {
+  if (!row.reimbursable) return null;
   return {
-    personId: row.reimbursablePersonId,
-    person: person?.name ?? null,
-    owed,
-    share: describeShare(owed, row.reimbursableShare === null || row.reimbursableShare === undefined ? null : Number(row.reimbursableShare)),
-    note: row.reimbursableNote,
+    owed: money(Number(row.reimbursableAmount ?? 0)),
+    note: row.reimbursableNote ?? null,
+    resolved: !!row.reimbursementResolvedAt,
   };
 }

@@ -55,8 +55,6 @@ test("canonical linkage rebuilds the cache from saved links only", () => {
         { transactionId: "a", amount: 10 },
         { transactionId: "b", amount: 20 },
       ],
-      leftoverAmount: 20,
-      leftoverCategoryId: "food",
       tripSync: { tripId: "t" },
     },
   );
@@ -109,7 +107,7 @@ test("link input merges duplicates and strips legacy link fields", () => {
   assert.throws(() => normalizeDesired([{ other: { transactionId: "a" }, amount: -1 }]));
   assert.deepEqual(
     stripLinkFields({ type: "reimbursement", reimbursesAllocations: [], leftoverAmount: 3, leftoverCategoryId: null }),
-    { type: "reimbursement", leftoverCategoryId: null },
+    { type: "reimbursement" },
   );
   assert.equal(stripLinkFields({ type: "reimbursed", reimbursedByAllocations: [] }), null);
 });
@@ -131,7 +129,15 @@ async function seed(db: PrismaClient) {
   return { user, tx };
 }
 
-const reimbursementLinkage = { type: "reimbursement", leftoverCategoryId: null };
+const reimbursementLinkage = { type: "reimbursement" };
+/** What a saved reimbursement's cached links leave unused. */
+const unused = (row: { amountIn: unknown; linkage: unknown }) =>
+  Number(
+    (
+      Number(row.amountIn) -
+      ((row.linkage as any)?.reimbursesAllocations || []).reduce((sum: number, item: any) => sum + Number(item.amount), 0)
+    ).toFixed(2),
+  );
 
 test("saved links work in both directions, keep caches in sync and respect limits", () =>
   withChatDb((db) =>
@@ -193,8 +199,8 @@ test("saved links work in both directions, keep caches in sync and respect limit
       const [r1After, r2After, e2After] = await Promise.all(
         [r1.id, r2.id, e2.id].map((id) => db.transaction.findUniqueOrThrow({ where: { id } })),
       );
-      assert.equal((r1After.linkage as any).leftoverAmount, 0);
-      assert.equal((r2After.linkage as any).leftoverAmount, 80);
+      assert.equal(unused(r1After), 0);
+      assert.equal(unused(r2After), 80);
       assert.deepEqual(
         (e2After.linkage as any).reimbursedByAllocations.map((a: any) => a.amount).sort(),
         [20, 20],
@@ -260,7 +266,7 @@ test("saved links work in both directions, keep caches in sync and respect limit
       // Deleting an expense removes its links and frees the reimbursement.
       await TransactionService.deleteTransaction(e1.id, user.id);
       assert.equal(
-        ((await db.transaction.findUniqueOrThrow({ where: { id: r1.id } })).linkage as any).leftoverAmount,
+        unused(await db.transaction.findUniqueOrThrow({ where: { id: r1.id } })),
         30,
       );
       assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 2);

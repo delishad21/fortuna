@@ -184,7 +184,6 @@ export const EntryContext = {
           include: {
             category: { select: { name: true } },
             card: { select: { last4: true } },
-            reimbursablePerson: { select: { id: true, name: true } },
           },
           orderBy: { date: "desc" },
           take: 400,
@@ -242,7 +241,7 @@ export const EntryContext = {
         category: row.category?.name ?? null,
         categoryId: row.categoryId,
         transactionType: precedentType(metadata, row.linkage),
-        reimbursable: reimbursableOf(row, row.reimbursablePerson),
+        reimbursable: reimbursableOf(row),
         amountIn: row.amountIn == null ? null : Number(row.amountIn),
         amountOut: row.amountOut == null ? null : Number(row.amountOut),
         currency: row.currency,

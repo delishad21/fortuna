@@ -165,7 +165,6 @@ export function createToolRegistry(
                           ["amount"],
                         ),
                       },
-                      leftoverCategoryId: { type: ["string", "null"] },
                     },
                     required: ["type"],
                     additionalProperties: false,

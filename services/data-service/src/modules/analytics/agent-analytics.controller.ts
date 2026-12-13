@@ -4,7 +4,7 @@ import { authenticatedUserId, requireApiToken } from "../auth/auth.middleware";
 import { asOwnSpending, buildReimbursableSummary } from "./analytics.utils";
 import { buildSpendingRows, matchesCategory, parseSpendingQuery } from "./spending";
 import { resolveToday } from "./month-to-date";
-import { loadMonthToDate, reimbursementPeopleNames } from "./month-to-date.service";
+import { loadMonthToDate } from "./month-to-date.service";
 
 /** Read-only analytics for API tokens with the analytics:read scope. */
 export const agentAnalyticsRouter = Router();
@@ -40,7 +40,7 @@ agentAnalyticsRouter.get("/spending", requireApiToken(["analytics:read"]), async
         category: { select: { id: true, name: true, color: true } },
         accountId: true,
         account: { select: { id: true, name: true, color: true } },
-        reimbursablePersonId: true,
+        reimbursable: true,
         reimbursableAmount: true,
       },
     });
@@ -66,8 +66,8 @@ agentAnalyticsRouter.get("/spending", requireApiToken(["analytics:read"]), async
     return response.json({
       currency,
       rows: buildSpendingRows(kept, query),
-      /** Spent for people who pay it back in this period (left out of rows unless countsAsOwn). */
-      reimbursable: buildReimbursableSummary(kept, await reimbursementPeopleNames(userId), countsAsOwn),
+      /** Reimbursable spending in this period (left out of rows unless countsAsOwn). */
+      reimbursable: buildReimbursableSummary(kept, countsAsOwn),
     });
   } catch (error) {
     console.error("Failed to build spending analytics:", error);

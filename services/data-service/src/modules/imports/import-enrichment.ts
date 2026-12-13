@@ -1,6 +1,7 @@
 import prisma from "../../lib/prisma";
 import { TransactionService } from "../transactions/transactions.service";
 import { applyAutoCategorization } from "./auto-categorization";
+import { stripLinkFields } from "../reimbursements/links.core";
 import type { ParsedImportTransaction } from "./auto-categorization";
 
 /** Trip-only categories never apply to main-ledger imports. */
@@ -67,8 +68,6 @@ export function alignReservedLinkage(
         linkage: {
           type: "reimbursement",
           reimbursesAllocations: [],
-          leftoverAmount: amountIn,
-          leftoverCategoryId: null,
           autoDetected: true,
           detectionReason: "Reserved category mapped to reimbursement linkage",
         },
@@ -78,18 +77,10 @@ export function alignReservedLinkage(
       return {
         ...row,
         linkage: {
-          ...linkage,
+          ...stripLinkFields(linkage),
           reimbursesAllocations: Array.isArray(linkage.reimbursesAllocations)
             ? linkage.reimbursesAllocations
             : [],
-          leftoverAmount:
-            linkage.leftoverAmount !== undefined
-              ? Number(linkage.leftoverAmount)
-              : amountIn,
-          leftoverCategoryId:
-            linkage.leftoverCategoryId !== undefined
-              ? linkage.leftoverCategoryId
-              : null,
         },
       };
     }

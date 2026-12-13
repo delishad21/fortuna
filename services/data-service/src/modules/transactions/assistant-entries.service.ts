@@ -553,7 +553,7 @@ export function linkageFor(categoryName: string, amountIn: number | null | undef
   if (categoryName === RESERVED.reimbursement) {
     if (!amountIn || amountIn <= 0)
       throw new EntryError(400, "Only money in can be a Reimbursement");
-    return { type: "reimbursement" as const, leftoverCategoryId: null, autoDetected: false };
+    return { type: "reimbursement" as const, autoDetected: false };
   }
   return null;
 }
@@ -646,11 +646,10 @@ export function publicEntry(transaction: Stored) {
     /** The messages behind it (metadata.sources): the primary one, and backups merged into it. */
     sources: Array.isArray(metadata.sources) ? metadata.sources : [],
     metadata: metadata.assistant ?? null,
-    /** Paid for someone who pays it back: who, and what they owe (null when it isn't). */
-    reimbursable: reimbursableOf(
-      transaction,
-      (transaction as { reimbursablePerson?: { id: string; name: string } | null }).reimbursablePerson,
-    ),
+    /** Money out someone pays back: what is owed and the note (null when it isn't). */
+    reimbursable: reimbursableOf(transaction),
+    /** Marked resolved on the Reimbursements tab (a reimbursable or a reimbursement). */
+    reimbursementResolvedAt: transaction.reimbursementResolvedAt ?? null,
     createdAt: transaction.createdAt,
     updatedAt: transaction.updatedAt,
   };

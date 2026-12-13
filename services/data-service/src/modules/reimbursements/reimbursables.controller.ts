@@ -7,42 +7,20 @@ import { authenticatedUserId, requireAccountAuth, requireAccountAuthAnyOf } from
 import { EntryError, type EntryActor } from "../transactions/assistant-entries.service";
 import { LinkError } from "./links.core";
 import {
-  allocateRepayment,
-  applyBackfill,
-  backfillProposal,
   clearReimbursable,
   confirmRepayment,
-  createPerson,
-  deletePerson,
-  listPeople,
-  listRepayments,
   listRepaymentProposals,
-  outstanding,
-  repaymentCandidates,
+  overview,
+  resolveReimbursements,
   setReimbursable,
   unlinkRepayment,
-  updatePerson,
 } from "./reimbursables.service";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dates are YYYY-MM-DD");
 const ids = z.array(z.string().min(1)).min(1).max(500);
-const share = z
-  .union([
-    z.literal("full"),
-    z.string().max(20),
-    z.number().gt(0).max(1),
-    z.object({ amount: z.number().positive() }).strict(),
-    z.object({ fraction: z.number().gt(0).max(1) }).strict(),
-  ])
-  .optional();
 const note = z.string().max(500).nullable().optional();
-const aliases = z.array(z.string().trim().min(1).max(120)).max(20).optional();
 const flag = (value: unknown) => value === true || value === "true";
 
-const PersonSchema = z.object({ name: z.string().trim().min(1).max(80), aliases }).strict();
-const PersonPatchSchema = z
-  .object({ name: z.string().trim().min(1).max(80).optional(), aliases, archived: z.boolean().optional() })
-  .strict();
 const SearchSchema = z
   .object({
     query: z.string().max(200).optional(),
@@ -56,9 +34,7 @@ const SetSchema = z
   .object({
     ids: ids.optional(),
     search: SearchSchema.optional(),
-    person: z.string().trim().min(1).max(120),
-    createPerson: z.boolean().optional(),
-    share,
+    amount: z.number().positive().nullable().optional(),
     note,
     preview: z.boolean().optional(),
   })
@@ -68,21 +44,12 @@ const LinksSchema = z.array(z.object({ transactionId: z.string().min(1), amount:
 const ConfirmSchema = z
   .object({ transactionId: z.string().min(1), links: LinksSchema, markReviewed: z.boolean().optional() })
   .strict();
-const AllocateSchema = z
-  .object({ transactionId: z.string().min(1), person: z.string().trim().min(1).max(120), allocations: LinksSchema, markReviewed: z.boolean().optional() })
-  .strict();
-const BackfillApplySchema = z
-  .object({
-    person: z.string().trim().min(1).max(120),
-    items: z.array(z.object({ transactionId: z.string().min(1), share, note }).strict()).max(2000),
-    links: z.array(z.object({ repaymentId: z.string().min(1), links: LinksSchema }).strict()).max(200).optional(),
-  })
-  .strict();
+const ResolveSchema = z.object({ ids, resolved: z.boolean().optional() }).strict();
 
 /**
- * Reimbursable spending, under /api/agent/reimbursables: the people the user
- * pays for, marking items reimbursable (by ids or a search), what each person
- * owes, repayment link proposals and the one-off backfill. Reading is open to
+ * Reimbursements, under /api/agent/reimbursables: the tab's two lists (owed
+ * to me, unused money in), marking expenses reimbursable (by ids or a search),
+ * Mark resolved (and undo), and suggested links. Reading is open to
  * transactions:review or analytics:read; changes need transactions:review.
  * The apps call the same routes as the trusted frontend.
  */
@@ -117,33 +84,12 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
 
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 
-  router.get("/people", read, handle(async (request) =>
-    listPeople(authenticatedUserId(request), flag(request.query.includeArchived)),
+  router.get("/overview", read, handle(async (request) =>
+    overview(authenticatedUserId(request), {
+      resolved: request.query.resolved === undefined ? undefined : flag(request.query.resolved),
+      suggestions: request.query.suggestions === undefined ? undefined : flag(request.query.suggestions),
+    }),
   ));
-  router.post("/people", write, handle(async (request) =>
-    createPerson(authenticatedUserId(request), PersonSchema.parse(request.body)),
-  ));
-  router.patch("/people/:person", write, handle(async (request) =>
-    updatePerson(authenticatedUserId(request), request.params.person, PersonPatchSchema.parse(request.body)),
-  ));
-  router.delete("/people/:person", write, handle(async (request) =>
-    deletePerson(authenticatedUserId(request), request.params.person),
-  ));
-
-  router.get("/outstanding", read, handle(async (request) => {
-    const from = text(request.query.from);
-    const to = text(request.query.to);
-    if (from) day.parse(from);
-    if (to) day.parse(to);
-    const items = text(request.query.items);
-    return outstanding(authenticatedUserId(request), {
-      person: text(request.query.person),
-      from,
-      to,
-      items: items === "all" || items === "none" ? items : "open",
-      includeArchived: flag(request.query.includeArchived),
-    });
-  }));
 
   router.post("/set", write, handle(async (request) =>
     setReimbursable(authenticatedUserId(request), SetSchema.parse(request.body), actor(request)),
@@ -151,11 +97,13 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   router.post("/clear", write, handle(async (request) =>
     clearReimbursable(authenticatedUserId(request), z.object({ ids }).strict().parse(request.body).ids, actor(request)),
   ));
+  router.post("/resolve", write, handle(async (request) =>
+    resolveReimbursements(authenticatedUserId(request), ResolveSchema.parse(request.body), actor(request)),
+  ));
 
   router.get("/proposals", read, handle(async (request) => {
     const days = text(request.query.days);
     return listRepaymentProposals(authenticatedUserId(request), {
-      person: text(request.query.person),
       transactionId: text(request.query.transactionId),
       days: days ? z.coerce.number().int().min(1).max(3650).parse(days) : undefined,
     });
@@ -163,46 +111,8 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   router.post("/proposals/confirm", write, handle(async (request) =>
     confirmRepayment(authenticatedUserId(request), ConfirmSchema.parse(request.body), actor(request)),
   ));
-
-  router.get("/repayments", read, handle(async (request) => {
-    const days = text(request.query.days);
-    return listRepayments(authenticatedUserId(request), {
-      person: text(request.query.person),
-      days: days ? z.coerce.number().int().min(1).max(3650).parse(days) : undefined,
-    });
-  }));
-  router.get("/repayments/candidates", read, handle(async (request) => {
-    const transactionId = text(request.query.transactionId);
-    const person = text(request.query.person);
-    if (!transactionId || !person) throw new EntryError(400, "transactionId and person are required");
-    const dateFrom = text(request.query.dateFrom);
-    const dateTo = text(request.query.dateTo);
-    if (dateFrom) day.parse(dateFrom);
-    if (dateTo) day.parse(dateTo);
-    const limit = text(request.query.limit);
-    return repaymentCandidates(authenticatedUserId(request), {
-      transactionId,
-      person,
-      query: text(request.query.query),
-      dateFrom,
-      dateTo,
-      limit: limit ? z.coerce.number().int().min(1).max(200).parse(limit) : undefined,
-    });
-  }));
-  router.post("/repayments/allocate", write, handle(async (request) =>
-    allocateRepayment(authenticatedUserId(request), AllocateSchema.parse(request.body), actor(request)),
-  ));
-  router.post("/repayments/unlink", write, handle(async (request) =>
+  router.post("/unlink", write, handle(async (request) =>
     unlinkRepayment(authenticatedUserId(request), z.object({ transactionId: z.string().min(1) }).strict().parse(request.body).transactionId, actor(request)),
-  ));
-
-  router.get("/backfill", read, handle(async (request) => {
-    const person = text(request.query.person);
-    if (!person) throw new EntryError(400, "person is required");
-    return backfillProposal(authenticatedUserId(request), person);
-  }));
-  router.post("/backfill/apply", write, handle(async (request) =>
-    applyBackfill(authenticatedUserId(request), BackfillApplySchema.parse(request.body), actor(request)),
   ));
 
   return router;

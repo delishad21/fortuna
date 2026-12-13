@@ -231,10 +231,12 @@ export function normalizeDesired(
     .filter((item) => item.amount > 0);
 }
 
+/** Link data that lives in the links table, and the retired leftover fields. */
 const LINK_FIELDS = [
   "reimbursesAllocations",
   "reimbursedByAllocations",
   "leftoverAmount",
+  "leftoverCategoryId",
 ] as const;
 
 /** Linkage JSON without the link data that now lives in the links table. */
@@ -275,14 +277,7 @@ export function canonicalLinkage(
     const allocations = asReimbursement
       .map((item) => ({ transactionId: item.transactionId, amount: money(item.amount) }))
       .sort(byTransactionId);
-    const total = allocations.reduce((sum, item) => sum + item.amount, 0);
-    return {
-      ...rest,
-      type: "reimbursement",
-      reimbursesAllocations: allocations,
-      leftoverAmount: money(Math.max(amountIn - total, 0)),
-      leftoverCategoryId: (rest.leftoverCategoryId as string | null | undefined) ?? null,
-    };
+    return { ...rest, type: "reimbursement", reimbursesAllocations: allocations };
   }
   if (asExpense.length > 0) {
     return {

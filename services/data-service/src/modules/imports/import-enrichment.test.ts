@@ -33,7 +33,7 @@ test("maps reserved categories to linkage", () => {
   );
   assert.equal(internal.linkage.type, "internal");
   assert.equal(reimbursement.linkage.type, "reimbursement");
-  assert.equal(reimbursement.linkage.leftoverAmount, 25);
+  assert.deepEqual(reimbursement.linkage.reimbursesAllocations, []);
   assert.equal(outflow.linkage, undefined);
 });
 
@@ -45,7 +45,5 @@ test("fills defaults on an existing reimbursement linkage", () => {
   assert.deepEqual(row.linkage, {
     type: "reimbursement",
     reimbursesAllocations: [],
-    leftoverAmount: 40,
-    leftoverCategoryId: null,
   });
 });

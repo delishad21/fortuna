@@ -1402,7 +1402,6 @@ export class TransactionService {
           }
           linkage = {
             type: "reimbursement",
-            leftoverCategoryId: null,
             autoDetected: true,
             detectionReason:
               "Reserved category mapped to reimbursement linkage",
@@ -1419,10 +1418,6 @@ export class TransactionService {
             );
           }
           categoryId = reimbursement.id;
-          linkage = {
-            ...linkage,
-            leftoverCategoryId: linkage.leftoverCategoryId ?? null,
-          };
         } else if (!categoryId || categoryId.trim().length === 0) {
           categoryId = uncategorized.id;
         }
@@ -1646,10 +1641,6 @@ export class TransactionService {
             ...(existingType === "reimbursement" ? existingLinkage : {}),
             ...stripped,
             type: "reimbursement",
-            leftoverCategoryId:
-              linkageInput?.leftoverCategoryId !== undefined
-                ? linkageInput.leftoverCategoryId
-                : ((existingLinkage?.leftoverCategoryId as string | null | undefined) ?? null),
           } as TransactionLinkage;
         } else {
           next.linkage = null;
@@ -2072,7 +2063,6 @@ export class TransactionService {
     reimbursementId: string,
     reimbursedAllocations: Array<{ transactionId: string; amount: number }>,
     userId: string,
-    leftoverCategoryId?: string | null,
   ) {
     return runInTransaction(async (db) => {
       await lockEnds(db, userId, [transactionKey(reimbursementId)]);
@@ -2104,7 +2094,6 @@ export class TransactionService {
         {
           ...(current?.type === "reimbursement" ? current : {}),
           type: "reimbursement",
-          leftoverCategoryId: leftoverCategoryId ?? null,
         } as TransactionLinkage,
         reimbursement.id,
       );
@@ -2234,7 +2223,6 @@ export class TransactionService {
         linkage?.type === "reimbursement"
           ? Number(Math.max(Number(transaction.amountIn || 0) - allocated, 0).toFixed(2))
           : null,
-      leftoverCategoryId: (linkage?.leftoverCategoryId as string | null | undefined) ?? null,
     };
   }
 

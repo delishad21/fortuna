@@ -664,13 +664,7 @@ export async function decorateDraftRows<
           };
     let nextLinkage: Record<string, unknown> | null = linkage;
     if (type === "reimbursement") {
-      const total = asReimbursement.reduce((sum, view) => sum + view.amount, 0);
-      nextLinkage = {
-        ...linkage,
-        reimbursesAllocations: asReimbursement.map(allocation),
-        leftoverAmount: money(Math.max(amountIn - total, 0)),
-        leftoverCategoryId: linkage?.leftoverCategoryId ?? null,
-      };
+      nextLinkage = { ...linkage, reimbursesAllocations: asReimbursement.map(allocation) };
     } else if (!type && asExpense.length) {
       nextLinkage = {
         type: "reimbursed",

@@ -26,12 +26,6 @@ export async function resolveWorkflowMode(userId: string): Promise<{ mode: Workf
   return { mode: assistant ? "daily" : "statements", chosen: false };
 }
 
-/** Names of the people the user pays for, by id, for reimbursable summaries. */
-export async function reimbursementPeopleNames(userId: string) {
-  const people = await prisma.reimbursementPerson.findMany({ where: { userId }, select: { id: true, name: true } });
-  return new Map(people.map((person) => [person.id, person.name] as const));
-}
-
 /**
  * Month-to-date numbers for the user (see buildMonthToDate). One currency,
  * the user's own, the categories they keep out of analytics left out, and
@@ -65,7 +59,6 @@ export async function loadMonthToDate(userId: string, today: string) {
     ...buildMonthToDate(kept, today),
     reimbursable: buildReimbursableSummary(
       kept.filter((tx) => tx.date.toISOString().slice(0, 10) >= monthStart),
-      await reimbursementPeopleNames(userId),
       countsAsOwn,
     ),
   };

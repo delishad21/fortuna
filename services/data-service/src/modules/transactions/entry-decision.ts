@@ -235,7 +235,7 @@ export function decideEntry(
       assistantCategory.id === reserved.internal.id
         ? { type: "internal", autoDetected: false, detectionReason: "Set by the assistant" }
         : assistantCategory.id === reserved.reimbursement.id
-          ? { type: "reimbursement", leftoverCategoryId: null, autoDetected: false }
+          ? { type: "reimbursement", autoDetected: false }
           : null;
     return {
       categoryId: assistantCategory.id,

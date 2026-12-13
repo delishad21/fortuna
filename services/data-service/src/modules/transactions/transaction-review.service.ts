@@ -84,7 +84,7 @@ async function loadOwned(userId: string, ids: string[]) {
   const unique = Array.from(new Set(ids));
   const rows = await prisma.transaction.findMany({
     where: { userId, id: { in: unique } },
-    include: { category: true, reimbursablePerson: { select: { id: true, name: true } } },
+    include: { category: true },
   });
   const missing = unique.filter((id) => !rows.some((row) => row.id === id));
   if (missing.length) throw new EntryError(404, "Transaction not found", { missing });
@@ -318,7 +318,7 @@ export const TransactionReview = {
       prisma.transaction.count({ where }),
       prisma.transaction.findMany({
         where,
-        include: { category: true, reimbursablePerson: { select: { id: true, name: true } } },
+        include: { category: true },
         orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         take: query.limit,
         skip: query.offset,

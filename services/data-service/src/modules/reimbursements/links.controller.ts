@@ -1,14 +1,8 @@
 import { Router, Request, Response } from "express";
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { LinkError, Role } from "./links.core";
 import { listCandidates, auditLinks } from "./links.queries";
-import {
-  replaceLinks,
-  runInTransaction,
-  syncTransactionCaches,
-  touchDraftRows,
-} from "./links.service";
+import { replaceLinks, runInTransaction } from "./links.service";
 
 export const reimbursementRouter = Router();
 
@@ -25,6 +19,7 @@ const replaceSchema = z
     links: z
       .array(z.object({ other: endRef, amount: z.number().finite().nonnegative() }).strict())
       .max(200),
+    /** Retired (Mark resolved replaced the leftover category); accepted from older apps and ignored. */
     leftoverCategoryId: z.string().min(1).nullable().optional(),
     contextDraftIds: z.array(z.string().min(1)).max(50).optional(),
   })
@@ -86,17 +81,14 @@ reimbursementRouter.get("/candidates", async (req: Request, res: Response) => {
 reimbursementRouter.put("/links", async (req: Request, res: Response) => {
   try {
     const input = replaceSchema.parse(req.body);
-    const result = await runInTransaction(async (db) => {
-      if (input.leftoverCategoryId !== undefined && input.role === "reimbursement") {
-        await setLeftoverCategory(db, input.userId, input.subject, input.leftoverCategoryId);
-      }
-      return replaceLinks(db, input.userId, {
+    const result = await runInTransaction(async (db) =>
+      replaceLinks(db, input.userId, {
         subject: input.subject,
         role: input.role,
         links: input.links.map((link) => ({ other: link.other, amount: link.amount })),
         contextDraftIds: input.contextDraftIds,
-      });
-    });
+      }),
+    );
     res.json({ success: true, warnings: result.warnings });
   } catch (error) {
     sendError(res, error);
@@ -116,47 +108,3 @@ reimbursementRouter.post("/audit", async (req: Request, res: Response) => {
     sendError(res, error);
   }
 });
-
-async function setLeftoverCategory(
-  db: Prisma.TransactionClient,
-  userId: string,
-  subject: { transactionId?: string; draftRowId?: string },
-  leftoverCategoryId: string | null,
-) {
-  if (leftoverCategoryId) {
-    const category = await db.category.findFirst({ where: { id: leftoverCategoryId, userId } });
-    if (!category) throw new LinkError("Category not found", 404);
-  }
-  if (subject.transactionId) {
-    const row = await db.transaction.findFirst({
-      where: { id: subject.transactionId, userId },
-      select: { linkage: true },
-    });
-    const linkage = (row?.linkage || null) as Record<string, unknown> | null;
-    if (!row || linkage?.type !== "reimbursement") return;
-    await db.transaction.update({
-      where: { id: subject.transactionId },
-      data: { linkage: { ...linkage, leftoverCategoryId } as Prisma.InputJsonValue },
-    });
-    await syncTransactionCaches(db, userId, [subject.transactionId]);
-    return;
-  }
-  const row = await db.importDraftRow.findFirst({
-    where: { id: subject.draftRowId, draft: { userId } },
-    select: { id: true, currentPayload: true },
-  });
-  const payload = (row?.currentPayload || {}) as Record<string, unknown>;
-  const linkage = (payload.linkage || null) as Record<string, unknown> | null;
-  if (!row || linkage?.type !== "reimbursement") return;
-  await db.importDraftRow.update({
-    where: { id: row.id },
-    data: {
-      currentPayload: {
-        ...payload,
-        linkage: { ...linkage, leftoverCategoryId },
-      } as Prisma.InputJsonValue,
-    },
-  });
-  await touchDraftRows(db, userId, [row.id]);
-}
-

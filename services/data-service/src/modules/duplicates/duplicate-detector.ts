@@ -22,7 +22,9 @@ export interface TransactionLinkage {
     transactionId: string;
     amount: number;
   }>;
+  /** Retired: dropped when saved (Mark resolved replaced the leftover category). */
   leftoverAmount?: number;
+  /** Retired: dropped when saved. */
   leftoverCategoryId?: string | null;
   autoDetected?: boolean; // True if parser detected
   detectionReason?: string; // Why it was detected

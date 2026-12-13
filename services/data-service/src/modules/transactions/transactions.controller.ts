@@ -32,6 +32,7 @@ const TransactionLinkageSchema = z.object({
       }),
     )
     .optional(),
+  // Retired leftover fields: accepted from older apps, dropped when saved.
   leftoverAmount: z.number().optional(),
   leftoverCategoryId: z.string().nullable().optional(),
   autoDetected: z.boolean().optional(),
@@ -988,7 +989,7 @@ transactionRouter.post(
   async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const { userId, reimbursedAllocations, leftoverCategoryId } = req.body;
+      const { userId, reimbursedAllocations } = req.body;
 
       if (
         !userId ||
@@ -1012,7 +1013,6 @@ transactionRouter.post(
         id,
         normalizedAllocations,
         userId,
-        leftoverCategoryId ?? null,
       );
 
       res.json(result);

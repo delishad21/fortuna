@@ -25,6 +25,7 @@ const linkage = z
   .object({
     type: z.enum(["internal", "reimbursement"]),
     reimbursesAllocations: z.array(allocation).max(100).optional(),
+    // Retired; accepted from proposals made before Mark resolved, and dropped when saved.
     leftoverCategoryId: idSchema.nullable().optional(),
   })
   .strict()
@@ -371,13 +372,6 @@ export class TransactionActions implements ActionHandler {
         }))
       )
         throw new ChatError(404, "Account not found");
-      if (
-        patch.linkage?.leftoverCategoryId &&
-        !(await tx.category.findFirst({
-          where: { id: patch.linkage.leftoverCategoryId, userId },
-        }))
-      )
-        throw new ChatError(404, "Category not found");
       for (const allocation of patch.linkage?.reimbursesAllocations || []) {
         if (allocation.stagedRowId || allocation.stagedDraftId) {
           if (
