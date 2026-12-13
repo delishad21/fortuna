@@ -1,4 +1,4 @@
-import { TripRepository } from "./trips.repository";
+import { TripRepository, type SourceTransactionItem } from "./trips.repository";
 
 export class TripService {
   static createTrip(userId: string, data: {
@@ -346,6 +346,7 @@ export class TripService {
     search?: string,
     limit: number = 100,
     offset: number = 0,
+    filters: Parameters<typeof TripRepository.getSourceTransactionCandidates>[5] = {},
   ) {
     return TripRepository.getSourceTransactionCandidates(
       userId,
@@ -353,6 +354,7 @@ export class TripService {
       search,
       limit,
       offset,
+      filters,
     );
   }
 
@@ -360,7 +362,8 @@ export class TripService {
     userId: string,
     tripId: string,
     input: {
-      transactionIds: string[];
+      transactionIds?: string[];
+      items?: SourceTransactionItem[];
       categoryId?: string | null;
       entryType?: "spending" | "reimbursement" | "funding_out" | "settlement";
       counterpartyId?: string | null;

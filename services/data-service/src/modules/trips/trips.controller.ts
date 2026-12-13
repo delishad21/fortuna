@@ -292,9 +292,19 @@ const TripEntriesBulkDeleteByFilterSchema = z.object({
   excludeIds: z.array(z.string()).optional(),
 });
 
+const DayParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dates must be YYYY-MM-DD");
+
 const SourceTransactionsQuerySchema = z.object({
   userId: z.string(),
   search: z.string().optional(),
+  dateFrom: DayParam.optional(),
+  dateTo: DayParam.optional(),
+  accountId: z.string().optional(),
+  direction: z.enum(["in", "out"]).optional(),
+  includeUsed: z
+    .string()
+    .optional()
+    .transform((value) => value === "true" || value === "1"),
   limit: z
     .string()
     .optional()
@@ -305,12 +315,26 @@ const SourceTransactionsQuerySchema = z.object({
     .transform((value) => (value ? Number(value) : undefined)),
 });
 
+const SourceEntryTypeSchema = z.enum(["spending", "reimbursement", "funding_out", "settlement"]);
+
 const AddEntriesFromSourceSchema = z.object({
   userId: z.string(),
-  transactionIds: z.array(z.string()).min(1),
+  transactionIds: z.array(z.string()).min(1).optional(),
   categoryId: z.string().optional().nullable(),
-  entryType: z.enum(["spending", "reimbursement", "funding_out", "settlement"]).optional(),
+  entryType: SourceEntryTypeSchema.optional(),
   counterpartyId: z.string().optional().nullable(),
+  items: z
+    .array(
+      z.object({
+        transactionId: z.string().min(1),
+        entryType: SourceEntryTypeSchema.optional(),
+        categoryId: z.string().optional().nullable(),
+        counterpartyId: z.string().optional().nullable(),
+      }),
+    )
+    .min(1)
+    .max(500)
+    .optional(),
   fundingOut: z
     .object({
       destinationType: z.enum(["bank", "trip", "wallet", "external"]).optional(),
@@ -325,6 +349,8 @@ const AddEntriesFromSourceSchema = z.object({
     })
     .optional()
     .nullable(),
+}).refine((value) => Boolean(value.items?.length || value.transactionIds?.length), {
+  message: "Choose at least one transaction",
 });
 
 const TripEntryCreateSchema = z.object({
@@ -787,6 +813,13 @@ tripsRouter.get("/:id/source-transactions", async (req: Request, res: Response) 
       query.search,
       limit,
       offset,
+      {
+        dateFrom: query.dateFrom,
+        dateTo: query.dateTo,
+        accountId: query.accountId || undefined,
+        direction: query.direction,
+        includeUsed: query.includeUsed,
+      },
     );
     res.json({
       ...result,
@@ -852,6 +885,7 @@ tripsRouter.post("/:id/entries/from-main", async (req: Request, res: Response) =
       tripId,
       {
         transactionIds: input.transactionIds,
+        items: input.items,
         categoryId: input.categoryId ?? null,
         entryType: input.entryType,
         counterpartyId: input.counterpartyId ?? null,

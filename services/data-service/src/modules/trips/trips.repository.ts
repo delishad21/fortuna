@@ -75,6 +75,51 @@ type TripEntryLinkage = {
   leftoverCategoryId?: string | null;
 };
 
+export type SourceTransactionEntryType = "spending" | "reimbursement" | "funding_out" | "settlement";
+
+export interface SourceTransactionItem {
+  transactionId: string;
+  /** Unset: spending for money out, reimbursement for money in. */
+  entryType?: SourceTransactionEntryType;
+  categoryId?: string | null;
+  counterpartyId?: string | null;
+}
+
+/**
+ * The transactions to add from the bank, each with its own type, category and
+ * person: `items` as given (first one wins for a repeated id), or the legacy
+ * form's shared values applied to every id.
+ */
+export function sourceTransactionItems(input: {
+  transactionIds?: string[];
+  categoryId?: string | null;
+  entryType?: SourceTransactionEntryType;
+  counterpartyId?: string | null;
+  items?: SourceTransactionItem[];
+}): SourceTransactionItem[] {
+  const given: SourceTransactionItem[] = input.items?.length
+    ? input.items
+    : (input.transactionIds ?? []).map((transactionId) => ({
+        transactionId,
+        entryType: input.entryType,
+        categoryId: input.categoryId ?? null,
+        counterpartyId: input.counterpartyId ?? null,
+      }));
+  const seen = new Set<string>();
+  const items: SourceTransactionItem[] = [];
+  for (const item of given) {
+    if (!item.transactionId || seen.has(item.transactionId)) continue;
+    seen.add(item.transactionId);
+    items.push({
+      transactionId: item.transactionId,
+      entryType: item.entryType,
+      categoryId: item.entryType === undefined || item.entryType === "spending" ? item.categoryId ?? null : null,
+      counterpartyId: item.entryType === "settlement" ? item.counterpartyId ?? null : null,
+    });
+  }
+  return items;
+}
+
 export class TripRepository {
   private static readonly FUNDING_REVIEW_STATES = [
     "pending_review",
@@ -5835,6 +5880,16 @@ export class TripRepository {
     search?: string,
     limit: number = 100,
     offset: number = 0,
+    filters: {
+      /** YYYY-MM-DD, inclusive. */
+      dateFrom?: string;
+      dateTo?: string;
+      accountId?: string;
+      /** in: money in only; out: money out only. */
+      direction?: "in" | "out";
+      /** Also list transactions already behind a trip record, marked with that trip. */
+      includeUsed?: boolean;
+    } = {},
   ) {
     const query = search?.trim();
     const cappedLimit = Math.max(1, Math.min(limit, 300));
@@ -5846,8 +5901,24 @@ export class TripRepository {
         Prisma.sql`(t.description ILIKE ${`%${query}%`} OR COALESCE(t.label, '') ILIKE ${`%${query}%`})`,
       );
     }
+    if (filters.dateFrom) {
+      whereConditions.push(Prisma.sql`t.date >= ${new Date(`${filters.dateFrom}T00:00:00.000Z`)}`);
+    }
+    if (filters.dateTo) {
+      whereConditions.push(Prisma.sql`t.date < ${new Date(new Date(`${filters.dateTo}T00:00:00.000Z`).getTime() + 86_400_000)}`);
+    }
+    if (filters.accountId) {
+      whereConditions.push(Prisma.sql`t.account_id = ${filters.accountId}`);
+    }
+    if (filters.direction === "out") {
+      whereConditions.push(Prisma.sql`COALESCE(t.amount_out, 0) > 0`);
+    } else if (filters.direction === "in") {
+      whereConditions.push(Prisma.sql`COALESCE(t.amount_in, 0) > 0`);
+    }
 
-    whereConditions.push(TripRepository.unusedByAnyTripSql(userId));
+    if (!filters.includeUsed) {
+      whereConditions.push(TripRepository.unusedByAnyTripSql(userId));
+    }
 
     const [rows, countRows] = await Promise.all([
       prisma.$queryRaw<any[]>`
@@ -5858,14 +5929,41 @@ export class TripRepository {
           t.label,
           t.amount_in AS "amountIn",
           t.amount_out AS "amountOut",
+          t.currency,
           t.account_number AS "accountIdentifier",
+          t.account_id AS "accountId",
+          fa.name AS "accountName",
+          fa.color AS "accountColor",
           c.id AS "categoryId",
           c.name AS "categoryName",
-          c.color AS "categoryColor"
+          c.color AS "categoryColor",
+          used.trip_id AS "usedTripId",
+          used.trip_name AS "usedTripName"
         FROM transactions t
         LEFT JOIN categories c ON c.id = t.category_id
+        LEFT JOIN financial_accounts fa ON fa.id = t.account_id
+        LEFT JOIN LATERAL (
+          SELECT u.trip_id, u.trip_name
+          FROM (
+            SELECT tf.trip_id, used_trip.name AS trip_name
+            FROM trip_fundings tf
+            INNER JOIN trips used_trip ON used_trip.id = tf.trip_id
+            WHERE used_trip.user_id = ${userId} AND tf.bank_transaction_id = t.id
+            UNION ALL
+            SELECT te.trip_id, used_trip.name AS trip_name
+            FROM trip_entries te
+            INNER JOIN trips used_trip ON used_trip.id = te.trip_id
+            WHERE used_trip.user_id = ${userId}
+              AND (
+                te.source_transaction_id = t.id
+                OR te.metadata->'fundingOut'->>'bankTransactionId' = t.id
+              )
+          ) u
+          ORDER BY (u.trip_id = ${tripId}) DESC
+          LIMIT 1
+        ) used ON TRUE
         WHERE ${Prisma.join(whereConditions, " AND ")}
-        ORDER BY t.date DESC
+        ORDER BY t.date DESC, t.id
         LIMIT ${cappedLimit}
         OFFSET ${cappedOffset}
       `,
@@ -5883,6 +5981,7 @@ export class TripRepository {
       label: row.label,
       amountIn: row.amountIn !== null ? Number(row.amountIn) : null,
       amountOut: row.amountOut !== null ? Number(row.amountOut) : null,
+      currency: row.currency ?? null,
       category: row.categoryId
         ? {
             id: row.categoryId,
@@ -5891,6 +5990,16 @@ export class TripRepository {
           }
         : null,
       accountIdentifier: row.accountIdentifier,
+      account: row.accountId
+        ? { id: row.accountId, name: row.accountName, color: row.accountColor }
+        : null,
+      usedBy: row.usedTripId
+        ? {
+            tripId: row.usedTripId,
+            tripName: row.usedTripName,
+            thisTrip: row.usedTripId === tripId,
+          }
+        : null,
     }));
 
     return {
@@ -6167,11 +6276,14 @@ export class TripRepository {
     userId: string,
     tripId: string,
     input: {
-      transactionIds: string[];
+      /** Legacy form: one type, category and person for every transaction. */
+      transactionIds?: string[];
       categoryId?: string | null;
       entryType?: "spending" | "reimbursement" | "funding_out" | "settlement";
       /** For settlements: the person this bank payment paid back. */
       counterpartyId?: string | null;
+      /** Each transaction with its own type, category and (settlements) person. */
+      items?: SourceTransactionItem[];
       fundingOut?: {
         destinationType?: "bank" | "trip" | "wallet" | "external";
         destinationTripId?: string | null;
@@ -6185,13 +6297,17 @@ export class TripRepository {
       } | null;
     },
   ) {
-    const uniqueIds = Array.from(new Set(input.transactionIds.filter(Boolean)));
+    const items = sourceTransactionItems(input);
+    const itemById = new Map(items.map((item) => [item.transactionId, item]));
+    const uniqueIds = items.map((item) => item.transactionId);
     if (uniqueIds.length === 0) {
       throw new Error("No transactions selected");
     }
-    if (input.entryType === "settlement") {
-      if (!input.counterpartyId) throw new Error("Choose who this payment settled up with.");
-      await TripIouRepository.assertParticipant(prisma, tripId, input.counterpartyId);
+    for (const counterpartyId of new Set(
+      items.filter((item) => item.entryType === "settlement").map((item) => item.counterpartyId),
+    )) {
+      if (!counterpartyId) throw new Error("Choose who this payment settled up with.");
+      await TripIouRepository.assertParticipant(prisma, tripId, counterpartyId);
     }
 
     const [trip] = await prisma.$queryRaw<Array<{ id: string; name: string; baseCurrency: string }>>`
@@ -6204,14 +6320,16 @@ export class TripRepository {
       throw new Error("Trip not found or unauthorized");
     }
 
-    if (input.categoryId) {
-      const [category] = await prisma.$queryRaw<Array<{ id: string }>>`
+    const categoryIds = Array.from(
+      new Set(items.map((item) => item.categoryId).filter((id): id is string => Boolean(id))),
+    );
+    if (categoryIds.length > 0) {
+      const found = await prisma.$queryRaw<Array<{ id: string }>>`
         SELECT id
         FROM categories
-        WHERE id = ${input.categoryId} AND user_id = ${userId}
-        LIMIT 1
+        WHERE id IN (${Prisma.join(categoryIds)}) AND user_id = ${userId}
       `;
-      if (!category) {
+      if (found.length !== categoryIds.length) {
         throw new Error("Category not found or unauthorized");
       }
     }
@@ -6268,8 +6386,9 @@ export class TripRepository {
 
         const amountOut = source.amountOut !== null ? Number(source.amountOut) : 0;
         const amountIn = source.amountIn !== null ? Number(source.amountIn) : 0;
+        const item = itemById.get(source.id);
         const resolvedType =
-          input.entryType ??
+          item?.entryType ??
           (amountOut > 0 ? "spending" : amountIn > 0 ? "reimbursement" : null);
 
         if (!resolvedType) continue;
@@ -6402,9 +6521,9 @@ export class TripRepository {
             ${baseAmount},
             ${normalizedFundingOut?.feeAmount ?? null},
             ${normalizedFundingOut?.feeCurrency ?? null},
-            ${resolvedType === "spending" ? input.categoryId ?? null : null},
+            ${resolvedType === "spending" ? item?.categoryId ?? null : null},
             NULL,
-            ${resolvedType === "settlement" ? input.counterpartyId : null},
+            ${resolvedType === "settlement" ? item?.counterpartyId ?? null : null},
             ${metadataPayload},
             NOW()
           )
