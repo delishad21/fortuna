@@ -67,7 +67,7 @@ const fixture = (): Draft[] => [
           amountIn: 30,
           amountOut: null,
           accountIdentifier: "UOB One 1234",
-          linkage: { type: "reimbursement", leftoverCategoryId: null, reimbursesAllocations: [] },
+          linkage: { type: "reimbursement", reimbursesAllocations: [] },
           suggestedLabel: "Dinner",
           suggestionApplied: true,
           suggestionSource: "history",

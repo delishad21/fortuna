@@ -74,6 +74,13 @@ export function validateDraftTransaction(value: Record<string, unknown>) {
   const date = new Date(String(value.date || ""));
   const amountIn = Number(value.amountIn || 0);
   const amountOut = Number(value.amountOut || 0);
+  if (value.reimbursable === true) {
+    const owed = value.reimbursableAmount ?? amountOut;
+    if (typeof owed !== "number" || !Number.isFinite(owed) || owed < 0.01 || owed > amountOut)
+      errors.push("amount owed must be positive and no more than money out");
+    if (value.reimbursableNote != null && (typeof value.reimbursableNote !== "string" || value.reimbursableNote.length > 500))
+      errors.push("reimbursable note must be text up to 500 characters");
+  }
   if (Number.isNaN(date.getTime())) errors.push("invalid date");
   if (!String(value.description || "").trim()) errors.push("missing description");
   if (amountIn <= 0 && amountOut <= 0) errors.push("missing positive amount");

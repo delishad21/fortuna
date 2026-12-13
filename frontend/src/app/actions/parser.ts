@@ -22,8 +22,6 @@ interface TransactionLinkage {
     transactionId: string;
     amount: number;
   }>;
-  leftoverAmount?: number;
-  leftoverCategoryId?: string | null;
   autoDetected?: boolean;
   detectionReason?: string;
 }
@@ -233,8 +231,6 @@ export async function parseFile(formData: FormData): Promise<ParseResult> {
             next.linkage = {
               type: "reimbursement",
               reimbursesAllocations: [],
-              leftoverAmount: amountIn,
-              leftoverCategoryId: null,
               autoDetected: true,
               detectionReason: "Reserved category mapped to reimbursement linkage",
             } satisfies TransactionLinkage;
@@ -248,14 +244,6 @@ export async function parseFile(formData: FormData): Promise<ParseResult> {
             next.linkage = {
               ...currentLinkage,
               reimbursesAllocations: allocations,
-              leftoverAmount:
-                currentLinkage.leftoverAmount !== undefined
-                  ? Number(currentLinkage.leftoverAmount)
-                  : amountIn,
-              leftoverCategoryId:
-                currentLinkage.leftoverCategoryId !== undefined
-                  ? currentLinkage.leftoverCategoryId
-                  : null,
             } satisfies TransactionLinkage;
           }
 

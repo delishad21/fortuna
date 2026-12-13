@@ -1,3 +1,5 @@
+import { ReimbursableSheet } from "./reimbursables";
+import type { ReimbursableFlag } from "../../frontend/shared/reimbursables";
 import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
@@ -40,6 +42,7 @@ export interface EntryData {
   sgdAmountStatus?: SgdAmountStatus;
   /** Internal, a reimbursement paying back expenses, or an expense paid back ("reimbursed"). */
   linkage?: EntryLinkage;
+  reimbursable?: ReimbursableFlag | null;
 }
 
 export const entryOfReview = (e: any): EntryData => ({
@@ -56,6 +59,7 @@ export const entryOfReview = (e: any): EntryData => ({
   originalAmount: e.originalAmount,
   sgdAmountStatus: e.sgdAmountStatus,
   linkage: e.linkage ?? null,
+  reimbursable: e.reimbursable,
 });
 
 export const entryOfItem = (i: any): EntryData => ({
@@ -186,6 +190,7 @@ export function EntryCard({
   const links = entryLinkCount(entry.linkage);
   const [label, setLabel] = useState(entry.label || "");
   const [editing, setEditing] = useState(false);
+  const [editingOwed, setEditingOwed] = useState(false);
   useEffect(() => setLabel(entry.label || ""), [entry.label]);
   const income = Number(entry.amountIn || 0) > 0;
   const original = originalAmountText(entry);
@@ -273,6 +278,8 @@ export function EntryCard({
         <Button title="Edit" label={`Edit ${entry.label || entry.description}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
       </View>
       {children}
+      {linkControls && <ReimbursableSheet visible={editingOwed} ids={[entry.id]} current={entry.reimbursable}
+        amountOut={entry.amountOut ?? undefined} onClose={() => setEditingOwed(false)} onSaved={onSaved} />}
       <EntryEditSheet
         visible={editing}
         entry={entry}
@@ -285,6 +292,10 @@ export function EntryCard({
                 setKind: (kind) => {
                   setEditing(false);
                   runChange(entryLinkageChange(entry, kind === "none" ? null : { type: kind }, categoryList));
+                },
+                editOwed: () => {
+                  setEditing(false);
+                  setEditingOwed(true);
                 },
                 pickExpenses: () => {
                   setEditing(false);
@@ -319,6 +330,7 @@ export function EntryEditSheet({
   /** The staged review's Reconciliation section: internal or a reimbursement, and the links. */
   reconciliation?: {
     setKind: (kind: "none" | "internal" | "reimbursement") => void;
+    editOwed: () => void;
     pickExpenses: () => void;
     pickReimbursedBy: () => void;
   };
@@ -343,6 +355,9 @@ export function EntryEditSheet({
               compact secondary icon="link-outline"
               onPress={reconciliation.pickExpenses}
             />
+          )}
+          {!income && kind === "none" && (
+            <Button title={entry.reimbursable ? "Edit reimbursable" : "Reimbursable…"} compact secondary onPress={reconciliation.editOwed} />
           )}
           {!income && kind === "none" && (
             <Button

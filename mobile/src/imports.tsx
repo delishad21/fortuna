@@ -9,6 +9,7 @@ import {
   RefreshControl,
   View,
 } from "react-native";
+import { reimbursementInput } from "../../frontend/shared/reimbursables";
 import * as DocumentPicker from "expo-document-picker";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -1344,6 +1345,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
   const main = item.draft.mode !== "trip";
   const income = Number(p.amountIn || 0) > 0;
   const kind = p.linkage?.type === "internal" ? "internal" : p.linkage?.type === "reimbursement" ? "reimbursement" : "none";
+  const canOwe = main && !income && kind === "none";
   const linkedViews = [...(item.row.links?.asReimbursement || []), ...(item.row.links?.asExpense || [])];
   const openPicker = (mode: "expenses" | "reimbursements") => {
     close();
@@ -1353,7 +1355,6 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
       title: p.label || p.description,
       currentDraftId: item.draft.id,
       contextDraftIds,
-      leftoverCategoryId: p.linkage?.leftoverCategoryId ?? null,
     });
   };
   const setKind = async (next: string) => {
@@ -1365,11 +1366,10 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
           next === "internal"
             ? { type: "internal" }
             : next === "reimbursement"
-              ? { type: "reimbursement", leftoverCategoryId: null }
+              ? { type: "reimbursement" }
               : null,
       },
     }));
-    if (next === "reimbursement") openPicker("expenses");
   };
   const categoryName = (id: string) => categories.find((c: any) => c.id === id)?.name;
   return (
@@ -1447,6 +1447,9 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
             label: p.label || "",
             amountIn: p.amountIn || "",
             amountOut: p.amountOut || "",
+            reimbursable: !!p.reimbursable,
+            owed: p.reimbursableAmount?.toString() || "",
+            note: p.reimbursableNote || "",
             categoryId: p.categoryId || "",
             accountIdentifier: p.accountIdentifier || "",
           }}
@@ -1456,6 +1459,9 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
             { key: "label", label: "Label", placeholder: "A friendlier name" },
             { key: "amountIn", label: "Money in", type: "number" },
             { key: "amountOut", label: "Money out", type: "number" },
+            { key: "reimbursable", label: "Reimbursable", type: "boolean", hidden: !canOwe },
+            { key: "owed", label: "Amount owed (optional)", placeholder: "Full amount", type: "number", hidden: !canOwe },
+            { key: "note", label: "Reimbursable note (optional)", hidden: !canOwe },
             {
               key: "categoryId",
               label: "Category",
@@ -1479,9 +1485,11 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
             const outV = v.amountOut === "" ? 0 : Number(v.amountOut);
             if (inV < 0 || outV < 0 || (inV > 0 && outV > 0))
               throw new Error("Enter one positive money-in or money-out amount");
+            const flag = canOwe && v.reimbursable && outV > 0 ? reimbursementInput(String(v.owed), v.note, outV) : null;
             await update((row: any) => ({
               currentPayload: {
                 ...row.currentPayload,
+                ...(main ? { reimbursable: !!flag, reimbursableAmount: flag?.amount ?? null, reimbursableNote: flag?.note ?? null } : {}),
                 date: v.date,
                 description: v.description,
                 label: v.label || null,

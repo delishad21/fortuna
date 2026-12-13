@@ -46,6 +46,12 @@ WHERE t."reimbursable" AND t."reimbursable_person_id" IS NULL
   AND p."user_id" = t."user_id"
   AND p."name" = left(COALESCE(NULLIF(btrim(t."reimbursable_note"), ''), 'Someone'), 80);
 
+UPDATE "import_draft_rows" r
+SET "current_payload" = jsonb_set(r."current_payload", '{linkage}', old.linkage)
+FROM "reimbursement_draft_leftovers_legacy" old
+WHERE old."id" = r."id" AND r."current_payload"->'linkage' = old.linkage - 'leftoverAmount' - 'leftoverCategoryId';
+DROP TABLE "reimbursement_draft_leftovers_legacy";
+
 -- The leftover fields of reimbursements, as the old links service wrote them.
 UPDATE "transactions" t
 SET "linkage" = t."linkage" || jsonb_build_object(

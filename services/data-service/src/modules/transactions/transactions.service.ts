@@ -2213,16 +2213,10 @@ export class TransactionService {
         ];
       });
 
-    const linkage = stripLinkFields(transaction.linkage);
-    const allocated = [...reimbursesAmounts.values()].reduce((sum, amount) => sum + amount, 0);
     return {
       reimburses,
       reimbursedBy,
       pending,
-      leftoverAmount:
-        linkage?.type === "reimbursement"
-          ? Number(Math.max(Number(transaction.amountIn || 0) - allocated, 0).toFixed(2))
-          : null,
     };
   }
 

@@ -544,7 +544,7 @@ export function TransactionsScreen({ navigation, route }: any) {
             <Button compact secondary icon="calendar-outline" title="Date" style={{ flex: 1 }} disabled={!count} onPress={() => setBulk("date")} />
             <Button compact secondary icon="share-outline" title="Export" style={{ flex: 1 }} disabled={!count} onPress={() => exportCsv("selection")} />
             <ActionMenu
-              title="Paid for someone"
+              title="Reimbursable"
               icon="cash-outline"
               label="Reimbursable"
               actions={[
@@ -654,13 +654,12 @@ export function TransactionScreen({ navigation, route }: any) {
       next === "internal"
         ? { type: "internal", autoDetected: false }
         : next === "reimbursement"
-          ? { type: "reimbursement", leftoverCategoryId: null }
+          ? { type: "reimbursement" }
           : null;
     const apply = async () => {
       await call("updateTransaction", t.id, { linkage });
       toast(next === "none" ? "Link removed" : `Marked as ${next}`);
       await reload();
-      if (next === "reimbursement") openPicker("expenses");
     };
     if (kind === "reimbursement" && (reimburses.length || linkedTotal))
       confirm("Change link type?", "This removes the expenses this reimbursement is linked to.", apply);
@@ -671,7 +670,6 @@ export function TransactionScreen({ navigation, route }: any) {
       subject: { transactionId: t.id },
       mode,
       title: t.label || t.description,
-      leftoverCategoryId: t.linkage?.leftoverCategoryId ?? null,
     });
   const category = t.category;
   const account = (accounts.data || []).find((a: any) => a.accountIdentifier === t.accountIdentifier);
@@ -726,6 +724,7 @@ export function TransactionScreen({ navigation, route }: any) {
           <Txt muted size={13}>
             {category?.name || "Uncategorized"} · {fmtDate(t.date)}
           </Txt>
+          {!!t.reimbursementResolvedAt && <Pill tone="purple" label="Resolved manually" />}
           {kind === "internal" && <Pill tone="blue" label="Internal" />}
           {kind === "reimbursement" && <Pill tone="green" label="Reimbursement" />}
           {reimbursedBy.length > 0 && <Pill tone="green" label="Reimbursed" />}
@@ -794,7 +793,7 @@ export function TransactionScreen({ navigation, route }: any) {
           }
         />
         <Button
-          title={income ? "Pays back" : "Reimbursed by"}
+          title={income ? (kind === "reimbursement" ? "Pays back" : "Reimbursement") : "Reimbursed by"}
           compact
           secondary
           icon="link-outline"
@@ -1014,6 +1013,8 @@ export function TransactionScreen({ navigation, route }: any) {
             await reload();
           }}
         >
+          {!income && kind === "none" && <ReimbursableSection transaction={t} onChanged={reload} />}
+          {income && kind === "none" && <Button secondary title="Mark as Reimbursement" onPress={() => { setEditing(false); setKind("reimbursement"); }} />}
           {kind !== "none" && (
             <Txt muted size={12}>
               The category follows the {kind === "internal" ? "internal transfer" : "reimbursement"} link.
@@ -1139,7 +1140,7 @@ const endOf = (key: string) =>
  * back ("reimbursements"). Works for saved transactions and staged rows.
  */
 export function LinkPickerScreen({ navigation, route }: any) {
-  const { subject, mode, title, currentDraftId, contextDraftIds, leftoverCategoryId } = route.params;
+  const { subject, mode, title, currentDraftId, contextDraftIds } = route.params;
   const { call } = useApi();
   const { colors } = useTheme();
   const lookingFor = mode === "expenses" ? "expense" : "reimbursement";
@@ -1153,7 +1154,6 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const [selection, setSelection] = useState<Map<string, number>>(new Map());
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [initialized, setInitialized] = useState(false);
-  const [leftover, setLeftover] = useState(leftoverCategoryId || "");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1288,7 +1288,6 @@ export function LinkPickerScreen({ navigation, route }: any) {
                   links: [...selection]
                     .filter(([, amount]) => amount > 0)
                     .map(([key, amount]) => ({ other: endOf(key), amount: round2(amount) })),
-                  ...(mode === "expenses" ? { leftoverCategoryId: leftover || null } : {}),
                   contextDraftIds,
                 });
                 toast("Links saved");
@@ -1326,17 +1325,6 @@ export function LinkPickerScreen({ navigation, route }: any) {
           </Txt>
         ))}
       </Card>
-      {mode === "expenses" && (
-        <Choice
-          label="Category for what is left over"
-          value={leftover}
-          options={[
-            { label: "Uncategorized", value: "" },
-            ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
-          ]}
-          onChange={setLeftover}
-        />
-      )}
       {(selection.size > 0 || readOnly.length > 0) && (
         <Section title={`Linked (${selection.size})`}>
           {[...selection].map(([key, amount]) => {

@@ -506,18 +506,7 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
             </span>
           }
         >
-          <div className="divide-y divide-stroke dark:divide-stroke-dark">
-            {report.reimbursable.people.map((person) => (
-              <div key={person.personId} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                <span className="text-dark dark:text-white">Spent for {person.name}</span>
-                <span className="tabular-nums text-dark-5 dark:text-dark-6">
-                  <span className="font-medium text-dark dark:text-white">{formatCurrency(person.spentFor)}</span> · repaid{" "}
-                  {formatCurrency(person.repaid)}
-                  {person.outstanding > 0.005 ? ` · ${formatCurrency(person.outstanding)} outstanding` : ""}
-                </span>
-              </div>
-            ))}
-          </div>
+          {formatCurrency(report.reimbursable.spentFor)} · repaid {formatCurrency(report.reimbursable.repaid)} · outstanding {formatCurrency(report.reimbursable.outstanding)}
         </SectionCard>
       ) : null}
 

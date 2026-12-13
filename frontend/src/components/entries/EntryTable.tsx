@@ -133,8 +133,8 @@ export function EntryTable({
   // The entry whose "New category" was pressed (null: none in particular); undefined while closed.
   const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
   // The entry whose links are being chosen: a reimbursement's expenses, or an
-  // expense's repayments; marked: it was just made a reimbursement.
-  const [linking, setLinking] = useState<{ entry: EditableEntry; mode: "expenses" | "reimbursements"; marked: boolean } | null>(null);
+  // expense's repayments.
+  const [linking, setLinking] = useState<{ entry: EditableEntry; mode: "expenses" | "reimbursements" } | null>(null);
   const onLinkedRef = useRef(onLinked);
   onLinkedRef.current = onLinked;
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getAccountNumbers>>>([]);
@@ -192,10 +192,9 @@ export function EntryTable({
             setLinking({
               entry: rowsRef.current.find((row) => row.id === entry.id) ?? entry,
               mode: "expenses",
-              marked: linkageChanged,
             })
         : linkageChanged
-          ? () => void onLinkedRef.current?.(change.edit?.body.linkage ? "Marked as internal." : "Link removed.")
+          ? () => void onLinkedRef.current?.(change.edit?.body.linkage ? "Transaction type updated." : "Link removed.")
           : undefined;
       if (change.edit) save(entry, change.edit, after);
       else after?.();
@@ -228,7 +227,7 @@ export function EntryTable({
     const entry = rowsRef.current[index];
     if (!entry) return;
     if (!(Number(entry.amountOut ?? 0) > 0)) return onError(new Error("Only money-out rows can be reimbursed."));
-    setLinking({ entry, mode: "reimbursements", marked: false });
+    setLinking({ entry, mode: "reimbursements" });
   };
 
   if (!rows.length) return <>{nothing ?? null}</>;
@@ -294,9 +293,7 @@ export function EntryTable({
           mode={linking.mode}
           subjectTitle={linking.entry.label || linking.entry.description}
           categories={linking.mode === "expenses" ? categories : undefined}
-          initialLeftoverCategoryId={linking.entry.linkage?.leftoverCategoryId ?? null}
           onClose={() => {
-            if (linking.marked) void onLinkedRef.current?.("Marked as a reimbursement. No expense linked yet.");
             setLinking(null);
           }}
           onSaved={({ warnings }) => {

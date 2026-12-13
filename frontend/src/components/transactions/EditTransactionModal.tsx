@@ -52,16 +52,13 @@ interface Transaction {
       transactionId: string;
       amount: number;
     }>;
-    leftoverAmount?: number;
-    leftoverCategoryId?: string | null;
     autoDetected?: boolean;
     detectionReason?: string;
   } | null;
-  reimbursablePersonId?: string | null;
+  reimbursable?: boolean;
+  reimbursementResolvedAt?: string | null;
   reimbursableAmount?: string | number | null;
-  reimbursableShare?: string | number | null;
   reimbursableNote?: string | null;
-  reimbursablePerson?: { id: string; name: string } | null;
   /** A foreign purchase: what was charged there, and whether the SGD amount is known. */
   originalCurrency?: string | null;
   originalAmount?: string | number | null;
@@ -226,7 +223,7 @@ export function EditTransactionModal({
           linkageType === "internal"
             ? { type: "internal", autoDetected: false }
             : linkageType === "reimbursement"
-              ? { type: "reimbursement", leftoverCategoryId: null }
+              ? { type: "reimbursement" }
               : null;
       }
       const payload = {
@@ -283,10 +280,9 @@ export function EditTransactionModal({
     setMarkError("");
     try {
       await updateTransaction(transaction.id, {
-        linkage: { type: "reimbursement", leftoverCategoryId: null },
+        linkage: { type: "reimbursement" },
       });
       setSavedType("reimbursement");
-      setPickerMode("expenses");
       await onLinksChanged?.([]);
     } catch (error) {
       setMarkError(error instanceof Error ? error.message : "Could not mark this as a reimbursement");
@@ -512,6 +508,7 @@ export function EditTransactionModal({
                 </Button>
               </div>
             ) : null}
+            {transaction.reimbursementResolvedAt && <p className="text-sm">Resolved manually</p>}
             {transaction.amountOut && savedType !== "internal" && savedType !== "reimbursement" ? (
               <ReimbursableSection transaction={transaction} onChanged={() => onLinksChanged?.([])} />
             ) : null}
@@ -674,7 +671,6 @@ export function EditTransactionModal({
         mode={pickerMode || "expenses"}
         subjectTitle={transaction.label || transaction.description}
         categories={pickerMode === "expenses" ? categories : undefined}
-        initialLeftoverCategoryId={transaction.linkage?.leftoverCategoryId ?? null}
         onClose={() => setPickerMode(null)}
         onSaved={async ({ warnings }) => {
           setPickerMode(null);

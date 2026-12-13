@@ -115,11 +115,6 @@ function LinkageValue({
           </ul>
         </div>
       )}
-      {view.leftover && (
-        <p className="text-xs text-dark-5 dark:text-dark-6">
-          Leftover goes to <CategoryBadge value={view.leftover} />
-        </p>
-      )}
     </div>
   );
 }

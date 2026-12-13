@@ -42,7 +42,6 @@ import { cn } from "@/lib/utils";
 import { RepaymentProposalCard } from "@/components/reimbursables/RepaymentProposalCard";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
 import { clearTransactionsReimbursable, setTransactionsReimbursable } from "@/app/actions/reimbursables";
-import { describeShare } from "@/lib/reimbursables";
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
 
@@ -435,9 +434,10 @@ function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account })
         </span>
       ) : null}
       <EntrySourceBadge entrySource={row.entrySource} reconciled={row.reconciled} />
+      {row.reimbursementResolvedAt && <span>Resolved manually</span>}
       {row.reimbursable ? (
         <span className="rounded border border-primary/30 bg-primary/5 px-1.5 py-px text-[11px] text-primary">
-          For {row.reimbursable.person || "someone"} · {describeShare(row.reimbursable.share)}
+          Reimbursable · {formatCurrency(row.reimbursable.owed)} {row.reimbursable.note}
         </span>
       ) : null}
       {row.reimbursementProposal ? (
@@ -469,7 +469,7 @@ function ReviewDetails({
 }) {
   const [owing, setOwing] = useState(false);
   const hasDecision = Boolean(row.decision || row.classification || row.merchant || row.transactionType);
-  const canOwe = (row.amountOut ?? 0) > 0;
+  const canOwe = (row.amountOut ?? 0) > 0 && row.linkage?.type !== "internal";
   return (
     <div className="flex flex-col gap-3">
       {row.reimbursementProposal ? (
@@ -509,7 +509,7 @@ function ReviewDetails({
         ) : (
           <div>
             <Button variant="secondary" size="sm" onClick={() => setOwing(true)}>
-              {row.reimbursable ? `Owed by ${row.reimbursable.person || "someone"}: change` : "Someone owes me for this"}
+              {row.reimbursable ? "Edit reimbursable" : "Reimbursable…"}
             </Button>
           </div>
         )

@@ -2127,6 +2127,20 @@ export class HermesWorkflowService {
               // The staged row's links move to the entry it confirms.
               for (const match of plan.matched) rowToTransaction.set(match.rowId, match.transactionId);
             }
+            for (const index of selectedIndices) {
+              const payload = rows[index];
+              if (payload.reimbursable !== true) continue;
+              const transactionId = rowToTransaction.get(draft.rows[index].id);
+              if (!transactionId) throw new Error("Missing transaction for reimbursable row");
+              await tx.transaction.update({
+                where: { id: transactionId, userId },
+                data: {
+                  reimbursable: true,
+                  reimbursableAmount: payload.reimbursableAmount ?? null,
+                  reimbursableNote: payload.reimbursableNote?.trim() || null,
+                },
+              });
+            }
             const tripAssignments = await applyTripAssignments(
               tx,
               userId,

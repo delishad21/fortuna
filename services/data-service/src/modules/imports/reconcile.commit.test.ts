@@ -292,7 +292,9 @@ test("reimbursement links and trip records stay with the confirmed entry", () =>
       });
 
       const draft = await stage(db, user.id, [
-        statementRow("2026-11-13", "JUMBO SEAFOOD RIVERSIDE", 128.6),
+        statementRow("2026-11-13", "JUMBO SEAFOOD RIVERSIDE", 128.6, {
+          reimbursable: true, reimbursableAmount: 100, reimbursableNote: "Sam",
+        }),
         statementRow("2026-11-14", "PAYNOW FROM SAM", -40, { linkage: { type: "reimbursement", leftoverCategoryId: null } }),
       ]);
       // The staged credit pays back the staged dinner row, which confirms the logged dinner.
@@ -308,6 +310,10 @@ test("reimbursement links and trip records stay with the confirmed entry", () =>
 
       const [result] = await commit(user.id, [draft.id]);
       assert.equal(result.importedCount, 1);
+      const flagged = await db.transaction.findUniqueOrThrow({ where: { id: dinner.id } });
+      assert.equal(flagged.reimbursable, true);
+      assert.equal(Number(flagged.reimbursableAmount), 100);
+      assert.equal(flagged.reimbursableNote, "Sam");
       const sam = await db.transaction.findFirstOrThrow({ where: { userId: user.id, description: "PAYNOW FROM SAM" } });
       const links = await db.reimbursementLink.findMany({ where: { userId: user.id }, orderBy: { amount: "asc" } });
       assert.deepEqual(

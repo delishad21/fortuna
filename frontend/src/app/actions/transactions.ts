@@ -20,8 +20,6 @@ export interface TransactionLinkage {
     transactionId: string;
     amount: number;
   }>;
-  leftoverAmount?: number;
-  leftoverCategoryId?: string | null;
   autoDetected?: boolean;
   detectionReason?: string;
 }

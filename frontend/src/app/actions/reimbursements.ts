@@ -107,7 +107,6 @@ export async function setReimbursementLinks(input: {
   subject: LinkEnd;
   role: "reimbursement" | "expense";
   links: Array<{ other: LinkEnd; amount: number }>;
-  leftoverCategoryId?: string | null;
   contextDraftIds?: string[];
 }): Promise<{ success: boolean; warnings: string[] }> {
   const response = await fetch(`${DATA_SERVICE_URL}/api/reimbursements/links`, {

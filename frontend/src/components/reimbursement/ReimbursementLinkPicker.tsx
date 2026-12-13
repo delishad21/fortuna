@@ -35,7 +35,6 @@ interface ReimbursementLinkPickerProps {
   /** Staged imports reviewed (and committed) together with the subject. */
   contextDraftIds?: string[];
   categories?: Array<{ id: string; name: string; color?: string }>;
-  initialLeftoverCategoryId?: string | null;
   onClose: () => void;
   onSaved: (result: { warnings: string[] }) => void;
 }
@@ -65,7 +64,6 @@ export function ReimbursementLinkPicker({
   currentDraftId,
   contextDraftIds,
   categories: providedCategories,
-  initialLeftoverCategoryId,
   onClose,
   onSaved,
 }: ReimbursementLinkPickerProps) {
@@ -81,7 +79,6 @@ export function ReimbursementLinkPicker({
   const [known, setKnown] = useState<Map<string, ReimbursementCandidate>>(new Map());
   const [selection, setSelection] = useState<Map<string, number>>(new Map());
   const [initialized, setInitialized] = useState(false);
-  const [leftoverCategoryId, setLeftoverCategoryId] = useState(initialLeftoverCategoryId || "");
   const [categories, setCategories] = useState(providedCategories || []);
   const [accounts, setAccounts] = useState<Array<{ accountIdentifier: string; color: string; label?: string | null }>>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -137,9 +134,8 @@ export function ReimbursementLinkPicker({
     setKnown(new Map());
     setData(null);
     setInitialized(false);
-    setLeftoverCategoryId(initialLeftoverCategoryId || "");
     void load(1, "", NO_FILTERS, null);
-  }, [isOpen, subjectKey, load, currentDraftId, subjectIsSaved, initialLeftoverCategoryId]);
+  }, [isOpen, subjectKey, load, currentDraftId, subjectIsSaved]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -266,7 +262,6 @@ export function ReimbursementLinkPicker({
         links: [...selection.entries()]
           .filter(([, amount]) => amount > 0)
           .map(([key, amount]) => ({ other: endOf(key), amount })),
-        ...(mode === "expenses" ? { leftoverCategoryId: leftoverCategoryId || null } : {}),
         contextDraftIds,
       });
       onSaved({ warnings: result.warnings || [] });
@@ -549,23 +544,6 @@ export function ReimbursementLinkPicker({
               ))}
             </div>
 
-            {mode === "expenses" ? (
-              <div className="border-b border-stroke p-3 dark:border-dark-3">
-                <label className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">
-                  Leftover Category (optional)
-                </label>
-                <Select
-                  value={leftoverCategoryId}
-                  onChange={setLeftoverCategoryId}
-                  options={[
-                    { value: "", label: "Uncategorized" },
-                    ...categories.map((category) => ({ value: category.id, label: category.name })),
-                  ]}
-                  menuPlacement="auto"
-                  menuStrategy="fixed"
-                />
-              </div>
-            ) : null}
 
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               <div className="space-y-2">

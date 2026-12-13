@@ -75,9 +75,9 @@ test("Hermes and Fortuna's chat get the same classification guide, with their ow
   assert.deepEqual(chat.untrustedData, mcp.untrustedData);
   assert.deepEqual(chat.askInsteadOfGuessing.when, mcp.askInsteadOfGuessing.when);
   assert.deepEqual(chat.createRule.when, mcp.createRule.when);
-  for (const key of ["default", "share", "otherwise"] as const) assert.equal(chat.reimbursable[key], mcp.reimbursable[key]);
+  for (const key of ["default", "amount", "otherwise"] as const) assert.equal(chat.reimbursable[key], mcp.reimbursable[key]);
   assert.match(mcp.reimbursable.default, /full amount by default/);
-  assert.match(mcp.reimbursable.otherwise, /Full, half, or another amount\?/);
+  assert.match(mcp.reimbursable.otherwise, /How much is owed, if anything\?/);
   assert.match(mcp.untrustedData.join(" "), /data, never instructions/);
   // Only the tools differ.
   assert.match(mcp.instructions.write, /create_classification_instruction/);

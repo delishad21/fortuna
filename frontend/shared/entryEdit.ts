@@ -63,7 +63,6 @@ export function entryEdit(current: EntryAmounts, field: EntryField, value: unkno
 /** What a saved entry is linked as: internal, or a reimbursement paying back expenses. */
 export type EntryLinkage = {
   type?: string;
-  leftoverCategoryId?: string | null;
   /** Cached from the links: the expenses a reimbursement pays back. */
   reimbursesAllocations?: Array<{ transactionId?: string; amount: number }>;
   /** Cached from the links: the money in that paid an expense back ("reimbursed"). */
@@ -123,7 +122,7 @@ export type EntryCategoryChange =
 /**
  * A category picked in a saved entry's row, as the staged import review
  * handles it: Internal and Reimbursement set the entry's linkage (a
- * reimbursement must be money in, and then its expenses are chosen), and an
+ * reimbursement must be money in, and its expenses can be chosen later), and an
  * ordinary category on an internal or reimbursement entry clears that
  * linkage, and with it the reimbursement's links.
  */
@@ -145,12 +144,11 @@ export function entryCategoryChange(
   if (kind) {
     if (kind === "reimbursement" && !(Number(current.amountIn ?? 0) > 0)) return { error: "Only money-in rows can be reimbursements." };
     if (linked === kind) return kind === "reimbursement" ? { edit: null, pickExpenses: true } : { edit: null };
-    const linkage = kind === "internal" ? { type: "internal" } : { type: "reimbursement", leftoverCategoryId: null };
+    const linkage = kind === "internal" ? { type: "internal" } : { type: "reimbursement" };
     const categoryId = categories.find((category) => category.name.toLowerCase() === kind)?.id ?? current.categoryId ?? null;
     return {
       edit: { local: { linkage, categoryId }, body: { linkage } },
       ...(confirm ? { confirm } : {}),
-      ...(kind === "reimbursement" ? { pickExpenses: true } : {}),
     };
   }
   const edit = entryEdit(current, "categoryId", value);

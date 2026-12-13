@@ -918,7 +918,7 @@ test("approval previews are readable for bulk edits, reimbursements and rules", 
   await expect(reimbursement.getByText("Pays back")).toBeVisible();
   await expect(reimbursement.getByText("Team dinner")).toBeVisible();
   await expect(reimbursement.getByText("SGD 25.00")).toBeVisible();
-  await expect(reimbursement.getByText("Gifts")).toBeVisible();
+  await expect(reimbursement.getByText("Gifts")).not.toBeVisible();
   expect(await dialog.textContent()).not.toMatch(/[{}]|"type"/);
   await page.screenshot({ path: "/tmp/fortuna-approval-edits.png" });
   await dialog.getByRole("button", { name: "Close" }).first().click();

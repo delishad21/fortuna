@@ -902,7 +902,7 @@ export function TransactionsClient({
             onClick={(event) => event.stopPropagation()}
           >
             <h3 className="mb-1 text-base font-semibold text-dark dark:text-white">
-              Paid for someone ({selectedIds.size} selected)
+              Reimbursable ({selectedIds.size} selected)
             </h3>
             <p className="mb-4 text-xs text-dark-5 dark:text-dark-6">
               They keep their categories. Money in, internal transfers and reimbursements are skipped.

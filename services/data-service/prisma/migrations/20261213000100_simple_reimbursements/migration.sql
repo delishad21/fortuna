@@ -54,19 +54,15 @@ UPDATE "transactions"
 SET "reimbursement_resolved_at" = NOW()
 WHERE "linkage"->>'type' = 'reimbursement'
   AND NULLIF("linkage"->>'leftoverCategoryId', '') IS NOT NULL;
--- and money in left unlinked (wholly or partly) before the old tab's 120-day
--- window was never offered for linking again: the app counted the rest as
--- "Reimbursement Leftover" income. Fully linked ones and every reimbursable
--- the old tab still showed as owed stay as they are (open or covered).
-UPDATE "transactions" t
-SET "reimbursement_resolved_at" = NOW()
-WHERE t."linkage"->>'type' = 'reimbursement'
-  AND t."reimbursement_resolved_at" IS NULL
-  AND t."date" < NOW() - INTERVAL '120 days'
-  AND COALESCE(t."amount_in", 0) - COALESCE((
-    SELECT SUM(l."amount") FROM "reimbursement_links" l
-    WHERE l."reimbursement_transaction_id" = t."id" AND l."expense_transaction_id" IS NOT NULL
-  ), 0) > 0.005;
+-- Fully allocated rows close through their links and reopen if unlinked.
+
+CREATE TABLE "reimbursement_draft_leftovers_legacy" AS
+SELECT r."id", r."current_payload"->'linkage' AS linkage
+FROM "import_draft_rows" r JOIN "import_drafts" d ON d."id" = r."draft_id"
+WHERE d."mode" = 'main'
+  AND d."status" NOT IN ('committed', 'discarded', 'expired')
+  AND jsonb_typeof(r."current_payload"->'linkage') = 'object'
+  AND (r."current_payload"->'linkage') ?| ARRAY['leftoverAmount', 'leftoverCategoryId'];
 
 -- The leftover fields leave the linkage cache (saved rows and open staged rows).
 UPDATE "transactions"
@@ -75,12 +71,8 @@ WHERE jsonb_typeof("linkage") = 'object' AND "linkage" ?| ARRAY['leftoverAmount'
 
 UPDATE "import_draft_rows" r
 SET "current_payload" = jsonb_set(r."current_payload", '{linkage}', (r."current_payload"->'linkage') - 'leftoverAmount' - 'leftoverCategoryId')
-FROM "import_drafts" d
-WHERE d."id" = r."draft_id"
-  AND d."mode" = 'main'
-  AND d."status" NOT IN ('committed', 'discarded', 'expired')
-  AND jsonb_typeof(r."current_payload"->'linkage') = 'object'
-  AND (r."current_payload"->'linkage') ?| ARRAY['leftoverAmount', 'leftoverCategoryId'];
+FROM "reimbursement_draft_leftovers_legacy" old
+WHERE old."id" = r."id";
 
 -- The people list and shares go.
 ALTER TABLE "transactions" DROP CONSTRAINT IF EXISTS "transactions_reimbursable_person_id_fkey";

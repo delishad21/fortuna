@@ -7,7 +7,7 @@ import { getTransaction } from "@/app/actions/transactions";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency } from "@/components/analytics/parts";
 import { ReimbursableEditor } from "./ReimbursableEditor";
-import { describeShare, flagFromRow, type ReimbursableFlag } from "@/lib/reimbursables";
+import { flagFromRow, type ReimbursableFlag } from "@/lib/reimbursables";
 
 /**
  * A transaction's reimbursable flag in its details: who it was paid for and
@@ -28,8 +28,8 @@ export function ReimbursableSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-dark-5 dark:text-dark-6">
           {flag
-            ? `For ${flag.person || "someone"} · owes ${describeShare(flag.share)} (${formatCurrency(flag.owed)})${flag.note ? ` · ${flag.note}` : ""}`
-            : "Not paid for anyone"}
+            ? `Reimbursable · ${formatCurrency(flag.owed)}${flag.note ? ` · ${flag.note}` : ""}`
+            : "Not reimbursable"}
         </p>
         {!editing ? (
           <Button type="button" size="sm" variant="secondary" leftIcon={<HandCoins className="h-4 w-4" />} onClick={() => setEditing(true)}>

@@ -265,7 +265,8 @@ test("syncing a trip reimbursement links the bank credit and unlinking restores 
       assert.equal(Number(link.amount), 150);
       const synced = await db.transaction.findUniqueOrThrow({ where: { id: payback.id } });
       assert.equal((synced.linkage as any).detectionReason, "trip_sync");
-      assert.equal((synced.linkage as any).leftoverAmount, 0);
+      assert.equal((synced.linkage as any).leftoverAmount, undefined);
+      assert.equal((synced.linkage as any).reimbursesAllocations[0].amount, 150);
 
       await TripRepository.clearTripEntryLinkage(user.id, trip.id, refundEntry.id);
       const released = await db.transaction.findUniqueOrThrow({ where: { id: payback.id } });

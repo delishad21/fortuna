@@ -14,6 +14,7 @@ import {
   Group,
   Input,
   ListItem,
+  money,
   notice,
   Pill,
   plural,
@@ -392,7 +393,6 @@ export function ReviewScreen({ navigation }: any) {
       subject: { transactionId: entry.id },
       mode,
       title: entry.label || entry.description,
-      leftoverCategoryId: entry.linkage?.leftoverCategoryId ?? null,
     });
   const reload = async () => {
     await Promise.all([queue.reload(), counts.reload(), accounts.reload()]);
@@ -571,7 +571,8 @@ export function ReviewScreen({ navigation }: any) {
                     <>
                       {(entryAccount?.name || item.account) && <Pill label={`${entryAccount?.name || item.account}${item.card?.last4 ? ` ·· ${item.card.last4}` : ""}`} />}
                       {!!item.reimbursementProposal && <Pill tone="purple" label="Looks like a repayment" />}
-                      {!!item.reimbursable && <Pill tone="purple" label={`For ${item.reimbursable.person || "someone"}`} />}
+                      {!!item.reimbursementResolvedAt && <Pill tone="purple" label="Resolved manually" />}
+                      {!!item.reimbursable && <Pill tone="purple" label={`Reimbursable · ${money(item.reimbursable.owed)} ${item.reimbursable.note || ""}`} />}
                       {item.reviewReasons.map((r) => (
                         <Pill key={r} label={REVIEW_REASON_LABELS[r] || r} tone="amber" />
                       ))}
@@ -636,6 +637,7 @@ export function ReviewScreen({ navigation }: any) {
       />
       <ReimbursableSheet
         visible={reimbursing}
+        current={chosen.length === 1 ? chosen[0].reimbursable : null}
         ids={chosen.map((e) => e.id)}
         amountOut={chosen.length === 1 ? Number(chosen[0].amountOut || 0) : undefined}
         onClose={() => setReimbursing(false)}

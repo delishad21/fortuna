@@ -214,18 +214,18 @@ Scopes (Settings → API Tokens, web or phone):
 - Statement drafts: `validate_import_draft` returns `accountQuestions` for
   identifiers Fortuna doesn't know; `answer_draft_account_question` places one
   (add the card, link it, or create the account) once the user has chosen.
-- Reimbursable spending (money out paid for someone who pays it back; it
-  keeps its category): `get_outstanding_reimbursements` and
-  `list_reimbursement_people` (`transactions:review` or `analytics:read`:
-  what each person owes, in total and per month, with the open items),
-  `set_reimbursable` (by ids, or by a search with `preview` first and then
-  `confirmed: true`; in full unless a `share` is given) and
-  `unset_reimbursable`, `add_reimbursement_person` /
-  `update_reimbursement_person`, `get_reimbursement_link_proposals` and
-  `confirm_reimbursement_links` (links a repayment to the items it pays back;
-  review entries carry the same `reimbursementProposal`),
-  `get_reimbursable_backfill` (read-only) and `apply_reimbursable_backfill`
-  (`confirmed: true`). Routes: `/api/agent/reimbursables/*`.
+- Expenses keep their category. Use `set_reimbursable` with `ids`, optional
+  `amount` owed per expense (defaults to full) and optional free-text `note`.
+  For a search use `preview` first, then `confirmed: true`. Use
+  `unset_reimbursable` to clear the flag. For money in, correct the
+  transaction type to `reimbursement` (reserved category Reimbursement).
+- `get_outstanding_reimbursements` returns Owed to me and Unused money in
+  with outstanding amounts. Linking is optional: use
+  `get_reimbursement_link_proposals`, then `confirm_reimbursement_links`
+  with approved allocations, or `unlink_reimbursement` to remove links.
+  `resolve_reimbursements` with `ids` hides rows without changing links;
+  pass `resolved: false` to undo. Reads require transactions:review or
+  analytics:read; writes require transactions:review. Routes: `/api/agent/reimbursables/*`.
 
 ### HTTP endpoints
 
@@ -317,7 +317,7 @@ optional, without `externalId`):
     "confidence": 0.9,
     "precedentIds": ["cm…", "cm…"]
   },
-  "questions": [{ "field": "reimbursable", "prompt": "Shared with Madeline?", "options": ["Full", "Half", "Not shared"] }],
+  "questions": [{ "field": "reimbursable", "prompt": "Amount owed?", "options": ["Full", "No"], "allowOther": true, "context": { "note": "Madeline" } }],
   "metadata": { "notification": "You spent SGD 6.80 at KOPITIAM BEDOK" }
 }
 ```

@@ -26,8 +26,6 @@ import {
  */
 
 const MAX_SET = 500;
-/** Resolved rows listed on the tab, newest first, so a resolve can be undone. */
-const RESOLVED_SHOWN = 30;
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -209,7 +207,6 @@ async function resolvedRows(userId: string) {
     where: { userId, reimbursementResolvedAt: { not: null } },
     include: { category: true },
     orderBy: [{ reimbursementResolvedAt: "desc" }, { date: "desc" }],
-    take: RESOLVED_SHOWN,
   });
   const links = await savedLinks(userId, rows.map((row) => row.id));
   const lists = reimbursementLists({
@@ -635,4 +632,3 @@ export async function unlinkRepayment(userId: string, transactionId: string, act
     return { removed: existing.length };
   });
 }
-

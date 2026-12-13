@@ -110,14 +110,6 @@ function Linkage({
           )}
         </View>
       ))}
-      {view.leftover && (
-        <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-          <Txt muted size={12}>
-            Leftover goes to
-          </Txt>
-          <Chip value={view.leftover} />
-        </View>
-      )}
     </View>
   );
 }

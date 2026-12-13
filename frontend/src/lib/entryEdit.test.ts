@@ -39,19 +39,18 @@ const CATEGORIES = [
   { id: "c-reimb", name: "Reimbursement" },
 ];
 
-test("Reimbursement on money in marks the entry and asks for its expenses", async () => {
+test("Reimbursement on money in marks the entry without opening the picker", async () => {
   const { entryCategoryChange } = await import("./entryEdit");
   assert.deepEqual(entryCategoryChange({ amountIn: 30, categoryId: "food" }, "c-reimb", CATEGORIES), {
     edit: {
-      local: { linkage: { type: "reimbursement", leftoverCategoryId: null }, categoryId: "c-reimb" },
-      body: { linkage: { type: "reimbursement", leftoverCategoryId: null } },
+      local: { linkage: { type: "reimbursement" }, categoryId: "c-reimb" },
+      body: { linkage: { type: "reimbursement" } },
     },
-    pickExpenses: true,
   });
   // The placeholder the table uses when the user has no Reimbursement category yet.
   const placeholder = entryCategoryChange({ amountIn: 30 }, "__reimbursement__", [{ id: "food", name: "Food" }]);
-  assert.ok(!("error" in placeholder) && placeholder.pickExpenses);
-  assert.deepEqual(!("error" in placeholder) && placeholder.edit?.body, { linkage: { type: "reimbursement", leftoverCategoryId: null } });
+  assert.ok(!("error" in placeholder) && !placeholder.pickExpenses);
+  assert.deepEqual(!("error" in placeholder) && placeholder.edit?.body, { linkage: { type: "reimbursement" } });
   // Already one: nothing to save, straight to its expenses.
   assert.deepEqual(entryCategoryChange({ amountIn: 30, linkage: { type: "reimbursement" } }, "c-reimb", CATEGORIES), {
     edit: null,

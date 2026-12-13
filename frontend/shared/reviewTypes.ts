@@ -176,7 +176,7 @@ export interface ReviewEntry {
   entrySource: EntrySource;
   reconciled: boolean;
   reviewStatus: ReviewStatus;
-  linkage?: { type?: string; leftoverCategoryId?: string | null } | null;
+  linkage?: { type?: string } | null;
   reviewReasons: ReviewReason[];
   reviewedAt: string | null;
   classification: EntryClassification | null;
@@ -188,6 +188,7 @@ export interface ReviewEntry {
   /** The past entries the decision was based on (the queue only). */
   precedents?: ReviewPrecedent[];
   /** Paid for someone who pays it back: who, and what they owe. */
+  reimbursementResolvedAt?: string | null;
   reimbursable?: ReimbursableFlag | null;
   /** Money in that looks like a repayment: the items it would pay back, to confirm. */
   reimbursementProposal?: RepaymentProposal | null;

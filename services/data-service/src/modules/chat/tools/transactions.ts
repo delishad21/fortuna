@@ -26,7 +26,6 @@ const linkage = z
     type: z.enum(["internal", "reimbursement"]),
     reimbursesAllocations: z.array(allocation).max(100).optional(),
     // Retired; accepted from proposals made before Mark resolved, and dropped when saved.
-    leftoverCategoryId: idSchema.nullable().optional(),
   })
   .strict()
   .nullable();
@@ -472,8 +471,6 @@ export class TransactionActions implements ActionHandler {
         if (a?.transactionId) linked.add(String(a.transactionId));
         if (a?.stagedRowId) staged.add(String(a.stagedRowId));
       }
-      if (linkage?.leftoverCategoryId)
-        categoryIds.add(String(linkage.leftoverCategoryId));
     }
     const summary = (t: any) => ({
       id: t.id,

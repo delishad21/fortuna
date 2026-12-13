@@ -44,7 +44,6 @@ export const reviewPatch = z
           .max(100)
           .optional(),
         // Retired; accepted from older clients and dropped when saved.
-        leftoverCategoryId: idSchema.nullable().optional(),
         autoDetected: z.boolean().optional(),
         detectionReason: z.string().max(2000).optional(),
       })

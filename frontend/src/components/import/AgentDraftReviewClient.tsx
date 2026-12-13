@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Bot, Check, GitCompare, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
+import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
+import { flagFromRow } from "@/lib/reimbursables";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
 import {
@@ -89,13 +91,13 @@ export function AgentDraftReviewClient({
     draftId: string;
     rowId: string;
     title: string;
-    leftoverCategoryId: string | null;
     mode: "expenses" | "reimbursements";
   }>(null);
   // "New category" was pressed: from this row's category picker, or from nowhere in particular.
   const [newCategoryFor, setNewCategoryFor] = useState<null | {
     row: { draftId: string; rowId: string } | null;
   }>(null);
+  const [editingOwed, setEditingOwed] = useState<string | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
 
   useEffect(() => {
@@ -366,7 +368,7 @@ export function AgentDraftReviewClient({
     }
   };
 
-  /** Mark the row as a reimbursement if needed, then choose what it pays back. */
+  /** Mark the row first; a second click edits its optional links. */
   const openReimbursement = async (globalIndex: number) => {
     const item = flatRows[globalIndex];
     if (!item) return;
@@ -378,33 +380,13 @@ export function AgentDraftReviewClient({
       return;
     }
     if (payload.linkage?.type !== "reimbursement") {
-      setBusy(true);
-      try {
-        await rowUpdateQueuesRef.current.get(`${draftId}:${rowId}`)?.catch(() => undefined);
-        const latest = (await getAgentDraft(draftId)).draft as Draft;
-        const latestRow = latest.rows.find((row) => String(row.id) === rowId);
-        if (!latestRow) return;
-        await updateAgentDraftRow(draftId, rowId, {
-          expectedVersion: latestRow.version,
-          currentPayload: {
-            ...latestRow.currentPayload,
-            linkage: { type: "reimbursement", leftoverCategoryId: null },
-          },
-          reviewStatus: "edited",
-        });
-        replaceDraft(draftId, (await getAgentDraft(draftId)).draft as Draft);
-      } catch (error) {
-        setMessage(error instanceof Error ? error.message : "Could not mark the row");
-        return;
-      } finally {
-        setBusy(false);
-      }
+      updateField(globalIndex, "linkage", { type: "reimbursement" });
+      return;
     }
     setLinkPicker({
       draftId,
       rowId,
       title: String(payload.label || payload.description || "Reimbursement"),
-      leftoverCategoryId: payload.linkage?.leftoverCategoryId ?? null,
       mode: "expenses",
     });
   };
@@ -417,7 +399,6 @@ export function AgentDraftReviewClient({
       draftId: String(item.draft.id),
       rowId: String(item.row.id),
       title: String(payload.label || payload.description || "Expense"),
-      leftoverCategoryId: null,
       mode: "reimbursements",
     });
   };
@@ -627,8 +608,33 @@ export function AgentDraftReviewClient({
         renderExpandedActions={(index) => {
           const item = flatRows[index];
           if (!item) return null;
+          const payload = item.row.currentPayload;
+          const flag = flagFromRow(payload);
           return (
             <div className="space-y-3">
+              {item.draft.mode === "main" && Number(payload.amountOut) > 0 && payload.linkage?.type !== "internal" && (
+                editingOwed === item.row.id ? (
+                  <ReimbursableEditor current={flag} amountOut={Number(payload.amountOut)} disabled={busy}
+                    onCancel={() => setEditingOwed(null)}
+                    onSave={async ({ amount, note }) => {
+                      updateRow(index, latest => ({
+                        currentPayload: { ...latest.currentPayload, reimbursable: true, reimbursableAmount: amount ?? null, reimbursableNote: note },
+                      }));
+                      setEditingOwed(null);
+                    }}
+                    onClear={flag ? async () => {
+                      updateRow(index, latest => ({
+                        currentPayload: { ...latest.currentPayload, reimbursable: false, reimbursableAmount: null, reimbursableNote: null },
+                      }));
+                      setEditingOwed(null);
+                    } : undefined}
+                  />
+                ) : (
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditingOwed(item.row.id)}>
+                    {flag ? "Reimbursable · " + flag.owed.toFixed(2) + " " + (flag.note || "") : "Reimbursable…"}
+                  </Button>
+                )
+              )}
               {(item.row.review?.reasons || []).map((reason: string) => (
                 <p key={reason} className="text-sm text-primary">
                   {reason}
@@ -747,7 +753,6 @@ export function AgentDraftReviewClient({
           currentDraftId={linkPicker.draftId}
           contextDraftIds={drafts.map((draft) => String(draft.id))}
           categories={linkPicker.mode === "expenses" ? categories : undefined}
-          initialLeftoverCategoryId={linkPicker.leftoverCategoryId}
           onClose={() => setLinkPicker(null)}
           onSaved={async ({ warnings }) => {
             setLinkPicker(null);

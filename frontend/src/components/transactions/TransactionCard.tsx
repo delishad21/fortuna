@@ -99,7 +99,8 @@ export interface TransactionCardTransaction {
   /** Short warning shown as a badge under the description. */
   notice?: string;
   /** Paid for someone who pays it back. */
-  reimbursablePerson?: { id: string; name: string } | null;
+  reimbursable?: boolean;
+  reimbursementResolvedAt?: string | null;
   metadata?: Record<string, any>;
   linkage?: TransactionLinkage | null;
   accentColor?: string;
@@ -364,9 +365,9 @@ export function TransactionCard({
                   />
                 )}
                 {toReview && <ReviewBadge reasons={transaction.reviewReasons} />}
-                {transaction.reimbursablePerson ? (
+                {transaction.reimbursable || transaction.reimbursementResolvedAt ? (
                   <span className="inline-flex items-center rounded border border-stroke px-1.5 py-px text-[11px] text-dark-5 dark:border-dark-3 dark:text-dark-6">
-                    For {transaction.reimbursablePerson.name}
+                    {transaction.reimbursementResolvedAt ? "Resolved manually" : "Reimbursable"}
                   </span>
                 ) : null}
               </div>

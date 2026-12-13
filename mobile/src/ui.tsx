@@ -2198,8 +2198,8 @@ export function TransactionRow({
   if (item.linkage?.type === "reimbursement" && !tripEntry) badges.push({ label: "Reimbursement", tone: "green" });
   if (item.linkage?.reimbursedByAllocations?.length) badges.push({ label: "Reimbursed", tone: "green" });
   if (item.metadata?.sourceDetached) badges.push({ label: "Bank row removed", tone: "red" });
-  const paidFor = !tripEntry && (item.reimbursablePerson?.name || item.reimbursable?.person);
-  if (paidFor) badges.push({ label: `For ${paidFor}`, tone: "purple" });
+  if (!tripEntry && item.reimbursable) badges.push({ label: "Reimbursable", tone: "purple" });
+  if (!tripEntry && item.reimbursementResolvedAt) badges.push({ label: "Resolved manually", tone: "purple" });
   if (!tripEntry && item.reviewStatus === "to_review") badges.unshift({ label: "To review", tone: "amber" });
   // A foreign purchase whose SGD amount is Fortuna's estimate, or not known yet.
   const foreign = !tripEntry && item.originalCurrency && item.originalAmount != null;

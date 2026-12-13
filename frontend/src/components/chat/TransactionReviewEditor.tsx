@@ -476,7 +476,6 @@ export function TransactionReviewEditor({
                 update(i, "linkage", {
                   type: "reimbursement",
                   reimbursesAllocations: [],
-                  leftoverCategoryId: null,
                 });
             }}
             onAddCategoryClick={() =>
@@ -542,8 +541,6 @@ export function TransactionReviewEditor({
                         reimbursesAllocations: items
                           .filter((item) => Number(item.amount) > 0)
                           .map(toAllocation),
-                        leftoverCategoryId:
-                          row.value.linkage.leftoverCategoryId ?? null,
                       });
                     const linkedIds = new Set(
                       allocations.map(allocationTarget),
@@ -641,7 +638,7 @@ export function TransactionReviewEditor({
                           </select>
                         </label>
                         <p className="text-xs text-dark-5">
-                          What isn&apos;t linked stays as leftover. Links are
+                          Linking is optional. Links are
                           checked when saved: an expense can&apos;t be paid back
                           more than its amount.
                         </p>

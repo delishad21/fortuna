@@ -109,7 +109,6 @@ export type LinkageView = {
     summary: LinkedSummary | null;
     staged: boolean;
   }>;
-  leftover: CategoryChip | null;
 };
 /** Turn a linkage object into words and resolved linked transactions. */
 export function linkageView(
@@ -153,12 +152,6 @@ export function linkageView(
         staged,
       };
     }),
-    leftover: linkage?.leftoverCategoryId
-      ? references.categories?.[linkage.leftoverCategoryId] || {
-          name: "Another category",
-          color: null,
-        }
-      : null,
   };
 }
 

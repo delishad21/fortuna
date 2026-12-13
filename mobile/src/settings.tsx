@@ -144,7 +144,7 @@ export function SettingsScreen({ navigation }: any) {
           <ListItem
             icon="cash-outline"
             title="Reimbursements"
-            subtitle="What people you pay for owe you"
+            subtitle="Owed to me and unused money in"
             onPress={() => navigation.navigate("Reimbursements")}
           />
           <ListItem

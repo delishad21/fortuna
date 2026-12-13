@@ -38,11 +38,6 @@ const pageConfig: Record<
   "/reimbursements": {
     title: "Reimbursements",
   },
-  "/reimbursements/backfill": {
-    title: "Review past items",
-    showBack: true,
-    backHref: "/reimbursements",
-  },
   "/categories": {
     title: "Categories",
   },
