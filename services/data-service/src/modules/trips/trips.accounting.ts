@@ -504,6 +504,9 @@ export function tripMoney(rows: Array<{
       else bankReturns += amount;
     } else if (row.type === "reimbursement") {
       totalReimbursed += amount;
+      // Cash repaid into a wallet is money back, and it also refills the wallet:
+      // whatever happens to that cash next (spent, returned, carried) is counted then.
+      if (row.wallet) inputs.push({ id, label, amount, kind: "Repaid into wallet" });
     }
   }
   const totalInputs = round(inputs.reduce((sum, input) => sum + input.amount, 0));

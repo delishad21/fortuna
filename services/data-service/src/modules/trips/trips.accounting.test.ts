@@ -15,6 +15,7 @@ import {
   toCurrency,
   validateFundingOutFeeCurrency,
   validateFundingInBankMatch,
+  tripMoney,
 } from "./trips.accounting";
 
 describe("trip accounting helpers", () => {
@@ -522,6 +523,37 @@ describe("trip accounting helpers", () => {
         }),
         150,
       );
+    });
+  });
+
+  describe("tripMoney", () => {
+    const row = (over: Partial<Parameters<typeof tripMoney>[0][number]>) => ({
+      id: Math.random().toString(), label: "", type: "spending", source: "manual", wallet: null,
+      bank: null, destination: null, amount: 0, owed: 0, linkedRefund: 0, settled: 0, ...over,
+    });
+
+    it("counts cash repaid into a wallet once, whether it is returned or spent", () => {
+      const topUp = row({ type: "funding_in", wallet: "w", bank: "b1", amount: 100 });
+      const dinner = row({ type: "spending", wallet: "w", amount: 100 });
+      const repaid = row({ type: "reimbursement", wallet: "w", amount: 50 });
+      const returned = tripMoney([topUp, dinner, repaid,
+        row({ type: "funding_out", wallet: "w", destination: "bank", amount: 50 })]);
+      assert.equal(returned.netTripCost, 50);
+      assert.equal(returned.moneyBack, 100);
+      const spent = tripMoney([topUp, dinner, repaid, row({ type: "spending", wallet: "w", amount: 50 })]);
+      assert.equal(spent.netTripCost, 100);
+      assert.equal(spent.totalSpent, 150);
+    });
+
+    it("never counts wallet spending as an input", () => {
+      const totals = tripMoney([
+        row({ type: "funding_in", wallet: "w", bank: "b1", amount: 500 }),
+        row({ type: "spending", wallet: "w", amount: 200 }),
+        row({ type: "spending", bank: "b2", amount: 300 }),
+      ]);
+      assert.equal(totals.totalInputs, 800);
+      assert.equal(totals.totalSpent, 500);
+      assert.equal(totals.netTripCost, 800);
     });
   });
 });

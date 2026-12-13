@@ -6439,7 +6439,7 @@ export class TripRepository {
             ${normalizedFundingOut?.feeAmount ?? null},
             ${normalizedFundingOut?.feeCurrency ?? null},
             ${resolvedType === "spending" ? item?.categoryId ?? null : null},
-            ${wallet?.id ?? null},
+            NULL,
             ${resolvedType === "settlement" ? item?.counterpartyId ?? null : null},
             ${metadataPayload},
             NOW()
