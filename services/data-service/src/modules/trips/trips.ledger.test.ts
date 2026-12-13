@@ -727,3 +727,91 @@ test("shared trips: members keep their own ledgers, shares become IOUs, and sett
       assert.equal(kidTripAfter.groupId, null, "other members keep a personal copy");
     }),
   ));
+
+for (const order of ["bank first", "statement first", "unused debit"] as const) {
+  test(`wallet top-ups count once (${order}), including on re-import`, () =>
+    withChatDb(db => withDatabase(db, async () => {
+      const { user, trip, wallet } = await seed(db);
+      const card = await wallet("My card", "SGD");
+      const provider = order === "bank first" ? "YouTrip" : "Revolut";
+      const date = "2026-09-02";
+      const debit = () => db.transaction.create({ data: {
+        userId: user.id, date: new Date(date), description: provider, accountIdentifier: "DBS", amountOut: 100,
+      } });
+      const link = (bankTransactionId: string) => TripRepository.createFunding(user.id, {
+        tripId: trip.id, walletId: card.id, sourceType: "bank_wallet_topup", bankTransactionId,
+        sourceCurrency: "SGD", sourceAmount: 100, destinationCurrency: "SGD", destinationAmount: 100,
+      });
+      const upload = () => TripRepository.importTripSpendings(user.id, trip.id, card.id,
+        provider.toLowerCase() + "_statement", [{
+          date, description: "Top up", amountIn: 100,
+          metadata: { transactionType: "topup", currency: "SGD", provider },
+        }]);
+      const bank = order === "statement first" ? null : await debit();
+      if (order === "bank first") await link(bank!.id);
+      await upload();
+      const id = bank?.id ?? (await debit()).id;
+      if (order === "statement first") await link(id);
+      assert.equal((await upload()).skippedDuplicates, 1);
+      const rows = await db.tripFunding.findMany({ where: { tripId: trip.id } });
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].bankTransactionId, id);
+      assert.equal(rows[0].walletId, card.id);
+      assert.equal((await TripRepository.getTripWalletSummaries(user.id, trip.id))[0].balances[0].amount, 100);
+    })));
+}
+
+test("wallet statements include both trip boundaries and leave home balances out", () =>
+  withChatDb(db => withDatabase(db, async () => {
+    const { user, trip } = await seed(db);
+    await db.trip.update({ where: { id: trip.id }, data: { endDate: new Date("2026-09-05") } });
+    const rows = ["2026-08-31", "2026-09-01", "2026-09-05", "2026-09-06"].map(date => ({
+      description: "Coffee", date, amountOut: 5, balance: 400, metadata: { currency: "SGD" },
+    }));
+    const result = await TripRepository.importTripSpendings(user.id, trip.id, null, "youtrip_statement", rows);
+    assert.equal(result.importedSpendings, 2);
+    assert.equal(result.skipped, 2);
+    assert.equal(result.importedFundings, 0);
+  })));
+
+test("cash counts adjust both ways at average cost and leave a count history", () =>
+  withChatDb(db => withDatabase(db, async () => {
+    const { user, trip, wallet, fund } = await seed(db);
+    const cash = await wallet("Cash", "USD");
+    await fund(cash.id, 130, 100);
+    await fund(cash.id, 150, 100);
+    const count = (n: number) => TripRepository.recordCashCount(user.id, trip.id, cash.id, n);
+    const first = await count(190);
+    const entry = await db.tripEntry.findUniqueOrThrow({ where: first, include: { category: true } });
+    assert.equal(entry.type, "adjustment");
+    assert.equal(entry.category?.name, "Unaccounted cash");
+    assert.equal(Number(entry.baseAmount), 14);
+    await assert.rejects(count(190), /already matches/);
+    await count(195);
+    const [summary] = await TripRepository.getTripWalletSummaries(user.id, trip.id);
+    assert.equal(summary.balances[0].amount, 195);
+    assert.deepEqual(summary.lastCount, { recorded: 190, counted: 195, difference: 5 });
+    assert.equal((await TripRepository.getTripAnalytics(user.id, trip.id)).totals.totalSpent, 7);
+    await count(0);
+    assert.equal((await TripRepository.getTripWalletSummaries(user.id, trip.id))[0].balances[0].amount, 0);
+  })));
+
+test("return to bank removes local cash once and uses the actual SGD proceeds", () =>
+  withChatDb(db => withDatabase(db, async () => {
+    const { user, trip, wallet, fund } = await seed(db);
+    const cash = await wallet("Cash", "USD");
+    await fund(cash.id, 140, 100);
+    const credit = await db.transaction.create({ data: {
+      userId: user.id, date: new Date("2026-09-05"), description: "Money changer", amountIn: 65, accountIdentifier: "DBS",
+    } });
+    const convert = (localAmount: number) => TripRepository.createTripEntry(user.id, trip.id, {
+      walletId: cash.id, type: "funding_out", date: credit.date, description: credit.description,
+      localCurrency: "USD", localAmount, fundingOut: { destinationType: "bank", bankTransactionId: credit.id },
+    });
+    await assert.rejects(convert(101), /available/);
+    const entry = await convert(50);
+    await assert.rejects(convert(50), /already part/);
+    assert.equal((await db.tripEntry.findUniqueOrThrow({ where: entry })).sourceTransactionId, credit.id);
+    assert.equal((await TripRepository.getTripWalletSummaries(user.id, trip.id))[0].balances[0].amount, 50);
+    assert.equal((await TripRepository.getTripAnalytics(user.id, trip.id)).totals.totalFundingOut, 65);
+  })));

@@ -1,3 +1,4 @@
+import { inTripPeriod } from "../../../frontend/shared/tripPeriod";
 import { TripCategoryChoice, useTripCategories } from "./category";
 import React, { useMemo, useState } from "react";
 import { FlatList, Pressable, TextInput, View } from "react-native";
@@ -120,7 +121,7 @@ export function TripImportScreen({ route, navigation }: any) {
   const read = async () => {
     setBusy(true);
     setMessage("");
-    const all: Row[] = [];
+    let all: Row[] = [];
     const failures: string[] = [];
     for (const file of files) {
       try {
@@ -137,6 +138,12 @@ export function TripImportScreen({ route, navigation }: any) {
     }
     setBusy(false);
     if (failures.length) setMessage(failures.join("\n"));
+    if (routed && all.length) {
+      const period = trip.data || route.params.trip;
+      if (!period?.startDate) return setMessage("Load trip dates before importing.");
+      all = all.filter(row => inTripPeriod(row.date, period));
+      if (!all.length) return setMessage("No statement rows fall within this trip.");
+    }
     if (!all.length) return;
     all.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     setRows(all);
@@ -217,7 +224,7 @@ export function TripImportScreen({ route, navigation }: any) {
     });
     setBusy(true);
     try {
-      const result = await call("commitReviewedTripImport", tripId, { walletId: routed ? null : walletId || null, parserId }, prepared, chosen);
+      const result = await call("commitReviewedTripImport", tripId, { walletId: walletId || null, parserId }, prepared, chosen);
       const parts = [
         result.importedSpendings && `${result.importedSpendings} spending`,
         result.importedReimbursements && `${result.importedReimbursements} reimbursements`,
@@ -247,7 +254,7 @@ export function TripImportScreen({ route, navigation }: any) {
         }
       >
         <Heading title="Import a statement" subtitle={trip.data?.name} />
-        <Banner tone="purple" icon="wallet-outline" message="Wallets are created automatically by provider and currency." />
+        <Banner tone="purple" icon="wallet-outline" message="Only trip dates are included for YouTrip and Revolut. Other currencies use their own provider wallets." />
         <Card>
           <State {...parsers} />
           <Choice
@@ -258,10 +265,10 @@ export function TripImportScreen({ route, navigation }: any) {
           />
           <Choice
             label="Wallet"
-            value={routed ? "" : walletId}
+            value={walletId}
             options={[
               { label: routed ? "Auto-routed by provider + currency" : "Auto-create / auto-detect", value: "" },
-              ...(routed ? [] : (wallets.data || []).map((w: any) => ({ label: `${w.name} · ${w.currency}`, value: w.id, color: w.color }))),
+              ...(wallets.data || []).map((w: any) => ({ label: `${w.name} · ${w.currency}`, value: w.id, color: w.color })),
             ]}
             onChange={setWalletId}
           />

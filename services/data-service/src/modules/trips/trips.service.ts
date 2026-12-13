@@ -428,6 +428,10 @@ export class TripService {
     return TripRepository.updateTripEntry(userId, tripId, entryId, input);
   }
 
+  static recordCashCount(...args: Parameters<typeof TripRepository.recordCashCount>) {
+    return TripRepository.recordCashCount(...args);
+  }
+
   static createTripEntry(
     userId: string,
     tripId: string,

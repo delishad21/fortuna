@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { inTripPeriod } from "../../../shared/tripPeriod";
 import { useRouter } from "next/navigation";
 import { parseFile } from "@/app/actions/parser";
 import { createCategory, type Category } from "@/app/actions/categories";
@@ -1091,7 +1092,7 @@ export function TripImportReviewClient({
         return;
       }
 
-      const allTransactions: ImportTransaction[] = [];
+      let allTransactions: ImportTransaction[] = [];
       parsedResults.forEach((parsed) => {
         const normalized = (parsed.transactions || []).map((tx) => {
           const metadata =
@@ -1145,6 +1146,10 @@ export function TripImportReviewClient({
         allTransactions.push(...normalized);
       });
 
+      if (isStatementWalletRouted) {
+        allTransactions = allTransactions.filter(row => inTripPeriod(row.date, trip));
+        if (!allTransactions.length) throw new Error("No statement rows fall within this trip.");
+      }
       allTransactions.sort(
         (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
       );
@@ -1319,7 +1324,7 @@ export function TripImportReviewClient({
       const result = await importTripSpendings(
         trip.id,
         {
-          walletId: isStatementWalletRouted ? null : importForm.walletId || null,
+          walletId: importForm.walletId || null,
           parserId: importForm.parserId,
         },
         selectedTransactions.map(({ transaction }) =>
@@ -1399,6 +1404,9 @@ export function TripImportReviewClient({
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
                     Target wallet
                   </label>
+                  {isStatementWalletRouted && (
+                    <p className="mb-2 text-xs">Only trip dates are included. Other currencies use their own provider wallets.</p>
+                  )}
                   <Select
                     value={importForm.walletId}
                     onChange={(value) =>
@@ -1406,12 +1414,11 @@ export function TripImportReviewClient({
                     }
                     className="w-full"
                     buttonClassName="w-full"
-                    disabled={isStatementWalletRouted}
                     options={[
                       {
                         value: "",
                         label: isStatementWalletRouted
-                          ? "Auto-routed by provider + currency"
+                          ? "Auto by provider and currency"
                           : "Auto-create / auto-detect",
                       },
                       ...wallets.map((wallet) => ({
@@ -2078,12 +2085,11 @@ export function TripImportReviewClient({
                       }
                       className="w-full"
                       buttonClassName="w-full"
-                      disabled={isStatementWalletRouted}
                       options={[
                         {
                           value: "",
                           label: isStatementWalletRouted
-                            ? "Auto-routed by provider + currency"
+                            ? "Auto by provider and currency"
                             : "Auto-create / auto-detect",
                         },
                         ...wallets.map((wallet) => ({

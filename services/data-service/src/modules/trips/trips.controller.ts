@@ -904,6 +904,12 @@ tripsRouter.post("/:id/entries", async (req: Request, res: Response) => {
     if (!tripId) {
       return res.status(400).json({ error: "Missing tripId" });
     }
+    if (req.body.type === "adjustment") {
+      const { userId, walletId, counted } = z.object({
+        userId: z.string(), walletId: z.string().min(1), counted: z.number().nonnegative(),
+      }).parse(req.body);
+      return res.json({ entry: await TripService.recordCashCount(userId, tripId, walletId, counted) });
+    }
     const input = TripEntryCreateSchema.parse(req.body);
     const entry = await TripService.createTripEntry(input.userId, tripId, {
       walletId: input.walletId ?? null,
