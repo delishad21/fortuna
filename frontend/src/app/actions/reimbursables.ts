@@ -2,7 +2,7 @@
 
 import { auth } from "@/lib/actionAuth";
 import { dataServiceRequest } from "@/lib/dataService";
-import type { ReimbursableInput, ReimbursementOverview } from "@/lib/reimbursables";
+import type { MatchOrder, ReimbursableInput, ReimbursementOverview, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
 
 async function userId() {
   const session = await auth();
@@ -17,7 +17,7 @@ const call = async <T>(path: string, method = "GET", body?: unknown) =>
   });
 
 export async function getOutstandingReimbursements() {
-  return call<ReimbursementOverview>("/overview?suggestions=false");
+  return call<ReimbursementOverview>("/overview");
 }
 
 export async function resolveReimbursement(id: string, resolved: boolean) {
@@ -32,10 +32,45 @@ export async function clearTransactionsReimbursable(ids: string[]) {
   return call<{ transactions: unknown[] }>("/clear", "POST", { ids });
 }
 
+export type ConfirmResult = {
+  warnings: string[];
+  linked: number;
+  rest: { amount: number; category: { id: string; name: string } | null } | null;
+};
+
+/**
+ * Links a repayment to what it pays back and marks it reviewed (unless
+ * markReviewed is false). replace makes these its only links;
+ * remainderCategoryId says what the rest is when they cover only part.
+ */
 export async function confirmRepaymentLinks(
   transactionId: string,
-  links: Array<{ transactionId: string; amount: number }>,
+  links: RepaymentLink[],
   markReviewed = true,
+  options: { replace?: boolean; remainderCategoryId?: string | null } = {},
 ) {
-  return call<{ warnings: string[] }>("/proposals/confirm", "POST", { transactionId, links, markReviewed });
+  return call<ConfirmResult>("/proposals/confirm", "POST", { transactionId, links, markReviewed, ...options });
+}
+
+/** "Not a repayment": no more suggestions for it, and an unlinked Reimbursement mark is cleared. dismissed=false undoes it. */
+export async function dismissRepaymentSuggestion(transactionId: string, dismissed = true) {
+  return call<{ dismissed: boolean; clearedReimbursement: boolean }>("/proposals/dismiss", "POST", { transactionId, dismissed });
+}
+
+/** "Later": marks it a Reimbursement and reviewed, for matching on the Reimbursements tab. */
+export async function deferRepaymentSuggestion(transactionId: string) {
+  return call<{ markedReimbursement: boolean }>("/proposals/later", "POST", { transactionId });
+}
+
+/** Full matching for one money in, in the order picked. */
+export async function matchRepayment(input: { transactionId: string; order?: MatchOrder; dateFrom?: string; dateTo?: string; scope?: "named" | "all" }) {
+  const query = new URLSearchParams(
+    Object.entries(input).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""),
+  );
+  return call<RepaymentMatch>(`/proposals/match?${query.toString()}`);
+}
+
+/** What the rest of a partly linked Reimbursement is; null makes it unused money again (undo). */
+export async function setReimbursementRemainder(transactionId: string, categoryId: string | null) {
+  return call<{ rest: { amount: number; category: { id: string; name: string } | null } }>("/remainder", "POST", { transactionId, categoryId });
 }

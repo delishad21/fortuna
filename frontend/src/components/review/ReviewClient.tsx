@@ -473,7 +473,7 @@ function ReviewDetails({
   return (
     <div className="flex flex-col gap-3">
       {row.reimbursementProposal ? (
-        <RepaymentProposalCard proposal={row.reimbursementProposal} onConfirmed={onLinked} onError={onError} />
+        <RepaymentProposalCard proposal={row.reimbursementProposal} title={row.label || row.description} onConfirmed={onLinked} onError={onError} />
       ) : null}
       {canOwe ? (
         owing ? (

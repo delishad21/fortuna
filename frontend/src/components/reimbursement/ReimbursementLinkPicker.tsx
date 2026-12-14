@@ -35,6 +35,18 @@ interface ReimbursementLinkPickerProps {
   /** Staged imports reviewed (and committed) together with the subject. */
   contextDraftIds?: string[];
   categories?: Array<{ id: string; name: string; color?: string }>;
+  /**
+   * Items ticked when it opens (a suggestion to review), on top of the saved
+   * links; each carries what it still owes so it shows before its page loads.
+   */
+  initialSelection?: Array<{ transactionId: string; amount: number; date: string; description: string; label: string | null; owed?: number; outstanding: number }>;
+  /**
+   * Called with the chosen links instead of saving them (saved transactions
+   * only), e.g. to confirm a repayment; the subject needn't be marked a
+   * Reimbursement yet. onSaved isn't called then.
+   */
+  onConfirm?: (links: Array<{ transactionId: string; amount: number }>) => Promise<void> | void;
+  confirmLabel?: string;
   onClose: () => void;
   onSaved: (result: { warnings: string[] }) => void;
 }
@@ -64,6 +76,9 @@ export function ReimbursementLinkPicker({
   currentDraftId,
   contextDraftIds,
   categories: providedCategories,
+  initialSelection,
+  onConfirm,
+  confirmLabel,
   onClose,
   onSaved,
 }: ReimbursementLinkPickerProps) {
@@ -122,6 +137,7 @@ export function ReimbursementLinkPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [subjectKey, lookingFor, contextKey],
   );
+  const initialKey = (initialSelection || []).map((item) => `${item.transactionId}:${item.amount}`).join(",");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -131,11 +147,36 @@ export function ReimbursementLinkPicker({
     setFilters(NO_FILTERS);
     setPage(1);
     setSelection(new Map());
-    setKnown(new Map());
+    setKnown(
+      new Map(
+        (initialSelection || []).map((item): [string, ReimbursementCandidate] => {
+          const owed = item.owed ?? item.outstanding;
+          return [
+            `t:${item.transactionId}`,
+            {
+              key: `t:${item.transactionId}`,
+              transactionId: item.transactionId,
+              date: item.date,
+              description: item.description,
+              label: item.label,
+              amount: owed,
+              linkedToSubject: 0,
+              otherLinked: money(owed - item.outstanding),
+              pending: [],
+              available: item.outstanding,
+              fullyAllocated: false,
+              categoryId: null,
+              accountIdentifier: null,
+            },
+          ];
+        }),
+      ),
+    );
     setData(null);
     setInitialized(false);
     void load(1, "", NO_FILTERS, null);
-  }, [isOpen, subjectKey, load, currentDraftId, subjectIsSaved]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, subjectKey, load, currentDraftId, subjectIsSaved, initialKey]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -186,13 +227,15 @@ export function ReimbursementLinkPicker({
   useEffect(() => {
     if (!data || initialized) return;
     setSelection(
-      new Map(
-        data.subject.linked
+      new Map([
+        ...data.subject.linked
           .filter((link) => !(subjectIsSaved && link.key.startsWith("r:")))
-          .map((link) => [link.key, link.amount]),
-      ),
+          .map((link): [string, number] => [link.key, link.amount]),
+        ...(initialSelection || []).map((item): [string, number] => [`t:${item.transactionId}`, money(item.amount)]),
+      ]),
     );
     setInitialized(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, initialized, subjectIsSaved]);
 
   const allocated = money([...selection.values()].reduce((sum, value) => sum + value, 0));
@@ -256,6 +299,14 @@ export function ReimbursementLinkPicker({
     setIsSaving(true);
     setError("");
     try {
+      if (onConfirm) {
+        const chosen = [...selection.entries()].filter(([, amount]) => amount > 0);
+        if (chosen.some(([key]) => !key.startsWith("t:")))
+          throw new Error("Only saved transactions can be linked here; untick the staged ones.");
+        if (!chosen.length) throw new Error("Tick at least one item it pays back.");
+        await onConfirm(chosen.map(([key, amount]) => ({ transactionId: key.slice(2), amount })));
+        return;
+      }
       const result = await setReimbursementLinks({
         subject,
         role: mode === "expenses" ? "reimbursement" : "expense",
@@ -274,7 +325,9 @@ export function ReimbursementLinkPicker({
 
   if (!isOpen) return null;
 
-  const roleProblem = data?.subject.roleProblem;
+  // Confirming marks the money in a Reimbursement, so it needn't be one yet.
+  const roleProblem =
+    onConfirm && /not marked as a reimbursement$/.test(data?.subject.roleProblem || "") ? null : data?.subject.roleProblem;
   const tabs: Array<{ id: Tab; label: string; count: number; show: boolean }> = [
     { id: "current", label: "Current Import", count: stagedInImport.length, show: !!currentDraftId },
     {
@@ -617,7 +670,7 @@ export function ReimbursementLinkPicker({
             isLoading={isSaving}
             leftIcon={<ArrowRightCircle className="h-4 w-4" />}
           >
-            Save Reimbursement
+            {confirmLabel || "Save Reimbursement"}
           </Button>
         </div>
       </div>

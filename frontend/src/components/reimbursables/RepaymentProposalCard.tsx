@@ -2,23 +2,38 @@
 
 import { useState } from "react";
 import { ArrowDownLeft, Link2 } from "lucide-react";
-import { confirmRepaymentLinks } from "@/app/actions/reimbursables";
+import {
+  confirmRepaymentLinks,
+  deferRepaymentSuggestion,
+  dismissRepaymentSuggestion,
+} from "@/app/actions/reimbursables";
+import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
-import { MATCH_LABELS, type RepaymentProposal } from "@/lib/reimbursables";
+import { MATCH_LABELS, linksTotal, proposalSummary, type RepaymentLink, type RepaymentProposal } from "@/lib/reimbursables";
+import { RestOfRepayment } from "./RestOfRepayment";
+
+const EPSILON = 0.005;
 
 /**
- * Money in that looks like a repayment: the items Fortuna proposes it pays
- * back, to confirm. A partial payment leaves the rest outstanding.
+ * Money in that looks like a repayment, in review: one line saying what it
+ * seems to pay back, with Accept (link as suggested), Review… (the link picker
+ * with the suggestion ticked, to add, remove or change amounts), Not a
+ * repayment (never suggested again; the Reimbursement mark goes) and Later
+ * (left for the Reimbursements tab). Links covering only part of the money in
+ * ask what the rest is first.
  */
 export function RepaymentProposalCard({
   proposal,
+  title,
   markReviewed = true,
   repayment,
   onConfirmed,
   onError,
 }: {
   proposal: RepaymentProposal;
+  /** The money in's name, for the link picker. */
+  title?: string;
   /** The money in, when the card isn't already shown under it. */
   repayment?: { date: string; description: string; label: string | null; amountIn: number };
   markReviewed?: boolean;
@@ -26,19 +41,19 @@ export function RepaymentProposalCard({
   onError: (err: unknown) => void;
 }) {
   const [saving, setSaving] = useState(false);
-  const total = proposal.links.reduce((sum, link) => sum + link.amount, 0);
+  const [picking, setPicking] = useState(false);
+  /** Links chosen that leave part of the money in: waiting for what the rest is. */
+  const [pending, setPending] = useState<RepaymentLink[] | null>(null);
+  /** The pending links replace the saved ones (from Review…). */
+  const [replacing, setReplacing] = useState(false);
+  const total = proposal.total ?? linksTotal(proposal.links);
+  const amountIn = proposal.amountIn ?? repayment?.amountIn ?? total + proposal.unallocated;
+  const available = proposal.available ?? amountIn;
 
-  const confirm = async () => {
+  const run = async (work: () => Promise<string>) => {
     setSaving(true);
     try {
-      const result = await confirmRepaymentLinks(
-        proposal.transactionId,
-        proposal.links.map((link) => ({ transactionId: link.transactionId, amount: link.amount })),
-        markReviewed,
-      );
-      await onConfirmed(
-        `Linked ${formatCurrency(total)} to ${proposal.links.length === 1 ? "1 item" : `${proposal.links.length} items`}.${result.warnings.length ? ` ${result.warnings.join(" ")}` : ""}`,
-      );
+      await onConfirmed(await work());
     } catch (err) {
       onError(err);
     } finally {
@@ -46,11 +61,39 @@ export function RepaymentProposalCard({
     }
   };
 
-  const notes = [
-    proposal.remainingOnItems > 0.005 ? `${formatCurrency(proposal.remainingOnItems)} stays outstanding on these items` : null,
-    proposal.unallocated > 0.005 ? `${formatCurrency(proposal.unallocated)} of the payment isn't linked` : null,
-    proposal.marksReimbursement ? "Will be marked a Reimbursement" : null,
-  ].filter(Boolean) as string[];
+  const confirm = (links: RepaymentLink[], remainderCategoryId?: string | null, replace = false) =>
+    run(async () => {
+      const result = await confirmRepaymentLinks(proposal.transactionId, links, markReviewed, {
+        replace,
+        ...(remainderCategoryId !== undefined ? { remainderCategoryId } : {}),
+      });
+      setPending(null);
+      const linked = linksTotal(links);
+      const rest = result.rest?.category ? ` The other ${formatCurrency(result.rest.amount)} is ${result.rest.category.name}; undo under Reimbursements.` : "";
+      return `Linked ${formatCurrency(linked)} to ${links.length === 1 ? "1 item" : `${links.length} items`}.${rest}${result.warnings.length ? ` ${result.warnings.join(" ")}` : ""}`;
+    });
+
+  /** Links straight away when they use all that came in, else asks about the rest. */
+  const choose = (links: RepaymentLink[], replace = false) => {
+    if (linksTotal(links) < (replace ? amountIn : available) - EPSILON) {
+      setPending(links);
+      setReplacing(replace);
+    } else void confirm(links, undefined, replace);
+  };
+
+  const dismiss = () =>
+    run(async () => {
+      const result = await dismissRepaymentSuggestion(proposal.transactionId);
+      return result.clearedReimbursement
+        ? "Not a repayment: it won't be suggested again and is no longer a Reimbursement. Pick its category."
+        : "Not a repayment: it won't be suggested again.";
+    });
+
+  const later = () =>
+    run(async () => {
+      await deferRepaymentSuggestion(proposal.transactionId);
+      return "Left for later: match it under Reimbursements → Unused money in.";
+    });
 
   return (
     <div className="overflow-hidden rounded-lg border border-primary/30 bg-primary/5">
@@ -66,55 +109,62 @@ export function RepaymentProposalCard({
           <span className="shrink-0 text-base font-bold tabular-nums text-green">+{formatCurrency(repayment.amountIn)}</span>
         </div>
       ) : null}
-      <div className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p className="flex items-center gap-2 text-sm text-dark dark:text-white">
-            <Link2 className="size-4 shrink-0 text-primary" />
-            <span>
-              Pays back <span className="font-semibold">{formatCurrency(total)}</span>
-            </span>
-            <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">{MATCH_LABELS[proposal.match]}</span>
-          </p>
-          <div className="flex items-center gap-2">
-            <Button size="sm" disabled={saving} onClick={() => void confirm()}>
-              {saving ? "Confirming…" : "Confirm"}
-            </Button>
-          </div>
-        </div>
-        <p className="-mt-1 flex flex-wrap items-center gap-2 text-sm text-dark-5 dark:text-dark-6">
-          <span>
-            Suggested link to {proposal.links.length} item{proposal.links.length === 1 ? "" : "s"}.
-          </span>
-        </p>
-        <ul className="flex flex-col gap-2.5">
-          {proposal.links.map((link) => {
-            const partial = link.amount < link.outstanding - 0.005;
-            const share = link.outstanding > 0 ? Math.min(100, (link.amount / link.outstanding) * 100) : 100;
-            return (
-              <li key={link.transactionId} className="flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="min-w-0 truncate text-dark dark:text-white">
-                    {link.label || link.description}
-                    <span className="text-xs text-dark-5 dark:text-dark-6"> · {formatDay(link.date, "d MMM")}</span>
-                  </span>
-                  <span className="shrink-0 font-medium tabular-nums text-dark dark:text-white">{formatCurrency(link.amount)}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="h-1.5 flex-1 rounded-full bg-white dark:bg-dark-3">
-                    <div className="h-1.5 rounded-full bg-primary" style={{ width: `${share}%` }} />
-                  </div>
-                  <span className="w-32 shrink-0 text-right text-xs text-dark-5 dark:text-dark-6">
-                    {partial ? `part of ${formatCurrency(link.outstanding)} owed` : "clears this item"}
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {notes.length ? (
-          <p className="text-xs text-dark-5 dark:text-dark-6">{notes.join(" · ")}</p>
-        ) : null}
+      <div className="flex flex-col gap-2 p-4">
+        {pending ? (
+          <RestOfRepayment
+            amountIn={replacing ? amountIn : available}
+            linked={linksTotal(pending)}
+            busy={saving}
+            onSave={(categoryId) => void confirm(pending, categoryId, replacing)}
+            onBack={() => setPending(null)}
+          />
+        ) : (
+          <>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-dark dark:text-white">
+              <Link2 className="size-4 shrink-0 text-primary" />
+              <span>{proposalSummary(total, proposal.links.length, formatCurrency)}</span>
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">
+                {MATCH_LABELS[proposal.match]}
+              </span>
+            </p>
+            {available - total > EPSILON ? (
+              <p className="text-xs text-dark-5 dark:text-dark-6">
+                {formatCurrency(available - total)} of {formatCurrency(available)} isn&apos;t matched to anything owed.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" disabled={saving} onClick={() => choose(proposal.links.map(({ transactionId, amount }) => ({ transactionId, amount })))}>
+                {saving ? "Saving…" : "Accept"}
+              </Button>
+              <Button size="sm" variant="secondary" disabled={saving} onClick={() => setPicking(true)}>
+                Review…
+              </Button>
+              <Button size="sm" variant="secondary" disabled={saving} onClick={() => void dismiss()}>
+                Not a repayment
+              </Button>
+              <Button size="sm" variant="ghost" disabled={saving} onClick={() => void later()}>
+                Later
+              </Button>
+            </div>
+          </>
+        )}
       </div>
+      {picking ? (
+        <ReimbursementLinkPicker
+          isOpen
+          subject={{ transactionId: proposal.transactionId }}
+          mode="expenses"
+          subjectTitle={title || repayment?.label || repayment?.description || "Money in"}
+          initialSelection={proposal.links}
+          confirmLabel="Use these links"
+          onConfirm={(links) => {
+            setPicking(false);
+            choose(links, true);
+          }}
+          onClose={() => setPicking(false)}
+          onSaved={() => setPicking(false)}
+        />
+      ) : null}
     </div>
   );
 }

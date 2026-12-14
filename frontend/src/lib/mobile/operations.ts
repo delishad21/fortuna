@@ -189,6 +189,10 @@ import {
   setTransactionsReimbursable,
   clearTransactionsReimbursable,
   confirmRepaymentLinks,
+  dismissRepaymentSuggestion,
+  deferRepaymentSuggestion,
+  matchRepayment,
+  setReimbursementRemainder,
 } from "@/app/actions/reimbursables";
 import {
   getReviewQueue,
@@ -396,6 +400,10 @@ export const mobileOperations = {
   setTransactionsReimbursable,
   clearTransactionsReimbursable,
   confirmRepaymentLinks,
+  dismissRepaymentSuggestion,
+  deferRepaymentSuggestion,
+  matchRepayment,
+  setReimbursementRemainder,
   getReviewQueue,
   correctReviewEntries,
   setReviewEntriesStatus,
