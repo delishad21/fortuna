@@ -532,7 +532,7 @@ export function SettingsClient({
         onChange={setActiveTab}
       />
 
-      {activeTab === "ai" ? <><ConnectionPanel/><MailConnectionPanel/></> : activeTab === "profile" ? (
+      {activeTab === "ai" ? <div><ConnectionPanel/><MailConnectionPanel/></div> : activeTab === "profile" ? (
       <>
       <Card>
         <CardHeader className="flex flex-col gap-4">
@@ -605,7 +605,6 @@ export function SettingsClient({
 
       <WorkflowPanel initial={initialWorkflow} />
 
-      <div className="grid gap-6 xl:grid-cols-2">
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3 min-w-0">
@@ -619,43 +618,144 @@ export function SettingsClient({
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="rounded-lg border border-stroke dark:border-dark-3 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex items-center gap-3 min-w-0">
-                <Tags className="h-6 w-6 shrink-0 text-orange" />
-                <div className="min-w-0">
-                  <h4 className="text-base font-semibold text-dark dark:text-white">
-                    Categories
-                  </h4>
-                  <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
-                    Color-coded categories for analytics.
-                  </p>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="h-full rounded-lg border border-stroke dark:border-dark-3 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Tags className="h-6 w-6 shrink-0 text-orange" />
+                  <div className="min-w-0">
+                    <h4 className="text-base font-semibold text-dark dark:text-white">
+                      Categories
+                    </h4>
+                    <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
+                      Color-coded categories for analytics.
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setManageCategoriesOpen(true)}
-              >
-                Manage
-              </Button>
-            </div>
-            <div className="mt-4 flex max-h-[68px] flex-wrap gap-2 overflow-hidden text-sm text-dark-5 dark:text-dark-6">
-              {categoryPreview.map((category) => (
-                <span
-                  key={category.id}
-                  className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke py-1 pl-1 pr-3 dark:border-dark-3"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setManageCategoriesOpen(true)}
                 >
-                  <CategoryIcon category={category} size={20} />
-                  <span className="truncate">{category.name}</span>
-                </span>
-              ))}
-              {categories.length === 0 && <span>No categories yet.</span>}
-              {categoryRemaining > 0 && (
-                <span className="inline-flex items-center rounded-full border border-stroke px-3 py-1 dark:border-dark-3">
-                  +{categoryRemaining} more
-                </span>
+                  Manage
+                </Button>
+              </div>
+              <div className="mt-4 flex max-h-[68px] flex-wrap gap-2 overflow-hidden text-sm text-dark-5 dark:text-dark-6">
+                {categoryPreview.map((category) => (
+                  <span
+                    key={category.id}
+                    className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke py-1 pl-1 pr-3 dark:border-dark-3"
+                  >
+                    <CategoryIcon category={category} size={20} />
+                    <span className="truncate">{category.name}</span>
+                  </span>
+                ))}
+                {categories.length === 0 && <span>No categories yet.</span>}
+                {categoryRemaining > 0 && (
+                  <span className="inline-flex items-center rounded-full border border-stroke px-3 py-1 dark:border-dark-3">
+                    +{categoryRemaining} more
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="h-full rounded-lg border border-stroke dark:border-dark-3 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <WalletCards className="h-6 w-6 shrink-0 text-green" />
+                  <div className="min-w-0">
+                    <h4 className="text-base font-semibold text-dark dark:text-white">
+                      Accounts
+                    </h4>
+                    <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
+                      Accounts, cards and statement identifiers.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setManageAccountsOpen(true)}
+                >
+                  Manage
+                </Button>
+              </div>
+              {accountsToReview.length > 0 && (
+                <p className="mt-3 text-sm text-orange">
+                  {accountsToReview.length === 1
+                    ? "1 account needs review."
+                    : `${accountsToReview.length} accounts need review.`}
+                </p>
               )}
+              <div className="mt-4 flex max-h-[68px] flex-wrap gap-2 overflow-hidden text-sm text-dark-5 dark:text-dark-6">
+                {accountPreview.map((account) => (
+                  <span
+                    key={account.id}
+                    className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke px-3 py-1 dark:border-dark-3"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: account.color }}
+                    />
+                    <span className="truncate">{account.name}</span>
+                  </span>
+                ))}
+                {openAccounts.length === 0 && <span>No accounts yet.</span>}
+                {accountRemaining > 0 && (
+                  <span className="inline-flex items-center rounded-full border border-stroke px-3 py-1 dark:border-dark-3">
+                    +{accountRemaining} more
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="h-full rounded-lg border border-stroke dark:border-dark-3 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <BellRing className="h-6 w-6 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <h4 className="text-base font-semibold text-dark dark:text-white">
+                      Sources
+                    </h4>
+                    <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
+                      Bank app notifications and alert emails the assistant
+                      watches.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setManageSourcesOpen(true)}
+                >
+                  Manage
+                </Button>
+              </div>
+              {sources.length > 0 && (
+                <p className="mt-3 text-sm text-dark-5 dark:text-dark-6">
+                  {enabledSources.length} of {sources.length} enabled.
+                </p>
+              )}
+              <div className="mt-4 flex max-h-[68px] flex-wrap gap-2 overflow-hidden text-sm text-dark-5 dark:text-dark-6">
+                {sourcePreview.map((source) => (
+                  <span
+                    key={source.id}
+                    className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke px-3 py-1 dark:border-dark-3"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: source.enabled ? source.account.color : "transparent", border: `1px solid ${source.account.color}` }}
+                    />
+                    <span className="truncate">{sourceTitle(source)}</span>
+                  </span>
+                ))}
+                {sources.length === 0 && <span>No sources yet.</span>}
+                {sourceRemaining > 0 && (
+                  <span className="inline-flex items-center rounded-full border border-stroke px-3 py-1 dark:border-dark-3">
+                    +{sourceRemaining} more
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -682,7 +782,25 @@ export function SettingsClient({
               </Button>
             </div>
 
-            <div className="mt-4 grid max-h-[220px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            {excludedCategoryPreview.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-dark-5 dark:text-dark-6">
+                <span>Excluded:</span>
+                {excludedCategoryPreview.map((category) => (
+                  <span
+                    key={category.id}
+                    className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke px-3 py-1 dark:border-dark-3"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: category.color }}
+                    />
+                    <span className="truncate">{category.name}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {analyticsExclusionCategories.map((category) => (
                 <label
                   key={category.id}
@@ -730,126 +848,10 @@ export function SettingsClient({
               </span>
             </label>
 
-            {excludedCategoryPreview.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2 text-sm text-dark-5 dark:text-dark-6">
-                {excludedCategoryPreview.map((category) => (
-                  <span
-                    key={category.id}
-                    className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke px-3 py-1 dark:border-dark-3"
-                  >
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: category.color }}
-                    />
-                    <span className="truncate">{category.name}</span>
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
 
-          <div className="rounded-lg border border-stroke dark:border-dark-3 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex items-center gap-3 min-w-0">
-                <WalletCards className="h-6 w-6 shrink-0 text-green" />
-                <div className="min-w-0">
-                  <h4 className="text-base font-semibold text-dark dark:text-white">
-                    Accounts
-                  </h4>
-                  <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
-                    Accounts, cards and statement identifiers.
-                  </p>
-                </div>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setManageAccountsOpen(true)}
-              >
-                Manage
-              </Button>
-            </div>
-            {accountsToReview.length > 0 && (
-              <p className="mt-3 text-sm text-orange">
-                {accountsToReview.length === 1
-                  ? "1 account needs review."
-                  : `${accountsToReview.length} accounts need review.`}
-              </p>
-            )}
-            <div className="mt-4 flex max-h-[68px] flex-wrap gap-2 overflow-hidden text-sm text-dark-5 dark:text-dark-6">
-              {accountPreview.map((account) => (
-                <span
-                  key={account.id}
-                  className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke px-3 py-1 dark:border-dark-3"
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: account.color }}
-                  />
-                  <span className="truncate">{account.name}</span>
-                </span>
-              ))}
-              {openAccounts.length === 0 && <span>No accounts yet.</span>}
-              {accountRemaining > 0 && (
-                <span className="inline-flex items-center rounded-full border border-stroke px-3 py-1 dark:border-dark-3">
-                  +{accountRemaining} more
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-stroke dark:border-dark-3 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex items-center gap-3 min-w-0">
-                <BellRing className="h-6 w-6 shrink-0 text-primary" />
-                <div className="min-w-0">
-                  <h4 className="text-base font-semibold text-dark dark:text-white">
-                    Sources
-                  </h4>
-                  <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
-                    Bank app notifications and alert emails the assistant
-                    watches.
-                  </p>
-                </div>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setManageSourcesOpen(true)}
-              >
-                Manage
-              </Button>
-            </div>
-            {sources.length > 0 && (
-              <p className="mt-3 text-sm text-dark-5 dark:text-dark-6">
-                {enabledSources.length} of {sources.length} enabled.
-              </p>
-            )}
-            <div className="mt-4 flex max-h-[68px] flex-wrap gap-2 overflow-hidden text-sm text-dark-5 dark:text-dark-6">
-              {sourcePreview.map((source) => (
-                <span
-                  key={source.id}
-                  className="inline-flex max-w-full items-center gap-2 rounded-full border border-stroke px-3 py-1 dark:border-dark-3"
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: source.enabled ? source.account.color : "transparent", border: `1px solid ${source.account.color}` }}
-                  />
-                  <span className="truncate">{sourceTitle(source)}</span>
-                </span>
-              ))}
-              {sources.length === 0 && <span>No sources yet.</span>}
-              {sourceRemaining > 0 && (
-                <span className="inline-flex items-center rounded-full border border-stroke px-3 py-1 dark:border-dark-3">
-                  +{sourceRemaining} more
-                </span>
-              )}
-            </div>
-          </div>
         </CardContent>
       </Card>
-
-      </div>
       </>
       ) : activeTab === "rules" ? (
       <>
