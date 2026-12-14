@@ -601,6 +601,8 @@ model MerchantLogo {
   attempts     Int       @default(0)
   nextAttemptAt DateTime? @map("next_attempt_at")
   checkedAt    DateTime? @map("checked_at")
+  /// When logo.dev was asked; a "no logo" from site icons alone is tried there once a key is set.
+  logoDevCheckedAt DateTime? @map("logo_dev_checked_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 

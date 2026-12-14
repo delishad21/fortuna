@@ -145,3 +145,37 @@ test("merchant logos: without a chat model, unknown merchants wait and are asked
       await rm(storage, { recursive: true, force: true });
     }
   }));
+
+test("merchant logos: a site-only miss is tried at logo.dev once a key is set", () =>
+  withChatDb(async (db) => {
+    const storage = await mkdtemp(path.join(os.tmpdir(), "fortuna-logos-"));
+    process.env.IMAGE_STORAGE_DIR = storage;
+    try {
+      const user = await db.user.create({ data: { username: "logos-key-later" } });
+      const ride = await db.transaction.create({
+        data: { userId: user.id, date: new Date("2026-12-01"), description: "MCDONALDS 930193 SINGAPORE", amountOut: 10 },
+      });
+      const looked: string[] = [];
+      const guess = async () => [];
+      const siteOnly = async (domain: string): Promise<LogoResult> => {
+        looked.push(`site:${domain}`);
+        return { found: false, reason: "no_icon", askedLogoDev: false };
+      };
+      await runMerchantLogos(db, user.id, { guess, find: siteOnly, delayMs: 0, hasLogoDevKey: false });
+      await runMerchantLogos(db, user.id, { guess, find: siteOnly, delayMs: 0, hasLogoDevKey: false });
+      assert.deepEqual(looked, ["site:mcdonalds.com.sg"]);
+
+      const withKey = async (domain: string): Promise<LogoResult> => {
+        looked.push(`logo.dev:${domain}`);
+        return { found: true, png: await logo("#da291c"), source: "logo.dev", sourceUrl: `logo.dev:${domain}`, askedLogoDev: true };
+      };
+      const stats = await runMerchantLogos(db, user.id, { guess, find: withKey, delayMs: 0, hasLogoDevKey: true });
+      assert.equal(stats.attached, 1);
+      assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: ride.id } })).imageSource, "auto");
+      // Asked once: the next pass leaves it.
+      await runMerchantLogos(db, user.id, { guess, find: withKey, delayMs: 0, hasLogoDevKey: true });
+      assert.deepEqual(looked, ["site:mcdonalds.com.sg", "logo.dev:mcdonalds.com.sg"]);
+    } finally {
+      await rm(storage, { recursive: true, force: true });
+    }
+  }));

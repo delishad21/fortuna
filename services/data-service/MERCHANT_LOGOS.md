@@ -41,7 +41,9 @@ which shows `imageId`). The code is in `src/modules/merchant-logos/`.
 
 Every merchant's result is kept in `merchant_logos`, "no logo" included, so a
 merchant is looked up once. Temporary failures (no chat connection, site down,
-not indexed yet at logo.dev) are retried with backoff, up to 5 times.
+not indexed yet at logo.dev) are retried with backoff, up to 5 times. A
+merchant that found nothing before a logo.dev key was set is asked at logo.dev
+once when there is one (`logo_dev_checked_at`).
 
 ## When it runs
 

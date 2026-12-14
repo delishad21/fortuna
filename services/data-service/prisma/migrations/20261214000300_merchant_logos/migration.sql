@@ -37,6 +37,7 @@ CREATE TABLE "merchant_logos" (
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "next_attempt_at" TIMESTAMP(3),
     "checked_at" TIMESTAMP(3),
+    "logo_dev_checked_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 

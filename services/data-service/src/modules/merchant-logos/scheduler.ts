@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { logoDevKey } from "./logo-sources";
 import { runMerchantLogos, type LogoJobStats } from "./merchant-logos.service";
 
 /**
@@ -50,7 +51,12 @@ async function usersWithWork(client: PrismaClient) {
       distinct: ["userId"],
     }),
     client.merchantLogo.findMany({
-      where: { status: "pending", OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+      where: {
+        OR: [
+          { status: "pending", OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+          ...(logoDevKey() ? [{ status: "no_logo", domain: { not: null }, logoDevCheckedAt: null, logoSource: null }] : []),
+        ],
+      },
       select: { userId: true },
       distinct: ["userId"],
     }),

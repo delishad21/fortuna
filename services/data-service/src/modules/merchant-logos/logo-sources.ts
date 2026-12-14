@@ -8,9 +8,9 @@ import { FetchRefused, safeGet, type SafeGet } from "./safe-fetch";
  */
 
 export type LogoResult =
-  | { found: true; png: Buffer; source: "logo.dev" | "site"; sourceUrl: string }
+  | { found: true; png: Buffer; source: "logo.dev" | "site"; sourceUrl: string; askedLogoDev?: boolean }
   /** retryable: a temporary failure (not indexed yet, rate limited, site down); look again later. */
-  | { found: false; reason: string; retryable?: boolean; stopRun?: boolean };
+  | { found: false; reason: string; retryable?: boolean; stopRun?: boolean; askedLogoDev?: boolean };
 
 /**
  * LOGO_DEV_TOKEN: the logo.dev secret key (sk_…). Its free plan allows
@@ -225,7 +225,8 @@ export async function findLogo(
   let fromLogoDev: LogoResult | null = null;
   if (key) {
     fromLogoDev = await logoFromLogoDev(domain, key, options);
-    if (fromLogoDev.found || fromLogoDev.stopRun) return fromLogoDev;
+    if (fromLogoDev.found) return { ...fromLogoDev, askedLogoDev: true };
+    if (fromLogoDev.stopRun) return fromLogoDev;
     if (fromLogoDev.reason === "key_refused") {
       // Site icons until the service restarts with a working key.
       refusedKey = key;
@@ -233,9 +234,11 @@ export async function findLogo(
       fromLogoDev = null;
     }
   }
+  // logo.dev gave its answer (it has no logo for the domain).
+  const askedLogoDev = !!fromLogoDev && !fromLogoDev.found && !fromLogoDev.retryable;
   const fromSite = await logoFromSite(domain, options.get);
-  if (fromSite.found) return fromSite;
+  if (fromSite.found) return { ...fromSite, askedLogoDev };
   // Not indexed yet at logo.dev: worth another try later even if the site had nothing.
   if (fromLogoDev && !fromLogoDev.found && fromLogoDev.retryable) return fromLogoDev;
-  return fromSite;
+  return { ...fromSite, askedLogoDev };
 }

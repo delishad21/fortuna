@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { deleteImageIfUnused, imageBytesFromInput, saveImage, sniffImageType } from "../images/image-store";
 import { GUESS_BATCH, requestGuesses, type Guess, type GuessInput } from "./domain-guess";
 import { LogoRejected, normaliseLogo } from "./logo-image";
-import { findLogo, warnIfPublishableKey, type LogoResult } from "./logo-sources";
+import { findLogo, logoDevKey, warnIfPublishableKey, type LogoResult } from "./logo-sources";
 import { cleanDomain, matchMerchant } from "./merchant";
 
 /**
@@ -27,6 +27,8 @@ export type LogoJobOptions = {
   maxLookups?: number;
   /** Pause between lookups, to be gentle with logo.dev and the sites. */
   delayMs?: number;
+  /** Whether a logo.dev key is set (default: from the environment). */
+  hasLogoDevKey?: boolean;
 };
 
 export type LogoJobStats = { filed: number; guessed: number; looked: number; found: number; attached: number };
@@ -132,8 +134,16 @@ async function guessDomains(db: Db, userId: string, options: LogoJobOptions, now
 
 /** Finds and stores the logos of merchants with a domain. */
 async function lookUpLogos(db: Db, userId: string, options: LogoJobOptions, now: Date) {
+  const hasKey = options.hasLogoDevKey ?? Boolean(logoDevKey());
   const ready = await db.merchantLogo.findMany({
-    where: { userId, status: "pending", domain: { not: null }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+    where: {
+      userId,
+      OR: [
+        { status: "pending", domain: { not: null }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+        // Found nothing before logo.dev had a key: ask logo.dev once.
+        ...(hasKey ? [{ status: "no_logo", domain: { not: null }, logoDevCheckedAt: null, logoSource: null }] : []),
+      ],
+    },
     orderBy: { createdAt: "asc" },
     take: options.maxLookups ?? 40,
   });
@@ -143,7 +153,12 @@ async function lookUpLogos(db: Db, userId: string, options: LogoJobOptions, now:
   for (const merchant of ready) {
     // One lookup per domain: another merchant with the same website already has the answer.
     const sibling = await db.merchantLogo.findFirst({
-      where: { userId, domain: merchant.domain, id: { not: merchant.id }, status: { in: ["ready", "no_logo"] } },
+      where: {
+        userId,
+        domain: merchant.domain,
+        id: { not: merchant.id },
+        OR: [{ status: "ready" }, { status: "no_logo", ...(hasKey ? { logoDevCheckedAt: { not: null } } : {}) }],
+      },
       orderBy: { updatedAt: "desc" },
     });
     if (sibling) {
@@ -151,7 +166,7 @@ async function lookUpLogos(db: Db, userId: string, options: LogoJobOptions, now:
         where: { id: merchant.id },
         data: sibling.imageId
           ? { status: "ready", imageId: sibling.imageId, logoSource: sibling.logoSource, note: null, checkedAt: now }
-          : { status: "no_logo", note: sibling.note, checkedAt: now },
+          : { status: "no_logo", note: sibling.note, checkedAt: now, logoDevCheckedAt: sibling.logoDevCheckedAt },
       });
       if (sibling.imageId) found++;
       continue;
@@ -165,18 +180,27 @@ async function lookUpLogos(db: Db, userId: string, options: LogoJobOptions, now:
       const image = await saveImage(db, userId, result.png, { sourceUrl: result.sourceUrl });
       await db.merchantLogo.update({
         where: { id: merchant.id },
-        data: { status: "ready", imageId: image.id, logoSource: result.source, note: null, checkedAt: now, nextAttemptAt: null },
+        data: {
+          status: "ready",
+          imageId: image.id,
+          logoSource: result.source,
+          note: null,
+          checkedAt: now,
+          nextAttemptAt: null,
+          ...(result.askedLogoDev ? { logoDevCheckedAt: now } : {}),
+        },
       });
       found++;
       continue;
     }
-    const attempts = merchant.attempts + 1;
+    const attempts = merchant.status === "pending" ? merchant.attempts + 1 : 1;
+    const askedLogoDev = result.askedLogoDev ? { logoDevCheckedAt: now } : {};
     await db.merchantLogo.update({
       where: { id: merchant.id },
       data:
         result.retryable && attempts < MAX_ATTEMPTS
-          ? { attempts, nextAttemptAt: later(now, attempts), note: result.reason }
-          : { status: "no_logo", attempts, note: result.reason, checkedAt: now },
+          ? { status: "pending", attempts, nextAttemptAt: later(now, attempts), note: result.reason, ...askedLogoDev }
+          : { status: "no_logo", attempts, note: result.reason, checkedAt: now, ...askedLogoDev },
     });
     if (result.stopRun) break;
   }
