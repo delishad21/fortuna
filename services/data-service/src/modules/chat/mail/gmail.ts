@@ -17,26 +17,40 @@ import { alertText, PaylahAlert, parsePaylahAlert } from "./paylah-alerts";
 export const GMAIL_IMAP = { host: "imap.gmail.com", port: 993, secure: true } as const;
 export const PAYLAH_RESULT_LIMIT = 300;
 const MAX_WINDOW_DAYS = 93;
-const MAX_BODY_BYTES = 256 * 1024;
+export const MAX_BODY_BYTES = 256 * 1024;
 const PURPOSE = "gmail-imap" as const;
 
-type Structure = { part?: string; type: string; size?: number; disposition?: string; childNodes?: Structure[] };
-type Envelope = { date?: Date | string; messageId?: string; from?: { address?: string }[] };
+export type Structure = { part?: string; type: string; size?: number; disposition?: string; childNodes?: Structure[] };
+type Envelope = { date?: Date | string; messageId?: string; subject?: string; from?: { address?: string }[] };
+
+/** Search keys Fortuna uses: sender, subject, dates, a UID range, Gmail's message id or a Gmail search. */
+export type ImapSearch = {
+  from?: string;
+  subject?: string;
+  since?: Date;
+  before?: Date;
+  uid?: string;
+  /** Gmail's X-GM-MSGID, in decimal. */
+  emailId?: string;
+  /** Gmail's own search syntax (X-GM-RAW), e.g. "category:promotions". */
+  gmraw?: string;
+};
 
 /** The only IMAP operations Fortuna uses. Everything here is read-only. */
 export type ReadOnlyImap = {
   connect(): Promise<void>;
   list(): Promise<{ path: string; specialUse?: string }[]>;
-  mailboxOpen(path: string, options: { readOnly: true }): Promise<unknown>;
-  search(
-    query: { from: string; subject: string; since: Date; before: Date },
-    options: { uid: true },
-  ): Promise<number[] | false | undefined>;
+  /** readOnly sends EXAMINE: the server keeps every flag as it is. */
+  mailboxOpen(path: string, options: { readOnly: true }): Promise<{ uidValidity?: bigint | number; uidNext?: number } | void | unknown>;
+  search(query: ImapSearch, options: { uid: true }): Promise<number[] | false | undefined>;
   fetchOne(
     uid: string,
     query: { uid: true; envelope: true; bodyStructure: true; internalDate: true },
     options: { uid: true },
-  ): Promise<{ uid: number; envelope?: Envelope; bodyStructure?: Structure; internalDate?: Date | string } | false>;
+  ): Promise<
+    | { uid: number; emailId?: string; envelope?: Envelope; bodyStructure?: Structure; internalDate?: Date | string }
+    | false
+  >;
   download(
     uid: string,
     part: string,
@@ -84,7 +98,7 @@ export const paylahSearchSchema = z
 const dayMs = 86400000;
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
-function findTextPart(node: Structure | undefined, depth = 0): Structure | null {
+export function findTextPart(node: Structure | undefined, depth = 0): Structure | null {
   if (!node || depth > 8) return null;
   if (node.childNodes?.length) {
     const parts = node.childNodes.map((child) => findTextPart(child, depth + 1)).filter(Boolean) as Structure[];
@@ -94,7 +108,7 @@ function findTextPart(node: Structure | undefined, depth = 0): Structure | null 
   return node.type === "text/plain" || node.type === "text/html" ? node : null;
 }
 
-async function readLimited(stream: AsyncIterable<Buffer | string>) {
+export async function readLimited(stream: AsyncIterable<Buffer | string>) {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of stream) {
@@ -106,7 +120,7 @@ async function readLimited(stream: AsyncIterable<Buffer | string>) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function withClient<T>(client: ReadOnlyImap, fn: () => Promise<T>) {
+export async function withClient<T>(client: ReadOnlyImap, fn: () => Promise<T>) {
   try {
     await client.connect();
     return await fn();
@@ -115,7 +129,7 @@ async function withClient<T>(client: ReadOnlyImap, fn: () => Promise<T>) {
   }
 }
 
-function connectError(error: unknown): never {
+export function connectError(error: unknown): never {
   const e = error as { authenticationFailed?: boolean; responseText?: string };
   if (e?.authenticationFailed)
     throw new ChatError(

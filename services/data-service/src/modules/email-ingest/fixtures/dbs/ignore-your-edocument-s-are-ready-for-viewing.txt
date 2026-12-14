@@ -1,0 +1,508 @@
+From: "ibanking.alert@dbs.com" <ibanking.alert@dbs.com>
+To: someone@example.com
+Subject: Your eDocument(s) are ready for viewing
+Date: Mon, 2 Nov 2026 19:18:16 +0800 (SGT)
+Message-Id: <b2e9c14c220002c16eecd477@mail.example.com>
+X-Gmail-Id: 19b2e9c14c220002
+X-Gmail-Received: 2026-11-02T19:18:16+08:00
+X-Mime-Parts: multipart/mixed, text/html
+X-Format: dbs/_notice
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/html (as sent) -----
+<!doctype html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><head>
+    <meta charset="utf-8">
+    <!-- utf-8 works for most cases -->
+    <meta name="viewport" content="width=device-width">
+    <!-- Forcing initial-scale shouldn't be necessary -->
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <!-- Use the latest (edge) version of IE rendering engine -->
+    <meta name="x-apple-disable-message-reformatting">
+    <!-- Disable auto-scale in iOS 10 Mail entirely -->
+    <meta name="format-detection" content="telephone=no,address=no,email=no,date=no,url=no">
+    <!-- Tell iOS not to automatically link certain text strings. -->
+    <meta name="color-scheme" content="light">
+    <meta name="supported-color-schemes" content="light">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="format-detection" content="date=no">
+    <meta name="format-detection" content="address=no">
+    <meta name="format-detection" content="email=no">
+    <title>View your DBS/POSB eDocument(s)</title>
+    <!-- The title tag shows in email notifications, like Android 4.4. -->
+    <!-- Web Font / @font-face : BEGIN -->
+    <!-- NOTE: If web fonts are not required, lines 10 - 27 can be safely removed. -->
+    <!-- Desktop Outlook chokes on web font references and defaults to Times New Roman, so we force a safe fallback font. -->
+    <!-->
+            <style>body { margin: 0; }</style>
+        <!-->
+    <!-- All other clients get the webfont reference; some will render the font and others will silently fail to the fallbacks. More on that here: http://stylecampaign.com/blog/2015/02/webfont-support-in-email/ -->
+    <!--><!-->
+    <!-- insert web font reference, eg: <link href='https://fonts.googleapis.com/css?[query removed]' rel='stylesheet' type='text/css'> -->
+    <!--<!-->
+    <!-- Web Font / @font-face : END -->
+    <!-- CSS Reset : BEGIN -->
+    <style>body { margin: 0; }</style>
+    <!-- CSS Reset : END -->
+    <!-- Progressive Enhancements : BEGIN -->
+    <style>body { margin: 0; }</style>
+    <!-- Progressive Enhancements : END -->
+</head>
+<!-- The email background color (#ffffff) is defined in three places: 1. body tag: for most email clients 2. center tag: for Gmail and Inbox mobile apps and web versions of Gmail, GSuite, Inbox, Yahoo, AOL, Libero, Comcast, freenet, Mail.ru, Orange.fr 3. mso conditional: For Windows 10 Mail -->
+
+<body id="body" width="100%" style="margin: 0; padding: 0 !important; mso-line-height-rule: exactly; background-color: #ffffff">
+    <center role="article" aria-roledescription="email" lang="en" style="width: 100%; background-color: #ffffff">
+        <!-- > <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #ffffff;"> <tr> <td> <!-->
+        <!-- Visually Hidden Preheader Text : BEGIN  END -->
+        <!-- Create white space after the desired preview text so email clients don’t pull other distracting text into the inbox preview. Extend as necessary. -->
+        <!-- Preview Text Spacing Hack : BEGIN -->
+        <!-- Preview Text Spacing Hack : END -->
+        <!-- Email Body : BEGIN -->
+        <table align="center" role="presentation" cellspacing="0" cellpadding="0" width="600" style="margin: auto; border: 1px solid #ececec" class="email-container">
+            <tbody>
+                <tr>
+                    <td style="
+                                padding: 15px 0px 15px;
+                                background-color: #ffffff;
+                                text-align: center;
+                                font-family: Arial, sans-serif;
+                                font-size: 11px;
+                                line-height: 13px;
+                            ">
+                        View your account details at one glance
+                        <br>
+                        Problems viewing this email? Select "always display images"
+                    </td>
+                </tr>
+                <!-- Email Header : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff;">
+                        <img src="https://www.dbs.com.sg/personal/edm/202102/01_consolidated_statement/images/branding.jpg" width="600" height="110" alt="" border="0" style="width: 100%; max-width: 600px; height: auto; background: transparent; margin: auto; display: block;" class="g-img">
+                    </td>
+                </tr>
+                <!-- Email Header : END -->
+                <!-- Title : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <td class="col-mob" style="
+                                                padding: 15px 30px 15px;
+                                                font-family: Arial, sans-serif;
+                                                text-align: left;
+                                            ">
+                                        <h1 style="
+                                                    margin: 0 0 5px;
+                                                    font-size: 25px;
+                                                    line-height: 29px;
+                                                    color: #cc0000;
+                                                    font-weight: bold;
+                                                ">
+                                            <!-- DBS Product name -->
+                                        </h1>
+                                        <h2 style="
+                                                    margin: 0 0 10px 0;
+                                                    font-size: 25px;
+                                                    line-height: 29px;
+                                                    color: #000000;
+                                                    font-weight: bold;
+                                                ">
+                                            View your DBS/POSB eDocument(s)
+                                        </h2>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr>
+                <!-- Title : END -->
+                <!-- Hero Image, Flush : BEGIN -->
+                <!-- Hero Image, Flush : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff">
+                        <img src="https://assets.dbs.com.sg/service/adaptivemedia/rendition?[query removed]" width="598" height="" alt="" border="0" style="
+                                    width: 100%;
+                                    max-width: 598px;
+                                    height: auto;
+                                    background: transparent;
+                                    margin: auto;
+                                    display: block;
+                                " class="g-img">
+                    </td>
+                </tr>
+                <!-- Hero Image, Flush : END -->
+                <!-- Hero Image, Flush : END -->
+                <!-- EDM CONTENT : BEGIN -->
+                <!-- 1 Column Text : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <td class="col-mob" style="
+                                                padding: 30px 30px 15px;
+                                                font-size: 15px;
+                                                line-height: 20px;
+                                                font-family: Arial, sans-serif;
+                                                color: #000000;
+                                                text-align: left;
+                                            ">
+                                        <p style="margin: 0 0 15px">
+                                            Dear Customer,
+                                        </p>
+                                        <p style="margin: 0">
+                                            Your eDocument(s) are ready for viewing:
+                                        </p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr>
+                <!-- 1 Column Text : END -->
+                <!-- 1 Column LIST : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <td class="col-mob" style="padding: 5px 30px 0">
+                                        <table cellpadding="0" cellspacing="0" border="0" width="100%" style="
+                                                    font-family: Arial, sans-serif;
+                                                    font-size: 15px;
+                                                    line-height: 20px;
+                                                    color: #000000;
+                                                    text-align: left;
+                                                ">
+                                            <tbody>
+                                                <tr valign="top">
+                                                    
+                                                    <td width="96%" style="padding-bottom: 5px"><strong><li>Savings Account</li></strong></td>
+                                                </tr>
+                                                <tr valign="top">
+                                                    
+                                                    
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr>
+                <!-- 1 Column LIST : END -->
+                <!-- 1 Column Text : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <td class="col-mob" style="
+                                                padding: 30px 30px 15px;
+                                                font-size: 15px;
+                                                line-height: 20px;
+                                                font-family: Arial, sans-serif;
+                                                color: #000000;
+                                                text-align: left;
+                                            ">
+                                        <p style="margin: 0 0 15px">To view your eDocument(s), simply login to digibank (Online or Mobile). <br>Going forward, most of your statements, advice and letters will be sent digitally via eDocuments. You can access them securely and conveniently anytime through digibank.                                                                                                                                                                                                   </p>
+                                        <p style="margin: 0 0 15px"><strong>Prefer paper statements?</strong></p>
+                                    <p style="margin: 0 0 0px">While we recommend eDocuments for security and convenience, you may opt to continue receiving paper statements by reaching out to us.</p></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr>
+                <!-- 1 Column Text : END -->
+                <!-- 2 Even Columns : BEGIN -->
+                <tr>
+                        <td style="background-color: #ffffff">
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                <tbody>
+                                    <tr>
+                                        <td class="col-mob" style="
+                                                padding: 0 30px 20px;
+                                                font-size: 15px;
+                                                line-height: 20px;
+                                                font-family: Arial, sans-serif;
+                                                color: #000000;
+                                                text-align: left;
+                                            ">
+                                            <h3 style="
+                                                    margin: 30px 0 10px;
+                                                    font-size: 18px;
+                                                    line-height: 27px;
+                                                    font-family: Arial, sans-serif;
+                                                    color: #000000;
+                                                    padding: 0;
+                                                    text-align: left;
+                                                ">How to access your eDocument(s)?</h3>
+                                            
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </td>
+                    </tr>
+                <tr>
+                    <td style="padding: 10px 20px 0; background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <!-- Column : BEGIN -->
+                                    <td valign="top" width="50%" class="stack-column-center">
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                            <tbody>
+                                                <tr>
+                                                    <td style="padding: 10px; text-align: center">
+                                                        <img src="https://www.dbs.com.sg/personal/edm/202102/01_consolidated_statement/images/img1.jpg" width="300" height="" alt="" border="0" style="
+                                                                    width: 100%;
+                                                                    max-width: 300px;
+                                                                    height: auto;
+                                                                    background: transparent;
+                                                                    font-family: Arial, sans-serif;
+                                                                    font-size: 15px;
+                                                                    line-height: 15px;
+                                                                    color: #555555;
+                                                                ">
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="
+                                                                font-family: Arial, sans-serif;
+                                                                font-size: 15px;
+                                                                line-height: 20px;
+                                                                color: #000000;
+                                                                padding: 0 10px 10px;
+                                                                text-align: left;
+                                                            ">
+                                                        <p style="margin: 0">
+                                                            <b>digibank Online</b>
+                                                            <br><br>
+                                                            • Login to digibank Online
+                                                            <br>
+                                                            • Under the "eDocuments" section on the main page, select the document you wish to view
+                                                        <br>
+                                                            • Click "Show all" to view all available documents
+                                                        </p>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                    <!-- Column : END -->
+                                    <!-- Column : BEGIN -->
+                                    <td valign="top" width="50%" class="stack-column-center">
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                            <tbody>
+                                                <tr>
+                                                    <td style="padding: 10px; text-align: center">
+                                                        <img src="https://www.dbs.com.sg/personal/edm/202102/01_consolidated_statement/images/img2.jpg" width="300" height="" alt="" border="0" style="
+                                                                    width: 100%;
+                                                                    max-width: 300px;
+                                                                    height: auto;
+                                                                    background: transparent;
+                                                                    font-family: Arial, sans-serif;
+                                                                    font-size: 15px;
+                                                                    line-height: 15px;
+                                                                    color: #555555;
+                                                                ">
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="
+                                                                font-family: Arial, sans-serif;
+                                                                font-size: 15px;
+                                                                line-height: 20px;
+                                                                color: #000000;
+                                                                padding: 0 10px 10px;
+                                                                text-align: left;
+                                                            ">
+                                                        <p style="margin: 0">
+                                                            <b>digibank Mobile</b>
+                                                            <br><br>
+                                                            • Login to digibank Mobile
+                                                            <br>
+                                                            • Tap "More" on the bottom navigation and under Quick Access, tap on "eDocuments"
+                                                        </p>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                    <!-- Column : END -->
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr><!-- 2 Even Columns : END -->
+                <!-- ICON WITH TEXT - LAYOUT 1 : END -->
+                <!-- 2 Even Columns : BEGIN -->
+                <tr>
+                    <td style="padding: 10px 20px 0; background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <!-- Column : BEGIN -->
+                                    <td valign="top" width="50%" class="stack-column-center">
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                            <tbody>
+                                                <tr>
+                                                    <td style="padding: 10px; text-align: center">
+                                                        <img src="https://www.dbs.com.sg/personal/edm/202102/01_consolidated_statement/images/img4.jpg" width="300" height="" alt="" border="0" style="
+                                                                    width: 100%;
+                                                                    max-width: 300px;
+                                                                    height: auto;
+                                                                    background: transparent;
+                                                                    font-family: Arial, sans-serif;
+                                                                    font-size: 15px;
+                                                                    line-height: 15px;
+                                                                    color: #555555;
+                                                                ">
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="
+                                                                font-family: Arial, sans-serif;
+                                                                font-size: 15px;
+                                                                line-height: 20px;
+                                                                color: #000000;
+                                                                padding: 0 10px 10px;
+                                                                text-align: left;
+                                                            ">
+                                                        <p style="margin: 0">
+                                                            <b>Apply for digibank now!</b>
+                                                            <br><br>If you do not have any digibank access, you can download the digibank mobile app in the official App Store, Google Play Store and Huawei App Gallery to get started. <br><br>Alternatively, you can also access eDocuments for your accounts and cards from the past <strong>3 months</strong> using your Singpass. Login via the URL below. <br><br><img src="https://assets.dbs.com.sg/service/adaptivemedia/rendition?[query removed]" width="350" height="" alt="" border="0" style="
+                                        width: 100%;
+                                        max-width: 350px;
+                                        height: auto;
+                                        background: transparent;
+                                        margin: auto;
+                                        display: block;
+                                    "></p>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                    <!-- Column : END -->
+                                    <!-- Column : BEGIN -->
+                                    <td valign="top" width="50%" class="stack-column-center">
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                            <tbody>
+                                                <tr>
+                                                    <td style="padding: 10px; text-align: center">
+                                                        <img src="https://www.dbs.com.sg/personal/edm/202102/01_consolidated_statement/images/img3.jpg" width="300" height="" alt="" border="0" style="
+                                                                    width: 100%;
+                                                                    max-width: 300px;
+                                                                    height: auto;
+                                                                    background: transparent;
+                                                                    font-family: Arial, sans-serif;
+                                                                    font-size: 15px;
+                                                                    line-height: 15px;
+                                                                    color: #555555;
+                                                                ">
+                                                    </td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="
+                                                                font-family: Arial, sans-serif;
+                                                                font-size: 15px;
+                                                                line-height: 20px;
+                                                                color: #000000;
+                                                                padding: 0 10px 10px;
+                                                                text-align: left;
+                                                            ">
+                                                        <p style="margin: 0">
+                                                            <b>Protect Yourself!</b>
+                                                            <br><br>
+                                                            We recommend you <b>notify us within 14 days of this statement date</b> should you find any discrepancy in your statement. This helps us to resolve any issues promptly and protect your interests.
+                                                        </p>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                    <!-- Column : END -->
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr>
+                <!-- 2 Even Columns : END -->
+                <!-- ICON WITH TEXT - LAYOUT 1 : END -->
+                <!-- CTA banner : BEGIN -->
+                
+                
+                
+                
+                <!-- CTA banner : END -->
+                <!-- Divider : BEGIN -->
+                <tr>
+                    <td class="col-mob" style="padding: 30px 30px 0" height="1">
+                        <img src="https://www.dbs.com.sg/personal/edm/202305/30_digi/images/line.jpg" width="540" height="1" alt="" border="0" style="
+                                    width: 100%;
+                                    max-width: 540px;
+                                    height: 1px;
+                                    background: transparent;
+                                    display: block;
+                                ">
+                    </td>
+                </tr>
+                <!-- Divider : END -->
+                <!-- Disclaimer : BEGIN -->
+                <tr>
+                    <td style="background-color: #ffffff">
+                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tbody>
+                                <tr>
+                                    <td class="col-mob" style="
+                                                padding: 20px 30px 35px;
+                                                font-family: Arial, sans-serif;
+                                                font-size: 13px;
+                                                line-height: 20px;
+                                                color: #59646d;
+                                                text-align: center;
+                                            ">
+                                        <p style="margin: 0" class="small">
+                                            This is an auto-generated message. Please do not reply to this email.
+                                            <br>
+                                            For enquiries, visit our DBS Help &amp; Support Page<br>
+                                            or chat with us on DBS digibot on our official DBS website.<br>
+                                            <br>
+                                            DBS Bank Ltd Co. Reg. No.: 196800306E
+                                        </p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </td>
+                </tr>
+                <!-- Disclaimer : END -->
+                <!-- >
+    </td>
+    </tr>
+    </table>
+    <!-->
+            </tbody>
+        </table>
+    </center>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>

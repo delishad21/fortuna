@@ -91,6 +91,9 @@ model User {
 
   chatConnections ChatConnection[]
   mailConnection MailConnection?
+  emailIngestState EmailIngestState?
+  emailTemplates EmailTemplate[]
+  emailMessages EmailMessage[]
   chatConversations ChatConversation[]
   classificationInstructions ClassificationInstruction[]
   reimbursementLinks ReimbursementLink[]
@@ -1393,4 +1396,112 @@ model ChatTransactionReview {
   run ChatRun @relation(fields:[runId,userId,conversationId],references:[id,userId,conversationId],onDelete:Cascade)
   @@index([userId,conversationId,status])
   @@map("chat_transaction_reviews")
+}
+
+/// Live bank email reading (modules/email-ingest): where the poller is in the mailbox, and the user's choices.
+model EmailIngestState {
+  id             String    @id @default(cuid())
+  userId         String    @unique @map("user_id")
+  paused         Boolean   @default(false)
+  /// The mailbox read (Gmail's All Mail), its UIDVALIDITY and the last UID read.
+  mailbox        String?
+  uidValidity    String?   @map("uid_validity")
+  lastUid        Int?      @map("last_uid")
+  lastCheckAt    DateTime? @map("last_check_at")
+  lastSuccessAt  DateTime? @map("last_success_at")
+  lastError      String?   @map("last_error")
+  lastErrorAt    DateTime? @map("last_error_at")
+  /// Is the connected mailbox the one bank alerts go to: { status, detail, checkedAt }.
+  mailboxCheck   Json?     @map("mailbox_check")
+  /// Counts of the last run.
+  lastRun        Json?     @map("last_run")
+  /// Senders the user chose to ignore (a discovery question's "Ignore this sender").
+  ignoredSenders String[]  @default([]) @map("ignored_senders")
+  seededAt       DateTime? @map("seeded_at")
+  /// A run holds the lease until it ends (or it runs out), so only one run reads the mailbox at a time.
+  leaseUntil     DateTime? @map("lease_until")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("email_ingest_states")
+}
+
+/// One version of a learned or seeded email layout. A new version is a new row; replacesId keeps the history.
+model EmailTemplate {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  /// The seed's key, for seeded templates.
+  key           String?
+  senders       String[]  @default([])
+  bank          String
+  kind          String
+  /// candidate | active | broken | retired | rejected
+  status        String    @default("candidate")
+  /// seed | ai
+  origin        String
+  spec          Json
+  specHash      String    @map("spec_hash")
+  /// Readings the AI and this template agreed on.
+  samples       Int       @default(1)
+  disagreements Int       @default(0)
+  /// Emails it read in code.
+  matches       Int       @default(0)
+  /// Its entries need no extraction check (a clean record of reviewed entries, or a seed).
+  trusted       Boolean   @default(false)
+  lastMatchedAt DateTime? @map("last_matched_at")
+  promotedAt    DateTime? @map("promoted_at")
+  brokenAt      DateTime? @map("broken_at")
+  retiredAt     DateTime? @map("retired_at")
+  /// The version this one took over from.
+  replacesId    String?   @map("replaces_id")
+  note          String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, specHash])
+  @@index([userId, status])
+  @@map("email_templates")
+}
+
+/// An email that passed the transaction filter, and what became of it. Never the body.
+model EmailMessage {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  /// Gmail's message id (X-GM-MSGID in hex), as in the externalId email:<gmailId>@gmail-id.
+  gmailId        String    @map("gmail_id")
+  uid            Int?
+  externalId     String    @map("external_id")
+  sender         String
+  subject        String?
+  receivedAt     DateTime  @map("received_at")
+  /// written | existing | skipped | not_transaction | ignored | waiting_ai | failed
+  status         String
+  reason         String?
+  /// template | ai
+  extractedBy    String?   @map("extracted_by")
+  templateId     String?   @map("template_id")
+  transactionId  String?   @map("transaction_id")
+  /// What was read: date, amount, currency, merchant, card (no body text).
+  facts          Json?
+  attempts       Int       @default(0)
+  aiProvider     String?   @map("ai_provider")
+  aiModel        String?   @map("ai_model")
+  aiInputTokens  Int?      @map("ai_input_tokens")
+  aiOutputTokens Int?      @map("ai_output_tokens")
+  /// US dollars, when the provider reports it (OpenRouter); Codex is part of the subscription.
+  aiCostUsd      Decimal?  @map("ai_cost_usd") @db.Decimal(12, 6)
+  aiMs           Int?      @map("ai_ms")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, gmailId])
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@map("email_messages")
 }

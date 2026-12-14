@@ -1,0 +1,24 @@
+From: DBSAlert <DBSAlert@dbs.com>
+To: someone@example.com
+Subject: Notification Alert for Cash Withdrawal
+Date: Wed, 25 Nov 2026 09:47:27 +0000
+Message-Id: <7b747c005c5c06934401868b@mail.example.com>
+X-Gmail-Id: 197b747c005c5c06
+X-Gmail-Received: 2026-11-25T17:47:27+08:00
+X-Mime-Parts: multipart/mixed, text/html
+X-Format: dbs/atm-withdrawal
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/html (as sent) -----
+
+Dear Sir / Madam,
+ 
+A cash amount of SGD200.00 was withdrawn using your DBS/POSB card ending 6640 on 25 Nov at 17:47.
+ 
+If this transaction was not performed by you, or if you were guided by a stranger to withdraw and hand over cash, call DBS hotline immediately.
+ 
+Once cash is handed over, recovery is usually not possible.
+ 
+Thank you for banking with us.
+ 
+Please do not reply to this email.

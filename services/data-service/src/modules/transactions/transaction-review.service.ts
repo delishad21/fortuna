@@ -6,6 +6,7 @@ import {
   audit,
   EntryError,
   findAccount,
+  IGNORE_SENDER,
   linkageFor,
   publicEntry,
   RESERVED,
@@ -38,6 +39,7 @@ import { assertAssistantRule, freeRuleName, Rules } from "../rules/rules.service
 import { parseExternalId, SourceInputSchema } from "../sources/sources";
 import { createSource } from "../sources/sources.service";
 import { runInTransaction as runAccountTransaction } from "../accounts/accounts.service";
+import { ignoreSender } from "../email-ingest/discovery";
 import { answerReimbursable, proposeRepayments } from "../reimbursements/reimbursables.service";
 import {
   entryDirection,
@@ -120,7 +122,7 @@ async function accountAudit(
  * through (Settings → Sources), so the next message finds it by itself.
  */
 async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: string, actor: EntryActor) {
-  const context = record(asked.context) as { last4?: string; identifier?: string; name?: string };
+  const context = record(asked.context) as { last4?: string; identifier?: string; name?: string; newSender?: boolean };
   const [action, arg] = [option.slice(0, option.indexOf(":")), option.slice(option.indexOf(":") + 1)];
   const placed = await runAccountTransaction(async (db) => {
     if (action === "add_card" || action === "link") {
@@ -164,9 +166,10 @@ async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: 
 
   // The message's channel becomes an entry source for the new card or account.
   let source: { id: string } | null = null;
-  // Only with a card or identifier to tell it by: a sender alone would claim all its messages.
+  // Only with a card or identifier to tell it by: a sender alone would claim all its messages,
+  // unless the email reader found the sender itself new (then it is the account's sender).
   const report = same.flatMap((row) => row.sourceReports).find((item) => !item.sourceId && item.kind !== "other");
-  if (report && (context.last4 || context.identifier)) {
+  if (report && (context.last4 || context.identifier || context.newSender)) {
     const parsed = parseExternalId(report.externalId);
     const sender =
       parsed.kind === "notification" ? parsed.package : (record(report.facts).sender as string | undefined) ?? null;
@@ -178,7 +181,9 @@ async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: 
         identifiers: context.last4 ? [`card ending ${context.last4}`] : context.identifier ? [context.identifier] : [],
         channel: "main",
         enabled: true,
-        notes: "Added when a review answered where this card or account belongs",
+        notes: context.newSender
+          ? "Found by Fortuna's email reader and added when a review answered where it belongs"
+          : "Added when a review answered where this card or account belongs",
       });
       if (input.success) {
         try {
@@ -194,6 +199,38 @@ async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: 
     }
   }
   return { ...placed, entryIds: same.map((row) => row.id), sourceId: source?.id ?? null };
+}
+
+/**
+ * "Ignore this sender" on a discovery question: the email reader drops the
+ * sender's emails from now on, and the entries still waiting with the same
+ * question (never reviewed) are deleted. Deleted entries stay deleted when
+ * their email is read again.
+ */
+async function ignoreSenderAnswer(
+  userId: string,
+  entry: Awaited<ReturnType<typeof loadOwned>>[number],
+  asked: EntryQuestion,
+  sender: string,
+  actor: EntryActor,
+) {
+  const address = await ignoreSender(userId, sender);
+  const same = await prisma.transaction.findMany({
+    where: {
+      userId,
+      entrySource: "assistant",
+      reviewStatus: "to_review",
+      OR: [{ id: entry.id }, ...(asked.key ? [{ questions: { array_contains: [{ key: asked.key }] } }] : [])],
+    },
+    select: { id: true },
+  });
+  for (const row of same) await AssistantEntries.remove(userId, { id: row.id }, actor);
+  await accountAudit(userId, actor, "ignore_sender", entry.id, { afterValue: { sender: address, deleted: same.map((row) => row.id) } });
+  return {
+    transaction: null,
+    answered: { questionId: asked.id, field: asked.field, answer: `${IGNORE_SENDER}${address}` },
+    applied: { ignoredSender: address, deleted: same.map((row) => row.id) },
+  };
 }
 
 const done = (rows: Array<{ reviewStatus: string }>) => rows.every((row) => row.reviewStatus === "reviewed");
@@ -689,6 +726,8 @@ export const TransactionReview = {
     if (input.value && !asked.allowOther && asked.options.length && asked.field !== "other")
       throw new EntryError(400, "This question takes one of its options", { options: asked.options });
     const answer = chosen?.id ?? input.value!;
+    if (asked.field === "account" && chosen?.id.startsWith(IGNORE_SENDER))
+      return ignoreSenderAnswer(userId, entry, asked, chosen.id.slice(IGNORE_SENDER.length), actor);
     const applied: Record<string, unknown> = {};
     let entryIds = [entry.id];
 

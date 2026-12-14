@@ -1,0 +1,14 @@
+From: unialerts@uobgroup.com
+To: someone@example.com
+Subject: Your transaction has been reversed
+Date: Thu, 29 Oct 2026 20:20:29 +0800 (GMT+08:00)
+Message-Id: <542774991bd97d11e20cb27c@mail.example.com>
+X-Gmail-Id: 19542774991bd97d
+X-Gmail-Received: 2026-10-29T20:20:29+08:00
+X-Mime-Parts: multipart/mixed, text/plain
+X-Format: uob/reversal
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/plain -----
+A transaction of 14.70 SGD made with your UOB card ending 8812 on 29 Oct 26, 8:20PM at Grab* A-SAMPLE0001 has been reversed.
+UOB EMAIL DISCLAIMER: Any person receiving this email and any attachment(s) contained, shall treat the information as confidential and not misuse, copy, disclose, distribute or retain the information in any way that amounts to a breach of confidentiality. If you are not the intended recipient, please delete all copies of this email from your computer system. As the integrity of this message cannot be guaranteed, neither UOB nor any entity in the UOB Group shall be responsible for the contents. Any opinion in this email may not necessarily represent the opinion of UOB or any entity in the UOB Group.

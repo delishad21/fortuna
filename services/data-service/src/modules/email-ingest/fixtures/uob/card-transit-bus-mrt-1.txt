@@ -1,0 +1,16 @@
+From: unialerts@uobgroup.com
+To: someone@example.com
+Subject: UOB - Transaction Alert
+Date: Wed, 25 Nov 2026 05:08:44 +0800 (GMT+08:00)
+Message-Id: <835ce3e29d7ca18278f1c649@mail.example.com>
+X-Gmail-Id: 19835ce3e29d7ca1
+X-Gmail-Received: 2026-11-25T05:08:44+08:00
+X-Mime-Parts: multipart/mixed, text/plain
+X-Format: uob/card-transit-bus-mrt
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/plain -----
+
+A transaction of SGD 3.18 was made with your UOB Card ending 8812 on 25/11/26 at BUS/MRT. If unauthorised, call 24/7 Fraud Hotline now                          
+
+UOB EMAIL DISCLAIMER: Any person receiving this email shall treat this email as confidential. If you are not the intended recipient, please delete all copies of this email in your possession immediately. As the integrity of this message cannot be guaranteed, UOB does not assume responsibility for its contents. Any views expressed do not necessarily represent those of UOB or any entity in the UOB Group.

@@ -25,6 +25,8 @@ import { merchantLogosRouter, transactionMerchantLogoRouter } from "./modules/me
 import { startMerchantLogoJob } from "./modules/merchant-logos/scheduler";
 import { createAgentTripsRouter } from "./modules/trips/agent-trips.controller";
 import { createAgentLedgerRouter } from "./modules/transactions/agent-ledger.controller";
+import { emailIngestRouter } from "./modules/email-ingest/email-ingest.controller";
+import { startEmailIngestJob } from "./modules/email-ingest/poller";
 
 const app = express();
 const PORT = process.env.PORT || 4001;
@@ -64,6 +66,7 @@ app.use("/api/agent/reimbursables", createReimbursablesRouter(prisma));
 app.use("/api/agent/rules", createRulesRouter());
 app.use("/api/agent/trips", createAgentTripsRouter(prisma));
 app.use("/api/agent/ledger", createAgentLedgerRouter(prisma));
+app.use("/api/agent/email", emailIngestRouter);
 
 // Error handling
 app.use(
@@ -95,6 +98,8 @@ const cleanupTimer = setInterval(() => {
 cleanupTimer.unref();
 // Merchant logos for new and old entries (modules/merchant-logos).
 startMerchantLogoJob(prisma);
+// Bank emails read every 5 minutes (modules/email-ingest).
+startEmailIngestJob(prisma);
 void HermesWorkflowService.cleanupExpiredData().catch((error) =>
   console.error("Failed initial Hermes workflow cleanup:", error),
 );

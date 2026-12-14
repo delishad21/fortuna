@@ -124,7 +124,27 @@ export type ResolvedAccount = {
  * externalId) is set only when it named nothing at all: that question is the
  * entry's own, so answering it moves no other entry.
  */
-export type UnknownAccount = { last4?: string; identifier?: string; name?: string; entry?: string };
+export type UnknownAccount = {
+  last4?: string;
+  identifier?: string;
+  name?: string;
+  entry?: string;
+  /** Email discovery: the sender the entry came from, its bank, and whether no source has the sender yet. */
+  sender?: string;
+  bank?: string;
+  newSender?: boolean;
+};
+
+/**
+ * What Fortuna's own email reader knows about the message (email-ingest): the
+ * sender and its bank, and whether any source in Settings › Sources has the
+ * sender. It turns an unknown card, account or sender into a discovery
+ * question ("New: UOB card ending 1234 from unialerts@uobgroup.com. Add it?").
+ */
+export type EmailDiscovery = { sender: string; bank: string; knownSender: boolean };
+
+/** The option that ignores a sender's emails from now on (email-ingest keeps the list). */
+export const IGNORE_SENDER = "ignore_sender:";
 
 /**
  * The user's statement identifiers as accounts: each with its account's name
@@ -374,6 +394,7 @@ export async function accountQuestion(userId: string, unknown: UnknownAccount, n
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 6,
   });
+  if (unknown.sender) return discoveryQuestion(unknown, accounts, now);
   const name = unknown.name ? ` “${unknown.name}”` : "";
   if (unknown.last4)
     return question(
@@ -433,6 +454,113 @@ export async function accountQuestion(userId: string, unknown: UnknownAccount, n
     },
     now,
   );
+}
+
+/**
+ * A discovery question from Fortuna's email reader: a card, account or sender
+ * it found in the user's email that Fortuna doesn't know. Add it (to an
+ * existing account, or as a new one, with the sender as its source), or
+ * ignore the sender.
+ */
+function discoveryQuestion(
+  unknown: UnknownAccount,
+  accounts: Array<{ id: string; name: string; type: string }>,
+  now: Date,
+): EntryQuestion {
+  const bank = unknown.bank || "A bank";
+  const from = `from ${unknown.sender}`;
+  const ignore = unknown.newSender ? [{ id: `${IGNORE_SENDER}${unknown.sender}`, label: `Ignore ${unknown.sender}` }] : [];
+  const named = unknown.name ? ` “${unknown.name}”` : "";
+  if (unknown.last4)
+    return question(
+      {
+        key: `unknown_card:${unknown.last4}`,
+        field: "account",
+        prompt: `New: ${bank} card ending ${unknown.last4} ${from}. Add it?`,
+        options: [
+          ...accounts.map((account) => ({ id: `add_card:${account.id}`, label: `Add it to ${account.name}` })),
+          { id: "new_account:credit_card", label: `New ${bank} credit card account${named}` },
+          { id: "new_account:savings", label: `New ${bank} bank account${named}` },
+          ...ignore,
+        ],
+        source: "unknown_account",
+        context: unknown,
+      },
+      now,
+    );
+  if (unknown.identifier || unknown.name) {
+    const what = unknown.identifier ?? unknown.name!;
+    return question(
+      {
+        key: unknown.identifier ? `unknown_account:${what.toLowerCase()}` : `unknown_account_name:${what.toLowerCase()}`,
+        field: "account",
+        prompt: `New: ${bank} account “${what}” ${from}. Add it?`,
+        options: [
+          ...accounts.map((account) => ({ id: `link:${account.id}`, label: `It's ${account.name}` })),
+          { id: "new_account:other", label: `New account “${unknown.name || what}”` },
+          ...ignore,
+        ],
+        source: "unknown_account",
+        context: unknown,
+      },
+      now,
+    );
+  }
+  return question(
+    {
+      key: `new_sender:${unknown.sender}`,
+      field: "account",
+      prompt: `New: ${bank} sends transaction emails ${from}. Which account is it?`,
+      options: [
+        ...accounts.map((account) => ({ id: `link:${account.id}`, label: `It's ${account.name}` })),
+        { id: "new_account:other", label: `New ${bank} account` },
+        ...ignore,
+      ],
+      source: "unknown_account",
+      context: { ...unknown, ...(unknown.name ? {} : { name: bank }) },
+    },
+    now,
+  );
+}
+
+/**
+ * The email reader found a known card or account in an email from a sender no
+ * source has: add the sender as the card's or account's source, or ignore it.
+ */
+function newSenderQuestion(
+  discovery: EmailDiscovery,
+  account: { accountId: string; name: string; last4: string | null },
+  now: Date,
+): EntryQuestion {
+  const what = account.last4 ? `${account.name} card ending ${account.last4}` : account.name;
+  return question(
+    {
+      key: `new_sender:${discovery.sender}`,
+      field: "account",
+      prompt: `New: ${discovery.bank} emails about ${what} come from ${discovery.sender}. Add it as a source?`,
+      options: [
+        { id: `${account.last4 ? "add_card" : "link"}:${account.accountId}`, label: `Add ${discovery.sender} to ${account.name}` },
+        { id: `${IGNORE_SENDER}${discovery.sender}`, label: `Ignore ${discovery.sender}` },
+      ],
+      source: "unknown_account",
+      context: {
+        ...(account.last4 ? { last4: account.last4 } : {}),
+        sender: discovery.sender,
+        bank: discovery.bank,
+        newSender: true,
+      },
+    },
+    now,
+  );
+}
+
+/** The account (and card) an entry was booked to, for a question's words. */
+async function placedAccount(userId: string, account: ResolvedAccount) {
+  const [row, card] = await Promise.all([
+    prisma.financialAccount.findFirst({ where: { id: account.accountId!, userId }, select: { name: true } }),
+    account.cardId ? prisma.card.findFirst({ where: { id: account.cardId, userId }, select: { last4: true } }) : null,
+  ]);
+  return { accountId: account.accountId!, name: row?.name ?? "this account", last4: card?.last4 ?? null };
 }
 
 type EntryFacts = {
@@ -1069,7 +1197,13 @@ export const AssistantEntries = {
    * deleted stays deleted when its message comes again. An entry the user
    * has reviewed, corrected or edited by hand isn't updated: see keepOwned.
    */
-  async upsert(userId: string, input: CreateEntryInput, actor: EntryActor, retried = false): Promise<UpsertResult> {
+  async upsert(
+    userId: string,
+    input: CreateEntryInput,
+    actor: EntryActor,
+    retried = false,
+    options: { discovery?: EmailDiscovery } = {},
+  ): Promise<UpsertResult> {
     const { externalId } = input;
     const report = await prisma.transactionSourceReport.findUnique({
       where: { userId_externalId: { userId, externalId } },
@@ -1115,11 +1249,11 @@ export const AssistantEntries = {
       return result;
     }
     try {
-      return await AssistantEntries.create(userId, input, actor);
+      return await AssistantEntries.create(userId, input, actor, options);
     } catch (error) {
       // Two requests with the same externalId raced: the other one saved it.
       if (!retried && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
-        return AssistantEntries.upsert(userId, input, actor, true);
+        return AssistantEntries.upsert(userId, input, actor, true, options);
       throw error;
     }
   },
@@ -1129,7 +1263,12 @@ export const AssistantEntries = {
    * account when the message names none), then merges it with the other
    * channel's report of the same purchase, or adds the entry.
    */
-  async create(userId: string, input: CreateEntryInput, actor: EntryActor): Promise<UpsertResult> {
+  async create(
+    userId: string,
+    input: CreateEntryInput,
+    actor: EntryActor,
+    options: { discovery?: EmailDiscovery } = {},
+  ): Promise<UpsertResult> {
     const parts = entryDateParts(input.date, input.time);
     const parsed = parseExternalId(input.externalId);
     const sourced = await resolveEntrySource(userId, input, parsed);
@@ -1158,6 +1297,7 @@ export const AssistantEntries = {
       });
       if (counterpart) return mergeChannels(userId, input, parsed, source, counterpart, actor, sourced.warnings);
     }
+    const discovery = options.discovery;
     const classified = await classifyEntry(userId, {
       date: parts.date,
       description: input.description,
@@ -1174,7 +1314,17 @@ export const AssistantEntries = {
     const questions = mergeQuestions([], {
       system: classified.questions,
       assistant: assistantQuestions((input.questions ?? []) as QuestionInput[], now),
-      account: account.unknown ? await accountQuestion(userId, account.unknown, now) : null,
+      account: account.unknown
+        ? await accountQuestion(
+            userId,
+            discovery
+              ? { ...account.unknown, sender: discovery.sender, bank: discovery.bank, newSender: !discovery.knownSender }
+              : account.unknown,
+            now,
+          )
+        : discovery && !discovery.knownSender && !source && account.accountId
+          ? newSenderQuestion(discovery, await placedAccount(userId, account), now)
+          : null,
       sgdAmount: foreign.question,
     });
     const transaction = await runInTransaction(async () => {

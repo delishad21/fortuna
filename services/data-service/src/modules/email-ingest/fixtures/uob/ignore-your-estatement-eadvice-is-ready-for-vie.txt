@@ -1,0 +1,14 @@
+From: unialerts@uobgroup.com
+To: someone@example.com
+Subject: Your eStatement/eAdvice is ready for viewing
+Date: Wed, 11 Nov 2026 13:11:20 +0800 (GMT+08:00)
+Message-Id: <238d1435a65a051dbe5751dc@mail.example.com>
+X-Gmail-Id: 19238d1435a65a05
+X-Gmail-Received: 2026-11-11T13:11:20+08:00
+X-Mime-Parts: multipart/mixed, text/plain
+X-Format: uob/_notice
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/plain -----
+Dear Customer, your Credit Card eStatement is ready for viewing. Log in to UOB TMRW or Personal Internet Banking to view it.
+UOB EMAIL DISCLAIMER: Any person receiving this email and any attachment(s) contained, shall treat the information as confidential and not misuse, copy, disclose, distribute or retain the information in any way that amounts to a breach of confidentiality. If you are not the intended recipient, please delete all copies of this email from your computer system. As the integrity of this message cannot be guaranteed, neither UOB nor any entity in the UOB Group shall be responsible for the contents. Any opinion in this email may not necessarily represent the opinion of UOB or any entity in the UOB Group.

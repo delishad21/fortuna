@@ -1,0 +1,137 @@
+From: "ibanking.alert@dbs.com" <ibanking.alert@dbs.com>
+To: someone@example.com
+Subject: Card Transaction Alert
+Date: Fri, 27 Nov 2026 15:54:13 +0000
+Message-Id: <df7de4dce9ab0df1c054f379@mail.example.com>
+X-Gmail-Id: 19df7de4dce9ab0d
+X-Gmail-Received: 2026-11-27T23:54:13+08:00
+X-Mime-Parts: multipart/mixed, text/html
+X-Format: dbs/card-purchase
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/html (as sent) -----
+
+
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<!-- utf-8 works for most cases -->
+<meta name="viewport" content="width=device-width">
+<!-- Forcing initial-scale shouldn't be necessary -->
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<!-- Use the latest (edge) version of IE rendering engine -->
+<meta name="x-apple-disable-message-reformatting">
+<!-- Disable auto-scale in iOS 10 Mail entirely -->
+<meta name="format-detection" content="telephone=no,address=no,email=no,date=no,url=no">
+<!-- Tell iOS not to automatically link certain text strings. -->
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<meta name="format-detection" content="telephone=no">
+<meta name="format-detection" content="date=no">
+<meta name="format-detection" content="address=no">
+<meta name="format-detection" content="email=no">
+<title>Card Transaction Alert</title>
+<!-- The title tag shows in email notifications, like Android 4.4. --><!-- Web Font / @font-face : BEGIN --><!-- NOTE: If web fonts are not required, lines 10 - 27 can be safely removed. --><!-- Desktop Outlook chokes on web font references and defaults to Times New Roman, so we force a safe fallback font. --><!--> <style>body { margin: 0; }</style> <!--><!-- All other clients get the webfont reference; some will render the font and others will silently fail to the fallbacks. More on that here: http://stylecampaign.com/blog/2015/02/webfont-support-in-email/ --><!--><!--><!-- insert web font reference, eg: <link href='https://fonts.googleapis.com/css?[query removed]' rel='stylesheet' type='text/css'> --><!--<!--><!-- Web Font / @font-face : END --><!-- CSS Reset : BEGIN -->
+<style>body { margin: 0; }</style>
+<!-- CSS Reset : END --><!-- Progressive Enhancements : BEGIN -->
+<style>body { margin: 0; }</style>
+<!-- Progressive Enhancements : END -->
+</head>
+<!-- The email background color (#ffffff) is defined in three places: 1. body tag: for most email clients 2. center tag: for Gmail and Inbox mobile apps and web versions of Gmail, GSuite, Inbox, Yahoo, AOL, Libero, Comcast, freenet, Mail.ru, Orange.fr 3. mso conditional: For Windows 10 Mail -->
+<body id="body" width="100%" style="margin: 0; padding: 0 !important; mso-line-height-rule: exactly; background-color: #ffffff;">
+<center role="article" aria-roledescription="email" lang="en" style="width: 100%; background-color: #ffffff;">
+  <!-- > <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #ffffff;"> <tr> <td> <!--> <!-- Visually Hidden Preheader Text : BEGIN  END --> <!-- Create white space after the desired preview text so email clients don’t pull other distracting text into the inbox preview. Extend as necessary. --> <!-- Preview Text Spacing Hack : BEGIN --> <!-- Preview Text Spacing Hack : END --> <!-- Email Body : BEGIN -->
+  <table align="center" role="presentation" cellspacing="0" cellpadding="0" width="600" style="margin: auto; border: 1px solid #ececec;" class="email-container">
+    <tbody>
+      <tr>
+        <td width="100%" style="padding: 15px 0px 15px; background-color: #ffffff; text-align: center; font-family: Arial, sans-serif; font-size: 11px; line-height: 13px;">Card Transaction Alert </td>
+      </tr>
+      <!-- Email Header : BEGIN -->
+      <tr>
+        <td style="padding: 10px 0;"><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+            <tbody>
+              <tr><!-- Column : BEGIN -->
+                <td valign="top" width="50%"><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                    <tbody>
+                      <tr>
+                        <td style="padding: 10px 0px; text-align: left;"><img src="https://www.dbs.com.sg/personal/edm/template2021/dbs/v4/images/brand-left.png" width="195" height="74" alt="DBS | Live more, Bank less" border="0" style="height: auto; background: transparent; width: 100%; max-width: 195px;" /></td>
+                      </tr>
+                    </tbody>
+                  </table></td>
+                <!-- Column : END --> <!-- Column : BEGIN -->
+                <td valign="middle" width="50%"><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                    <tbody>
+                      <tr>
+                        <td class="mob" style="color: #000000; font-family: Arial, sans-serif; font-size: 15px; line-height: 15px; padding: 10px 20px; text-align: right;">&nbsp;</td>
+                      </tr>
+                    </tbody>
+                  </table></td>
+                <!-- Column : END --></tr>
+            </tbody>
+          </table></td>
+      </tr>
+      <!-- Email Header : END --> <!-- Title : BEGIN -->
+      <tr>
+        <td style="background-color: #ffffff;"><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+            <tbody>
+              <tr>
+                <td class="col-mob" style="padding: 5px 30px 15px; font-family: Arial, sans-serif; text-align: left;"><h1 style="margin: 0 0 5px; font-size: 25px; line-height: 29px; color: #cc0000; font-weight: bold;">Card Transaction Alert </h1>
+                  </td>
+              </tr>
+            </tbody>
+          </table></td>
+      </tr>
+      <!-- Title : END --> <!-- Hero Image, Flush : BEGIN -->
+      
+      <!-- Hero Image, Flush : END --> <!-- EDM CONTENT : BEGIN --> <!-- 1 Column Text : BEGIN -->
+      <tr>
+        <td style="background-color: #ffffff;"><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+            <tbody>
+              <tr>
+                <td class="col-mob" style="padding: 30px 30px 15px; font-size: 15px; line-height: 20px; font-family: Arial, sans-serif; color: #000000; text-align: left;"><p style="margin: 0 0 15px;">Transaction Ref: xxxxxxxx3333 </p>
+ <p style="margin: 0 0 15px;">
+     Dear Sir / Madam,  </p>
+ <p style="margin: 0 0 15px;">
+We refer to your card transaction request dated 27/11/26. We are pleased to confirm that the transaction was completed.  </p>
+ <p style="margin: 0 0 15px;">
+Date & Time: 27 Nov 23:54 (SGT)  <br />
+Amount: SGD18.90  <br />
+From: DBS/POSB card ending 6640 <br />
+     To: SAMPLE RAMEN-TAMPINES  </p>
+ <p style="margin: 0 0 15px;">
+If unauthorized, please call our DBS hotline. To review transaction details please login to digibank mobile.  </p>
+ <p style="margin: 0 0 30px;">
+Thank you for banking with us.  
+                    </p>
+                    <p style="margin: 0 0 15px;">
+Yours faithfully, <br /> 
+DBS Bank Ltd</p></td>
+              </tr>
+            </tbody>
+          </table></td>
+      </tr>
+      
+      
+      
+      
+      
+      
+      <tr>
+        <td class="col-mob" style="padding: 0 30px 0;"><img src="https://www.dbs.com.sg/personal/edm/template2021/dbs/v4/images/line.jpg" width="540" height="1" alt="" border="0" style="width: 100%; max-width: 540px; height: 1px; background: transparent; display: block;"></td>
+      </tr>
+      <tr>
+        <td style="background-color: #ffffff;"><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+            <tbody>
+              <tr>
+                <td class="col-mob" style="padding: 20px 30px 35px; font-family: Arial, sans-serif; font-size: 13px; line-height: 20px; color: #59646d; text-align: center;"><p style="margin: 0;" class="small">Please do not reply to this email as it is auto generated </p></td>
+              </tr>
+            </tbody>
+          </table></td>
+      </tr>
+      <!-- 1 Column Text : END --> <!-- 1 Column LIST : BEGIN --> <!-- Divider : END --> <!-- Disclaimer : BEGIN --> <!-- Disclaimer : END --> <!-- > </td> </tr> </table> <!-->
+    </tbody>
+  </table>
+</center>
+</body>
+</html>

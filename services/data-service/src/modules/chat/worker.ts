@@ -13,13 +13,17 @@ import {
   guessWithCodex,
   guessWithOpenRouter,
 } from "../merchant-logos/domain-guess.worker";
+import { validExtractRequest } from "../email-ingest/extract-ai";
+import { extractWithCodex, extractWithOpenRouter } from "../email-ingest/extract-ai.worker";
 const runtime = new CodexRuntime(),
   codex = new CodexProvider(runtime),
   connections = new ConnectionService(prisma),
   repo = new RunRepository(prisma);
 const stop = new AbortController();
 const app = express();
-app.use(express.json({ limit: "16kb" }));
+const smallJson = express.json({ limit: "16kb" });
+// An email to extract carries its body text; it has its own, larger limit below.
+app.use((req, res, next) => (req.path === "/email-extract" ? next() : smallJson(req, res, next)));
 let lastHeartbeat = 0;
 app.get("/health", (_req, res) =>
   res
@@ -106,6 +110,37 @@ app.post("/merchant-domains", async (req, res) => {
     return res.json({ results });
   } catch {
     return res.status(503).json({ error: "Domain guess is unavailable" });
+  }
+});
+// Email reading: one email no template reads, extracted through the user's
+// own chat connection in a tool-less call (see email-ingest/extract-ai.ts).
+app.post("/email-extract", express.json({ limit: "64kb" }), async (req, res) => {
+  const expected = Buffer.from(process.env.INTERNAL_SERVICE_TOKEN || ""),
+    actual = Buffer.from(req.header("x-internal-service-token") || "");
+  const userId = req.header("x-authenticated-user-id");
+  if (
+    !expected.length ||
+    expected.length !== actual.length ||
+    !timingSafeEqual(expected, actual) ||
+    !userId
+  )
+    return res.status(401).json({ error: "Authentication required" });
+  const input = validExtractRequest(req.body);
+  if (!input) return res.status(400).json({ error: "Invalid email" });
+  try {
+    const connection = await prisma.chatConnection.findFirst({
+      where: { userId, selected: true },
+      select: { provider: true },
+    });
+    if (!connection)
+      return res.status(409).json({ error: "No chat connection" });
+    return res.json(
+      connection.provider === "codex"
+        ? await extractWithCodex(runtime, userId, input)
+        : await extractWithOpenRouter(await connections.keyForUser(userId), input),
+    );
+  } catch {
+    return res.status(503).json({ error: "Email extraction is unavailable" });
   }
 });
 const server = app.listen(Number(process.env.CHAT_WORKER_PORT || 4003));

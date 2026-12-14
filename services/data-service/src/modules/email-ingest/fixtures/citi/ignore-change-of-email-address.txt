@@ -1,0 +1,135 @@
+From: Citibank Singapore <alerts@citibank.com.sg>
+To: someone@example.com
+Subject: Change of Email address
+Date: Wed, 25 Nov 2026 21:38:02 +0800 (GMT+08:00)
+Message-Id: <3b827e8d6684697c545a37b8@mail.example.com>
+X-Gmail-Id: 193b827e8d668469
+X-Gmail-Received: 2026-11-25T21:38:02+08:00
+X-Mime-Parts: multipart/alternative, text/plain, text/html
+X-Format: citi/_notice
+X-Synthetic: made-up merchants, amounts, references and card numbers in a real alert's layout
+
+----- text/plain -----
+Dear Valued Customer,
+
+We have received your instructions to update your contact details. Please be informed that your email address has been updated in our Bank records on 2026/11/25.
+
+If unauthorized, please call Citiphone Hotline immediately.
+
+Thank you for banking with Citibank.
+
+Citibank Online
+Citibank Singapore Limited
+Co. Reg. No. 200309485K
+
+Please do not reply to this email. To view or amend your Citi Alerts profile, simply login to Citibank Online. Alternatively, you may call our 24-Hour CitiPhone hotline available on our Citibank website for assistance or any other enquiries.
+
+----------------------------------------------------------------------------------------
+
+The information contained in this electronic message and any attachments (the "Message") is intended for one or more specific individuals and may be confidential or otherwise protected by law. If you are not the intended recipient, please notify the sender immediately, delete this Message and do not disclose, distribute, or copy it to any third party or otherwise use this Message.
+----- text/html (as sent) -----
+<html>
+
+<body style="margin-top: 20px; margin-bottom: 20px;">
+<center>
+  <table style="border-width: 1px; border-style: solid; border-color: rgb(204, 204, 204);background: none repeat scroll 0% 0% rgb(255, 255, 255);" align="center" border="0" cellpadding="0" cellspacing="0" width="580">
+    <tbody>
+  <tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 0px;" align="left" valign="top">
+    <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                   <tbody>
+     <tr>
+                      <td style="line-height: 0; font-size: 0pt;" align="right" valign="top"><img src="https://www.citibank.com.sg/english/common/SAO/banner.jpg" alt="Citibank" title="Citibank" style="font-size: 11px; font-family: Arial,Helvetica,sans-serif; color: rgb(43, 43, 43);" height="125" width="580">
+      </td>
+                   </tr>
+                  </tbody>
+    </table>
+   </td>
+           </tr>
+ <tr>
+ <td style="padding-bottom:25px" align="left" valign="top">
+  <table align="center" border="0" cellpadding="0" cellspacing="0" width="580">
+           <tbody>
+<tr>
+                      <td style="padding-top: 25px; font-family: Arial,Helvetica,sans-serif; font-size: 24px; line-height: 26px; color: rgb(0, 0, 102);padding-left:15px;padding-right:15px;" align="left" valign="top">Email Change Alert</td>
+                   </tr>
+
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">&nbsp;</td>
+           </tr>
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">Dear Customer,</td>
+           </tr>
+
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">&nbsp;</td>
+           </tr>
+     
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">We have received your instructions to update your contact details. Please be informed that your email address has been updated in our Bank records on 2026/11/25.<br><br></td>
+</tr>
+<br>
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">If unauthorized, please call Citiphone Hotline immediately.</td>
+           </tr>     
+     
+
+
+
+
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">&nbsp;</td>
+           </tr>
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">Citibank Online</td>
+           </tr>
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">Citibank Singapore Ltd</td>
+           </tr>
+<tr>
+              <td style="font-size: 12px; font-family: Helvetica,arial,verdana; color: rgb(0, 0, 0); padding-top: 2px;padding-bottom: 2px;padding-left:15px;padding-right:15px" align="left" valign="top">Co.Reg. No. 200309485K<br><br></td>
+           </tr>
+<tr>
+              <td style="padding-bottom: 5px; padding-top: 0px;" align="center" valign="top"><img src="https://www.citibank.com.sg/english/common/SAO/mid_line.gif" alt="" border="0" height="1" width="550">
+   </td>
+           </tr><tr>
+              <td style="font-size:11px; font-family:Helvetica, arial, verdana; color:#999999; padding-top: 2px; padding-bottom: 2px;padding-left:15px;padding-right:15px;" align="left" valign="top">Please do not reply to this email. To view or amend your Email Address details, simply login to Citibank Online. Alternatively, you may call our CitiPhone Hotline for assistance or any other enquiries.</td>
+           </tr><tr>
+              <td style="padding-bottom: 5px; padding-top: 0px;" align="center" valign="top"><img src="https://www.citibank.com.sg/english/common/SAO/mid_line.gif" alt="" border="0" height="1" width="550">
+   </td>
+           </tr><tr>
+              <td style="padding-left:15px;padding-right:15px;" align="left" valign="top">
+    <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                   <tbody>
+     <tr valign="top">
+                      <td align="right">
+       <table border="0" cellpadding="0" cellspacing="0">
+                            <tbody>
+        <tr>
+                             <td style="font-size: 11px; line-height: 14px; font-family: Arial,Helvetica,sans-serif;" align="right" valign="top">To learn more about our Citibank Terms & Conditions and Privacy Policy, please refer to the respective links at the footer of our Citibank website<br>
+                          Citibank Singapore Ltd<br>
+                          Co.Reg. No. 200309485K<br>
+                          Copyright © 2022 Citigroup Inc.
+         </td>
+                            </tr>
+                          </tbody>
+       </table>
+      </td>
+                   </tr>
+                   <tr>
+                      <td colspan="2" height="12">
+      </td>
+                   </tr>
+                  </tbody>
+    </table>
+   </td>
+           </tr>
+</tbody>
+ </table>
+ </td>
+    </tr>
+</tbody>
+</table>
+</center>
+
+</body></html>
