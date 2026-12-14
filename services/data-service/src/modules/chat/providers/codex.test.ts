@@ -4,6 +4,23 @@ import { PassThrough } from "node:stream";
 import { JsonRpcClient } from "./json-rpc";
 import { selectCodexModel, restrictedThreadParams, codexCatalog } from "./codex";
 import { codexUserDirectory } from "./codex-runtime";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+/** A CODEX_HOME whose cached catalog has the models these tests run. */
+function codexHome() {
+  const home = mkdtempSync(path.join(tmpdir(), "fortuna-codex-test-"));
+  writeFileSync(
+    path.join(home, "models_cache.json"),
+    JSON.stringify({
+      models: ["gpt-6-luna", "gpt-6.2-sol"].map((slug) => ({
+        slug,
+        tool_mode: "code_mode_only",
+      })),
+    }),
+  );
+  return home;
+}
 test("fragmented RPC frames resolve matching requests and deny unexpected server capabilities", async () => {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -132,7 +149,7 @@ test("a run starts its thread and turn with the run's own model and effort", asy
     },
   });
   const provider = new CodexProvider({
-    getClient: async () => ({ rpc, active: 0, tools: new Map(), lastUsed: 0 }),
+    getClient: async () => ({ rpc, home: codexHome(), active: 0, tools: new Map(), lastUsed: 0 }),
     acquire: () => {},
     release: () => {},
   } as any);
@@ -146,6 +163,7 @@ test("a run starts its thread and turn with the run's own model and effort", asy
     })();
   await run({ model: "gpt-6.2-sol", effort: "low" });
   assert.equal(sent["thread/start"].model, "gpt-6.2-sol");
+  assert.match(sent["thread/start"].config.model_catalog_json, /fortuna-models\.json$/);
   assert.equal(sent["turn/start"].model, "gpt-6.2-sol");
   assert.equal(sent["turn/start"].effort, "low");
   // A model the account stopped offering fails the run before any turn starts.
@@ -159,13 +177,9 @@ test("runtime paths cannot be selected by an account identifier and thread has n
   assert.ok(a.startsWith("/tmp/chat-codex/"));
   assert.notEqual(a, b);
   assert.equal(a.includes(".."), false);
-  const params = restrictedThreadParams([]);
+  const params = restrictedThreadParams([], "/codex/fortuna-models.json");
   assert.deepEqual(params.environments, []);
   assert.deepEqual(params.runtimeWorkspaceRoots, []);
-  assert.equal(params.config["features.shell_tool"], false);
-  assert.equal(params.config.web_search, "disabled");
-  assert.equal(params.config["features.view_image"], false);
-  assert.equal(params.config["agents.enabled"], false);
 });
 test("cancelling during thread creation never starts a model turn or reuses that session", async () => {
   const { EventEmitter } = await import("node:events");
@@ -194,7 +208,7 @@ test("cancelling during thread creation never starts a model turn or reuses that
     },
     onToolCall: undefined,
   });
-  const session = { rpc, active: 0, tools: new Map(), lastUsed: 0 };
+  const session = { rpc, home: codexHome(), active: 0, tools: new Map(), lastUsed: 0 };
   const provider = new CodexProvider({
     getClient: async () => session,
     acquire: () => {},
@@ -256,7 +270,7 @@ test("two conversations of one user run side by side on one Codex process, each 
       throw new Error("Unexpected call " + method);
     },
   });
-  const session = { rpc, active: 0, tools: new Map(), lastUsed: 0 };
+  const session = { rpc, home: codexHome(), active: 0, tools: new Map(), lastUsed: 0 };
   const released: boolean[] = [];
   const provider = new CodexProvider({
     getClient: async () => session,

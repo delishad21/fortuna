@@ -1,4 +1,5 @@
-import {CodexRuntime} from '../modules/chat/providers/codex-runtime';
+import {CodexRuntime,lockCodexCatalog} from '../modules/chat/providers/codex-runtime';
+import {DEFAULT_MODELS} from '../modules/chat/providers/models';
 import {CodexProvider,restrictedThreadParams} from '../modules/chat/providers/codex';
 import {OpenRouterProvider} from '../modules/chat/providers/openrouter';
 import {ChatProvider} from '../modules/chat/providers/provider';
@@ -11,7 +12,7 @@ async function main(){
   if(process.argv.includes('openrouter')){const key=process.env.CHAT_SMOKE_KEY;if(!key)throw new Error('Set CHAT_SMOKE_KEY in the process environment');provider=new OpenRouterProvider(async()=>key);}
   else{
    const session=await runtime.getClient(userId);
-   if(process.argv.includes('--protocol-only')){const account=await session.rpc.call('account/read',{refreshToken:false});console.log(JSON.stringify({initialized:true,accountConnected:!!account.account}));const thread=await session.rpc.call('thread/start',restrictedThreadParams([]));console.log(JSON.stringify({threadCreated:!!thread.thread?.id,environmentAccess:false}));return;}
+   if(process.argv.includes('--protocol-only')){const account=await session.rpc.call('account/read',{refreshToken:false});console.log(JSON.stringify({initialized:true,accountConnected:!!account.account}));const thread=await session.rpc.call('thread/start',restrictedThreadParams([],await lockCodexCatalog(session.home,DEFAULT_MODELS.codex.model)));console.log(JSON.stringify({threadCreated:!!thread.thread?.id,environmentAccess:false}));return;}
    if(process.argv.includes('--login')){const login=await runtime.startLogin(userId);console.log(JSON.stringify({verificationUrl:login.verificationUrl,userCode:login.userCode,expiresAt:login.expiresAt}));while((await runtime.loginStatus(userId,login.loginId)).status==='pending')await new Promise(resolve=>setTimeout(resolve,3000));}
    provider=new CodexProvider(runtime);
   }

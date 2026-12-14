@@ -6,7 +6,12 @@ import {
   CHAT_INSTRUCTIONS,
   imageLabel,
 } from "./provider";
-import { CodexRuntime, CodexSession } from "./codex-runtime";
+import {
+  CodexRuntime,
+  CodexSession,
+  CODEX_LOCKED_CONFIG,
+  lockCodexCatalog,
+} from "./codex-runtime";
 import { toolResultForModel } from "../contracts";
 import {
   CatalogModel,
@@ -39,8 +44,10 @@ export function selectCodexModel(
 ) {
   return checkModelChoice(codexCatalog(models, choice.model), choice);
 }
+/** A thread offering only Fortuna's tools; `catalog` comes from lockCodexCatalog. */
 export function restrictedThreadParams(
   tools: ToolDefinition[],
+  catalog: string,
   model = DEFAULT_MODELS.codex.model,
 ) {
   return {
@@ -52,15 +59,7 @@ export function restrictedThreadParams(
     sandbox: "read-only",
     baseInstructions: CHAT_INSTRUCTIONS,
     dynamicTools: tools,
-    config: {
-      "features.shell_tool": false,
-      "features.multi_agent": false,
-      "features.memories": false,
-      "features.view_image": false,
-      "agents.enabled": false,
-      "apps._default.enabled": false,
-      web_search: "disabled",
-    },
+    config: { ...CODEX_LOCKED_CONFIG, model_catalog_json: catalog },
   };
 }
 export class CodexProvider implements ChatProvider {
@@ -174,7 +173,11 @@ export class CodexProvider implements ChatProvider {
       signal.throwIfAborted();
       const started = await session.rpc.call(
         "thread/start",
-        restrictedThreadParams(input.tools, choice.model),
+        restrictedThreadParams(
+          input.tools,
+          await lockCodexCatalog(session.home, choice.model),
+          choice.model,
+        ),
       );
       threadId = started.thread.id;
       session.tools.set(threadId, onToolCall);

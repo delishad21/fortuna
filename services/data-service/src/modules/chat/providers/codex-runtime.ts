@@ -3,11 +3,90 @@ import {
   ChildProcessWithoutNullStreams,
   execFileSync,
 } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdir, writeFile, rm, chmod } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, writeFile, rm, chmod, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { JsonRpcClient } from "./json-rpc";
 export const CODEX_VERSION = "0.177.4";
+/**
+ * Codex settings that keep a chat thread down to Fortuna's own tools, as dotted keys. Written
+ * to config.toml and repeated in each thread's config, so neither alone has to hold.
+ */
+export const CODEX_LOCKED_CONFIG = {
+  web_search: "disabled",
+  // view_image is a feature flag since 0.177 ([tools] view_image is ignored there), and
+  // [agents] enabled = false is what keeps subagent tools off.
+  "features.shell_tool": false,
+  "features.multi_agent": false,
+  "features.multi_agent_v2": false,
+  "features.memories": false,
+  "features.view_image": false,
+  "features.goals": false,
+  "features.sleep_tool": false,
+  "features.image_generation": false,
+  // Plugin install suggestions, plugins and the ChatGPT apps connector.
+  "features.tool_suggest": false,
+  "features.plugins": false,
+  "features.apps": false,
+  "agents.enabled": false,
+  "apps._default.enabled": false,
+} as const;
+/**
+ * The model catalog's say over built-in tools, switched off. The catalog, not config, turns
+ * on code mode (exec, wait and the tools nested in it: apply_patch, MCP resources, clock),
+ * sleep, async user messaging and tool search.
+ */
+const LOCKED_MODEL_FIELDS = {
+  tool_mode: null,
+  shell_type: "disabled",
+  apply_patch_tool_type: null,
+  experimental_supported_tools: [],
+  supports_search_tool: false,
+  multi_agent_version: null,
+};
+/**
+ * Writes the account's model catalog, as Codex last fetched it, with built-in tools locked
+ * off, and returns its path for a thread's `model_catalog_json`. Set per thread, so the
+ * account's live catalog still answers model/list. Fails rather than run a thread unlocked.
+ */
+export async function lockCodexCatalog(home: string, model: string) {
+  let models: Record<string, unknown>[];
+  try {
+    const cache = JSON.parse(
+      await readFile(path.join(home, "models_cache.json"), "utf8"),
+    );
+    models = cache.models;
+    if (!Array.isArray(models) || !models.some((m) => m.slug === model))
+      throw new Error();
+  } catch {
+    throw new Error("Codex model catalog is unavailable. Try again shortly.");
+  }
+  const file = path.join(home, "fortuna-models.json");
+  const temporary = `${file}.${randomUUID()}`;
+  await writeFile(
+    temporary,
+    JSON.stringify({
+      models: models.map((m) => ({ ...m, ...LOCKED_MODEL_FIELDS })),
+    }),
+    { mode: 0o600 },
+  );
+  await rename(temporary, file);
+  return file;
+}
+/** config.toml for a user's Codex home; `top` adds top-level keys (the tool probe's provider). */
+export function codexConfigToml(top = "") {
+  const tables = new Map<string, string[]>();
+  for (const [key, value] of Object.entries(CODEX_LOCKED_CONFIG)) {
+    const dot = key.lastIndexOf(".");
+    const table = dot < 0 ? "" : key.slice(0, dot);
+    const line = `${key.slice(dot + 1)} = ${JSON.stringify(value)}`;
+    tables.set(table, [...(tables.get(table) || []), line]);
+  }
+  let toml = 'cli_auth_credentials_store = "file"\n' + top;
+  for (const [table, lines] of tables)
+    toml += (table ? `[${table}]\n` : "") + lines.join("\n") + "\n";
+  return toml;
+}
 export function codexUserDirectory(root: string, userId: string) {
   return path.join(
     path.resolve(root),
@@ -17,6 +96,8 @@ export function codexUserDirectory(root: string, userId: string) {
 export type CodexSession = {
   rpc: JsonRpcClient;
   child: ChildProcessWithoutNullStreams;
+  /** The user's CODEX_HOME. */
+  home: string;
   /** Runs using this process; each has its own thread, so conversations run side by side. */
   active: number;
   /** Tool call handlers by thread, so each run only answers its own thread's calls. */
@@ -103,13 +184,9 @@ export class CodexRuntime {
     await mkdir(home, { recursive: true, mode: 0o700 });
     await mkdir(cwd, { recursive: true, mode: 0o700 });
     await chmod(directory, 0o700);
-    await writeFile(
-      path.join(home, "config.toml"),
-      // view_image is a feature flag since 0.177 ([tools] view_image is ignored there), and
-      // [agents] enabled = false is what keeps subagent tools off.
-      'cli_auth_credentials_store = "file"\nweb_search = "disabled"\n[features]\nshell_tool = false\nmulti_agent = false\nmemories = false\nview_image = false\n[agents]\nenabled = false\n[apps._default]\nenabled = false\n',
-      { mode: 0o600 },
-    );
+    await writeFile(path.join(home, "config.toml"), codexConfigToml(), {
+      mode: 0o600,
+    });
     const child = spawn(this.binary, ["app-server"], {
       cwd,
       env: {
@@ -126,6 +203,7 @@ export class CodexRuntime {
     const session: CodexSession = {
       rpc,
       child,
+      home,
       active: 0,
       tools: new Map(),
       lastUsed: Date.now(),

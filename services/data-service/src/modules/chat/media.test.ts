@@ -235,6 +235,11 @@ test("OpenRouter receives images as content parts and excludes them from the tex
 
 test("Codex receives images as labelled image input items", async () => {
   let turn: any;
+  const home = await mkdtemp(path.join(tmpdir(), "fortuna-codex-media-"));
+  await writeFile(
+    path.join(home, "models_cache.json"),
+    JSON.stringify({ models: [{ slug: "gpt-6-luna" }] }),
+  );
   const rpc = Object.assign(new EventEmitter(), {
     call: async (method: string, params: any) => {
       if (method === "account/read") return { account: { type: "chatgpt" } };
@@ -263,7 +268,7 @@ test("Codex receives images as labelled image input items", async () => {
     onToolCall: undefined,
   });
   const provider = new CodexProvider({
-    getClient: async () => ({ rpc, active: 0, tools: new Map(), lastUsed: 0 }),
+    getClient: async () => ({ rpc, home, active: 0, tools: new Map(), lastUsed: 0 }),
     acquire: () => {},
     release: () => {},
   } as any);
