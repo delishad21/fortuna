@@ -9,6 +9,7 @@ import {
   retireTemplate,
   setPaused,
   setSenderIgnored,
+  skippedCharges,
 } from "./status.service";
 
 /**
@@ -55,7 +56,8 @@ emailIngestRouter.get(
         limit: z.coerce.number().int().min(1).max(100).default(20),
       })
       .parse(request.query);
-    response.json({ entries: await newestEntries(userId, { since: query.since ? new Date(query.since) : null, limit: query.limit }) });
+    const options = { since: query.since ? new Date(query.since) : null, limit: query.limit };
+    response.json({ entries: await newestEntries(userId, options), skippedCharges: await skippedCharges(userId, options) });
   }),
 );
 

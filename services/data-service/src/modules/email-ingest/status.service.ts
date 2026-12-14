@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { publicEntry } from "../transactions/assistant-entries.service";
 import { ensureSeeded, refreshTrust } from "./ingest.service";
@@ -143,6 +144,31 @@ export async function newestEntries(userId: string, options: { since?: Date | nu
       externalId: message.externalId,
       transaction: publicEntry(byId.get(message.transactionId!)!),
     }));
+}
+
+/**
+ * Charges the reader skipped on purpose but whose facts matter, like UOB's
+ * next-morning BUS/MRT total (SimplyGo's journeys are the entries; twee's
+ * SimplyGo check compares against it).
+ */
+export async function skippedCharges(userId: string, options: { since?: Date | null; limit: number }) {
+  const messages = await prisma.emailMessage.findMany({
+    where: {
+      userId,
+      status: "skipped",
+      facts: { not: Prisma.DbNull },
+      ...(options.since ? { receivedAt: { gt: options.since } } : {}),
+    },
+    orderBy: { receivedAt: "desc" },
+    take: options.limit,
+  });
+  return messages.map((message) => ({
+    receivedAt: message.receivedAt,
+    sender: message.sender,
+    reason: message.reason,
+    externalId: message.externalId,
+    facts: message.facts,
+  }));
 }
 
 export async function setPaused(userId: string, paused: boolean) {

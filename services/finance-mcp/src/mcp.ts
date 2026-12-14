@@ -481,7 +481,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     {
       title: "Newest entries from bank emails",
       description:
-        "The newest entries Fortuna's email reader wrote, newest email first, each with its transaction (review status, category, questions), sender, when the email came and whether a template or the AI read it. Pass since (an ISO time, e.g. the last one you saw) to get only later ones, e.g. for a live Daily spending card. Never write these again with create_transaction: they are already in Fortuna.",
+        "The newest entries Fortuna's email reader wrote, newest email first, each with its transaction (review status, category, questions), sender, when the email came and whether a template or the AI read it. Pass since (an ISO time, e.g. the last one you saw) to get only later ones, e.g. for a live Daily spending card. Never write these again with create_transaction: they are already in Fortuna. skippedCharges lists charges it skipped on purpose but kept the facts of, such as UOB's next-morning BUS/MRT total (coversDay is the day of the journeys), for the SimplyGo check.",
       inputSchema: z.object({
         since: z.string().datetime({ offset: true }).optional().describe("Only emails received after this ISO time"),
         limit: z.number().int().min(1).max(100).default(20),

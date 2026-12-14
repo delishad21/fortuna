@@ -412,3 +412,48 @@ test("the mailbox check finds Hermes's emails, or reports a mailbox without bank
       assert.ok(withHermes.calls.some((call) => call.op === "search" && (call.args[0] as any).emailId === BigInt("0x19f578dec118d54f").toString()));
     }),
   ));
+
+test("the email API: read scopes, newest entries with skipped charges, and pause", () =>
+  withChatDb(async (db) => {
+    const express = (await import("express")).default;
+    const { once } = await import("node:events");
+    const { hashApiTokenSecret } = await import("../auth/api-token");
+    const { emailIngestRouter } = await import("./email-ingest.controller");
+    const { user } = await withDatabase(db, () => setup(db, "email-api"));
+    const token = async (id: string, scopes: string[]) => {
+      await db.apiToken.create({ data: { id, userId: user.id, name: id, secretHash: hashApiTokenSecret(`${id}-secret`), scopes } });
+      return { Authorization: `Bearer pfa_${id}.${id}-secret`, "Content-Type": "application/json" };
+    };
+    const reader = await token("emlread1", ["transactions:review"]);
+    const other = await token("emlothr1", ["analytics:read"]);
+    const app = express();
+    app.use(express.json());
+    app.use((_request, _response, next) => void withDatabase(db, async () => next()));
+    app.use("/api/agent/email", emailIngestRouter);
+    const server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${(server.address() as any).port}/api/agent/email`;
+    try {
+      await withDatabase(db, async () => {
+        await ensureSeeded(user.id);
+        const context = await loadContext(user.id);
+        await processMail(context, asMail("uob/card-purchase-1.txt"), fakeAi(() => null).extract);
+        await processMail(context, asMail("uob/card-transit-bus-mrt-1.txt"), fakeAi(() => null).extract);
+      });
+      assert.equal((await fetch(`${base}/status`)).status, 401);
+      assert.equal((await fetch(`${base}/status`, { headers: other })).status, 403);
+      const status = (await (await fetch(`${base}/status`, { headers: reader })).json()) as any;
+      assert.equal(status.connection.connected, false);
+      assert.ok(status.templates.length > 20);
+      const body = (await (await fetch(`${base}/entries?limit=5`, { headers: reader })).json()) as any;
+      assert.equal(body.entries.length, 1);
+      assert.equal(body.entries[0].transaction.externalId, "email:190a0d454be5fb08@gmail-id");
+      assert.equal(body.skippedCharges[0].facts.coversDay, "2026-11-24");
+      const later = (await (await fetch(`${base}/entries?since=${encodeURIComponent("2026-12-01T00:00:00Z")}`, { headers: reader })).json()) as any;
+      assert.equal(later.entries.length, 0);
+      // Changing the reader takes accounts:write.
+      assert.equal((await fetch(`${base}/pause`, { method: "POST", body: JSON.stringify({ paused: true }), headers: reader })).status, 403);
+    } finally {
+      server.close();
+    }
+  }));
