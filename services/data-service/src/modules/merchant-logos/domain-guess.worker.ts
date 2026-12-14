@@ -1,4 +1,4 @@
-import type { CodexRuntime } from "../chat/providers/codex-runtime";
+import { lockCodexCatalog, type CodexRuntime } from "../chat/providers/codex-runtime";
 import { restrictedThreadParams } from "../chat/providers/codex";
 import { GUESS_INSTRUCTIONS, guessMessage, parseGuesses, type GuessInput } from "./domain-guess";
 
@@ -55,7 +55,11 @@ export async function guessWithCodex(runtime: CodexRuntime, userId: string, merc
       });
       void (async () => {
         const started = await session.rpc.call("thread/start", {
-          ...restrictedThreadParams([]),
+          ...restrictedThreadParams(
+            [],
+            await lockCodexCatalog(session.home, CODEX_MODEL),
+            CODEX_MODEL,
+          ),
           baseInstructions: GUESS_INSTRUCTIONS,
         });
         threadId = started.thread.id;
