@@ -31,6 +31,35 @@ export const CAPTURES = [
 ] as const;
 export type CaptureName = (typeof CAPTURES)[number];
 
+/**
+ * A quantified group that itself holds a quantifier, like (a+)+ or (\w*\s)*:
+ * the shape that can backtrack for minutes on a long email. Templates run in
+ * the data service, so such a pattern is refused (a lazy group made optional,
+ * (?:.*?x)?, is fine).
+ */
+export function nestedQuantifier(source: string) {
+  const open: Array<{ quantified: boolean }> = [];
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (char === "\\") {
+      i++;
+      continue;
+    }
+    if (char === "[") {
+      while (i < source.length && source[i] !== "]") i += source[i] === "\\" ? 2 : 1;
+      continue;
+    }
+    if (char === "(") open.push({ quantified: false });
+    else if (char === ")") {
+      const group = open.pop();
+      const next = source[i + 1];
+      if (group?.quantified && (next === "+" || next === "*" || next === "{")) return true;
+      if (group?.quantified && open.length) open[open.length - 1].quantified = true;
+    } else if ((char === "+" || char === "*" || char === "{") && open.length) open[open.length - 1].quantified = true;
+  }
+  return false;
+}
+
 const Regex = z
   .string()
   .min(1)
@@ -42,7 +71,11 @@ const Regex = z
     } catch {
       return false;
     }
-  }, "not a valid regular expression");
+  }, "not a valid regular expression")
+  .refine((value) => !nestedQuantifier(value), "a quantified group holding a quantifier, like (a+)+, is too slow");
+
+/** Templates read at most this much of a body. */
+export const MAX_TEMPLATE_TEXT = 20000;
 
 const Format = z.string().trim().min(1).max(200);
 
@@ -257,7 +290,8 @@ function extract(spec: TemplateSpec, mail: MailInput): Extraction | null {
  * the facts it promises), a skip for a layout that isn't a transaction, else
  * the transaction it reads.
  */
-export function applyTemplate(spec: TemplateSpec, mail: MailInput): TemplateResult {
+export function applyTemplate(spec: TemplateSpec, input: MailInput): TemplateResult {
+  const mail = input.text.length > MAX_TEMPLATE_TEXT ? { ...input, text: input.text.slice(0, MAX_TEMPLATE_TEXT) } : input;
   if (!fits(spec, mail)) return null;
   if (spec.skip) return { outcome: "skip", reason: spec.skip, extraction: spec.pattern || Object.keys(spec.fields).length ? extract({ ...spec, skip: undefined }, mail) : null };
   const extraction = extract(spec, mail);

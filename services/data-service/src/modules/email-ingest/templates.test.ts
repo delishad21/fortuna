@@ -184,3 +184,11 @@ test("a template that throws never stops the others, and agree() compares the fa
   assert.ok(!agree(base, { ...base, last4: null }));
   assert.equal(applyTemplate(broken.spec, mail("nothing")), null);
 });
+
+test("patterns that could backtrack for minutes are refused", async () => {
+  const { nestedQuantifier } = await import("./templates");
+  for (const bad of ["(a+)+", "(\\w*\\s)*x", "(?:(?:ab)+)+", "(x+){2,}"]) assert.ok(nestedQuantifier(bad), bad);
+  for (const fine of ["^(?:.*?From:\\s*(?<account>.+?)ending)?", "(?:\\s+with [^.]*FX fees)?", "(a|b)+", "[(+)]+", "\\(a+\\)+"])
+    assert.ok(!nestedQuantifier(fine), fine);
+  assert.equal(TemplateSpecSchema.safeParse({ bank: "X", kind: "card_purchase", pattern: "(?<money>(\\d+)+) (?<date>\\S+)" }).success, false);
+});

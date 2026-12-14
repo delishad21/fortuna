@@ -20,6 +20,10 @@ import {
   type IncomingMail,
 } from "./ingest.service";
 import { pollUser } from "./poller";
+import express from "express";
+import { once } from "node:events";
+import { hashApiTokenSecret } from "../auth/api-token";
+import { emailIngestRouter } from "./email-ingest.controller";
 import { rollbackTemplate, emailStatus, newestEntries } from "./status.service";
 
 // The reader against a disposable database: seeded layouts, Hermes's entries, learning, discovery and the poller.
@@ -415,10 +419,6 @@ test("the mailbox check finds Hermes's emails, or reports a mailbox without bank
 
 test("the email API: read scopes, newest entries with skipped charges, and pause", () =>
   withChatDb(async (db) => {
-    const express = (await import("express")).default;
-    const { once } = await import("node:events");
-    const { hashApiTokenSecret } = await import("../auth/api-token");
-    const { emailIngestRouter } = await import("./email-ingest.controller");
     const { user } = await withDatabase(db, () => setup(db, "email-api"));
     const token = async (id: string, scopes: string[]) => {
       await db.apiToken.create({ data: { id, userId: user.id, name: id, secretHash: hashApiTokenSecret(`${id}-secret`), scopes } });
