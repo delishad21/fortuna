@@ -8,6 +8,9 @@ import { money, toNumber } from "./links.core";
 import { linksTouching, replaceLinks, runInTransaction, type Db } from "./links.service";
 import {
   type Allocation,
+  type MatchOrder,
+  matchAllocation,
+  namedItems,
   owedAmount,
   owedFromAnswer,
   reimbursableOf,
@@ -124,7 +127,14 @@ export async function overview(userId: string, query: OverviewQuery = {}) {
       orderBy: [{ date: "asc" }, { id: "asc" }],
     }),
     prisma.transaction.findMany({
-      where: { userId, amountIn: { gt: 0 }, linkage: { path: ["type"], equals: "reimbursement" }, reimbursementResolvedAt: null },
+      where: {
+        userId,
+        amountIn: { gt: 0 },
+        linkage: { path: ["type"], equals: "reimbursement" },
+        reimbursementResolvedAt: null,
+        // The rest has a category of its own: not unused reimbursement money.
+        reimbursementRemainderCategoryId: null,
+      },
       include: { category: true },
       orderBy: [{ date: "asc" }, { id: "asc" }],
     }),
@@ -158,7 +168,7 @@ export async function overview(userId: string, query: OverviewQuery = {}) {
     .map((line) => {
       const row = byId.get(line.id) as Row;
       const suggestion =
-        query.suggestions === false
+        query.suggestions === false || row.repaymentSuggestionDismissedAt
           ? null
           : suggestAllocation({ date: dayKey(row.date), available: line.outstanding, texts: [row.description, row.label] }, openItems);
       return {
@@ -202,13 +212,25 @@ function suggestionView(
   };
 }
 
-/** Rows marked resolved, newest first: what is left on each as if it were still open. */
+/**
+ * Rows marked resolved, newest first: what is left on each as if it were still
+ * open. Then Reimbursements whose rest was given a category (kind "rest", with
+ * restCategory), so that can be undone too.
+ */
 async function resolvedRows(userId: string) {
-  const rows = await prisma.transaction.findMany({
-    where: { userId, reimbursementResolvedAt: { not: null } },
-    include: { category: true },
-    orderBy: [{ reimbursementResolvedAt: "desc" }, { date: "desc" }],
-  });
+  const [resolvedOnly, withRest] = await Promise.all([
+    prisma.transaction.findMany({
+      where: { userId, reimbursementResolvedAt: { not: null } },
+      include: { category: true, reimbursementRemainderCategory: true },
+      orderBy: [{ reimbursementResolvedAt: "desc" }, { date: "desc" }],
+    }),
+    prisma.transaction.findMany({
+      where: { userId, reimbursementResolvedAt: null, reimbursementRemainderCategoryId: { not: null } },
+      include: { category: true, reimbursementRemainderCategory: true },
+      orderBy: [{ updatedAt: "desc" }, { date: "desc" }],
+    }),
+  ]);
+  const rows = [...resolvedOnly, ...withRest];
   const links = await savedLinks(userId, rows.map((row) => row.id));
   const lists = reimbursementLists({
     reimbursables: rows.filter((row) => row.reimbursable).map((row) => ({ id: row.id, owed: toNumber(row.reimbursableAmount), resolved: false })),
@@ -220,10 +242,13 @@ async function resolvedRows(userId: string) {
   const left = new Map([...lists.owed, ...lists.unused].map((line) => [line.id, line.outstanding]));
   return rows.map((row) => ({
     ...rowView(row),
-    kind: row.reimbursable ? ("owed" as const) : ("unused" as const),
+    kind: row.reimbursable ? ("owed" as const) : row.reimbursementResolvedAt ? ("unused" as const) : ("rest" as const),
     amount: money(toNumber(row.reimbursable ? row.reimbursableAmount : row.amountIn)),
     note: row.reimbursableNote,
     outstanding: left.get(row.id) ?? 0,
+    restCategory: row.reimbursementRemainderCategory
+      ? { id: row.reimbursementRemainderCategory.id, name: row.reimbursementRemainderCategory.name, color: row.reimbursementRemainderCategory.color }
+      : null,
   }));
 }
 
@@ -447,93 +472,131 @@ type IncomingRow = {
   amountIn: unknown;
   amountOut: unknown;
   linkage: unknown;
+  repaymentSuggestionDismissedAt?: Date | null;
+  reimbursementRemainderCategoryId?: string | null;
+  reimbursementResolvedAt?: Date | null;
+};
+
+type ProposalLink = {
+  transactionId: string;
+  date: string;
+  description: string;
+  label: string | null;
+  note: string | null;
+  owed: number;
+  outstanding: number;
+  amount: number;
 };
 
 export type RepaymentProposal = {
   transactionId: string;
+  /** The money in. */
+  amountIn: number;
   /** What the money in can still pay back. */
   available: number;
+  /** How the items were chosen (the matching order used). */
   match: Allocation["match"];
   /** The items' notes name a word of the money in's text. */
   named: boolean;
-  links: Array<{
-    transactionId: string;
-    date: string;
-    description: string;
-    label: string | null;
-    note: string | null;
-    owed: number;
-    outstanding: number;
-    amount: number;
-  }>;
+  links: ProposalLink[];
+  /** What the links add up to. */
+  total: number;
   unallocated: number;
   remainingOnItems: number;
   /** The money in becomes a Reimbursement when the links are confirmed. */
   marksReimbursement: boolean;
 };
 
+type OpenOwed = { id: string; date: string; outstanding: number; owed: number; note: string | null; description: string; label: string | null };
+
 /**
- * Suggested links for money in that may be a reimbursement (see
- * suggestAllocation): it is a Reimbursement, or names an open item's note.
- * Nothing is linked until the user confirms. Resolved rows get none.
+ * Reimbursables still owed something (not resolved), oldest first, with what
+ * is outstanding after their saved links, and the saved links touching them
+ * and `alsoIds`.
  */
-export async function proposeRepayments(userId: string, rows: IncomingRow[]): Promise<Map<string, RepaymentProposal>> {
-  const proposals = new Map<string, RepaymentProposal>();
-  const incoming = rows.filter((row) => toNumber(row.amountIn) > 0 && linkageType(row.linkage) !== "internal");
-  if (!incoming.length) return proposals;
+async function openOwedItems(userId: string, alsoIds: string[] = []) {
   const openRows = await prisma.transaction.findMany({
     where: { userId, reimbursable: true, reimbursementResolvedAt: null },
     select: { id: true, date: true, description: true, label: true, reimbursableAmount: true, reimbursableNote: true },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
   });
-  if (!openRows.length) return proposals;
-  const resolved = new Set(
-    (
-      await prisma.transaction.findMany({
-        where: { userId, id: { in: incoming.map((row) => row.id) }, reimbursementResolvedAt: { not: null } },
-        select: { id: true },
-      })
-    ).map((row) => row.id),
-  );
-  const links = await savedLinks(userId, [...openRows.map((row) => row.id), ...incoming.map((row) => row.id)]);
+  const links = await savedLinks(userId, [...openRows.map((row) => row.id), ...alsoIds]);
   const lists = reimbursementLists({
     reimbursables: openRows.map((row) => ({ id: row.id, owed: toNumber(row.reimbursableAmount), resolved: false })),
     reimbursements: [],
     links,
   });
   const byId = new Map(openRows.map((row) => [row.id, row]));
-  const open = lists.owed.map((line) => {
+  const open: OpenOwed[] = lists.owed.map((line) => {
     const row = byId.get(line.id) as (typeof openRows)[number];
-    return { id: line.id, date: dayKey(row.date), outstanding: line.outstanding, owed: line.owed, note: row.reimbursableNote };
+    return {
+      id: line.id,
+      date: dayKey(row.date),
+      outstanding: line.outstanding,
+      owed: line.owed,
+      note: row.reimbursableNote,
+      description: row.description,
+      label: row.label,
+    };
   });
+  return { open, links };
+}
+
+const usedBy = (links: LinkRow[], repaymentId: string) =>
+  money(links.filter((link) => link.reimbursementId === repaymentId).reduce((sum, link) => sum + link.amount, 0));
+
+function proposalLinks(allocation: Allocation, open: OpenOwed[]): ProposalLink[] {
+  const byId = new Map(open.map((item) => [item.id, item]));
+  return allocation.links.map((link) => {
+    const item = byId.get(link.transactionId) as OpenOwed;
+    return {
+      transactionId: link.transactionId,
+      date: item.date,
+      description: item.description,
+      label: item.label,
+      note: item.note,
+      owed: item.owed,
+      outstanding: item.outstanding,
+      amount: link.amount,
+    };
+  });
+}
+
+/**
+ * Suggested links for money in that may be a reimbursement (see
+ * suggestAllocation): it is a Reimbursement, or names an open item's note.
+ * Nothing is linked until the user confirms. Rows marked resolved, dismissed
+ * ("Not a repayment") or whose rest already has a category get none.
+ */
+export async function proposeRepayments(userId: string, rows: IncomingRow[]): Promise<Map<string, RepaymentProposal>> {
+  const proposals = new Map<string, RepaymentProposal>();
+  const incoming = rows.filter(
+    (row) =>
+      toNumber(row.amountIn) > 0 &&
+      linkageType(row.linkage) !== "internal" &&
+      !row.repaymentSuggestionDismissedAt &&
+      !row.reimbursementRemainderCategoryId &&
+      !row.reimbursementResolvedAt,
+  );
+  if (!incoming.length) return proposals;
+  const { open, links } = await openOwedItems(userId, incoming.map((row) => row.id));
   if (!open.length) return proposals;
 
   for (const row of incoming) {
-    if (resolved.has(row.id)) continue;
-    const used = links.filter((link) => link.reimbursementId === row.id).reduce((sum, link) => sum + link.amount, 0);
-    const available = money(toNumber(row.amountIn) - used);
+    const amountIn = money(toNumber(row.amountIn));
+    const available = money(amountIn - usedBy(links, row.id));
     const suggestion = suggestAllocation({ date: dayKey(row.date), available, texts: [row.description, row.label] }, open);
     if (!suggestion) continue;
     // Plain money in (not marked a Reimbursement) only gets a suggestion when a note names it.
     if (linkageType(row.linkage) !== "reimbursement" && !suggestion.named) continue;
     proposals.set(row.id, {
       transactionId: row.id,
+      amountIn,
       available,
       match: suggestion.match,
       named: suggestion.named,
-      links: suggestion.links.map((link) => {
-        const item = open.find((entry) => entry.id === link.transactionId) as (typeof open)[number];
-        const source = byId.get(link.transactionId) as (typeof openRows)[number];
-        return {
-          transactionId: link.transactionId,
-          date: item.date,
-          description: source.description,
-          label: source.label,
-          note: item.note,
-          owed: item.owed,
-          outstanding: item.outstanding,
-          amount: link.amount,
-        };
-      }),
+      links: proposalLinks(suggestion, open),
+      total: money(suggestion.links.reduce((sum, link) => sum + link.amount, 0)),
       unallocated: suggestion.unallocated,
       remainingOnItems: suggestion.remainingOnItems,
       marksReimbursement: linkageType(row.linkage) !== "reimbursement",
@@ -542,12 +605,26 @@ export async function proposeRepayments(userId: string, rows: IncomingRow[]): Pr
   return proposals;
 }
 
+const incomingSelect = {
+  id: true,
+  date: true,
+  description: true,
+  label: true,
+  amountIn: true,
+  amountOut: true,
+  linkage: true,
+  reviewStatus: true,
+  repaymentSuggestionDismissedAt: true,
+  reimbursementRemainderCategoryId: true,
+  reimbursementResolvedAt: true,
+} as const;
+
 /** Suggested links for one money-in row (or recent ones), as the review queue shows them. */
 export async function listRepaymentProposals(userId: string, query: { transactionId?: string; days?: number } = {}) {
   const since = new Date(Date.now() - (query.days ?? 120) * 86_400_000);
   const rows = await prisma.transaction.findMany({
     where: { userId, amountIn: { gt: 0 }, ...(query.transactionId ? { id: query.transactionId } : { date: { gte: since } }) },
-    select: { id: true, date: true, description: true, label: true, amountIn: true, amountOut: true, linkage: true, reviewStatus: true },
+    select: incomingSelect,
     orderBy: { date: "desc" },
   });
   const proposals = await proposeRepayments(userId, rows);
@@ -568,22 +645,93 @@ export async function listRepaymentProposals(userId: string, query: { transactio
   };
 }
 
+export type MatchQuery = {
+  transactionId: string;
+  /** oldest_first (default), date_range (with dateFrom/dateTo) or closest_total. */
+  order?: MatchOrder;
+  dateFrom?: string;
+  dateTo?: string;
+  /** named: only items whose note names the payer (the default when any do); all: every open item. */
+  scope?: "named" | "all";
+};
+
 /**
- * Adds links from one reimbursement to expenses, keeping its other links (an
- * expense it already pays back gets the new amount). Marks the money in a
- * Reimbursement first when it isn't one. Through the links service, so caches
- * and limits stay right.
+ * Full matching for one money in, for the Reimbursements tab: every open item
+ * dated on or before it (those its note names, or all), with the amount the
+ * chosen order puts on each (0 when not chosen), and the totals. Nothing is
+ * saved; confirm the user's choice with confirmRepayment.
  */
-async function addRepaymentLinks(db: Db, userId: string, repaymentId: string, links: Array<{ transactionId: string; amount: number }>) {
+export async function matchRepayment(userId: string, query: MatchQuery) {
+  const row = await prisma.transaction.findFirst({ where: { userId, id: query.transactionId }, select: incomingSelect });
+  if (!row) throw new EntryError(404, "Transaction not found");
+  if (!(toNumber(row.amountIn) > 0)) throw new EntryError(400, "Only money in can pay items back");
+  const { open, links } = await openOwedItems(userId, [row.id]);
+  const date = dayKey(row.date);
+  const before = open.filter((item) => item.date <= date);
+  const named = namedItems([row.description, row.label], before);
+  const scope = query.scope ?? (named.length ? "named" : "all");
+  const candidates = scope === "named" ? named : before;
+  const amountIn = money(toNumber(row.amountIn));
+  const available = money(amountIn - usedBy(links, row.id));
+  const order = query.order ?? "oldest_first";
+  const allocation = matchAllocation(order, available, candidates, { repaymentDate: date, dateFrom: query.dateFrom, dateTo: query.dateTo });
+  const chosen = new Map(allocation.links.map((link) => [link.transactionId, link.amount]));
+  const namedIds = new Set(named.map((item) => item.id));
+  return {
+    repayment: { id: row.id, date, description: row.description, label: row.label, amountIn },
+    available,
+    order,
+    match: allocation.match,
+    scope,
+    namedCount: named.length,
+    candidates: candidates.map((item) => ({
+      transactionId: item.id,
+      date: item.date,
+      description: item.description,
+      label: item.label,
+      note: item.note,
+      owed: item.owed,
+      outstanding: item.outstanding,
+      named: namedIds.has(item.id),
+      amount: chosen.get(item.id) ?? 0,
+    })),
+    links: proposalLinks(allocation, candidates),
+    total: money(allocation.links.reduce((sum, link) => sum + link.amount, 0)),
+    unallocated: allocation.unallocated,
+    remainingOnItems: allocation.remainingOnItems,
+  };
+}
+
+/** Marks money in a Reimbursement when it isn't one; refuses what can't be. */
+async function ensureReimbursement(userId: string, repaymentId: string) {
   const repayment = await prisma.transaction.findFirst({ where: { id: repaymentId, userId }, select: { id: true, amountIn: true, linkage: true } });
   if (!repayment) throw new EntryError(404, "Reimbursement not found");
   if (!(toNumber(repayment.amountIn) > 0)) throw new EntryError(400, "Only money in can be a reimbursement");
   if (linkageType(repayment.linkage) === "internal") throw new EntryError(400, "An internal transfer can't be a reimbursement");
-  if (linkageType(repayment.linkage) !== "reimbursement")
-    await TransactionService.updateTransaction(repaymentId, userId, { linkage: { type: "reimbursement" } as never });
-  const existing = (await linksTouching(db, userId, [`t:${repaymentId}`])).filter(
-    (link) => link.reimbursementTransactionId === repaymentId && !!link.expenseTransactionId,
-  );
+  if (linkageType(repayment.linkage) === "reimbursement") return false;
+  await TransactionService.updateTransaction(repaymentId, userId, { linkage: { type: "reimbursement" } as never });
+  return true;
+}
+
+/**
+ * Adds links from one reimbursement to expenses, keeping its other links (an
+ * expense it already pays back gets the new amount), or with replace, makes
+ * these its only links. Marks the money in a Reimbursement first when it isn't
+ * one. Through the links service, so caches and limits stay right.
+ */
+async function addRepaymentLinks(
+  db: Db,
+  userId: string,
+  repaymentId: string,
+  links: Array<{ transactionId: string; amount: number }>,
+  replace = false,
+) {
+  await ensureReimbursement(userId, repaymentId);
+  const existing = replace
+    ? []
+    : (await linksTouching(db, userId, [`t:${repaymentId}`])).filter(
+        (link) => link.reimbursementTransactionId === repaymentId && !!link.expenseTransactionId,
+      );
   const amounts = new Map(existing.map((link) => [link.expenseTransactionId as string, link.amount]));
   for (const link of links) amounts.set(link.transactionId, money(link.amount));
   return replaceLinks(db, userId, {
@@ -593,30 +741,162 @@ async function addRepaymentLinks(db: Db, userId: string, repaymentId: string, li
   });
 }
 
+/** A category the rest of a reimbursement can be: the user's own, not Reimbursement. */
+async function remainderCategory(userId: string, categoryId: string) {
+  const category = await prisma.category.findFirst({ where: { userId, id: categoryId } });
+  if (!category) throw new EntryError(400, "Unknown category for the rest");
+  if (category.name === "Reimbursement") throw new EntryError(400, "The rest of a reimbursement can't be a Reimbursement; leave it unused instead");
+  return category;
+}
+
+/** The person's edits a message sent again must keep (resend-guard.ts). */
+const personEdits = (actor: EntryActor, metadata: unknown, fields: Array<"category" | "linkage">) =>
+  isPerson(actor) ? { metadata: withUserEdits(metadata, fields) as Prisma.InputJsonValue } : {};
+
+const reviewed = () => ({ reviewStatus: "reviewed", reviewReasons: [], reviewedAt: new Date() });
+
 /**
  * Confirms a suggestion (or the user's edit of it): links the money in to the
- * expenses it pays back. A partial payment leaves the rest outstanding.
+ * expenses it pays back (with replace, these become its only links). A partial
+ * payment leaves the rest of an item outstanding. When the links use less than
+ * came in, remainderCategoryId says what the rest is (Income, Transfer,
+ * Internal…), so it isn't unused reimbursement money; undo with setRemainder.
  */
 export async function confirmRepayment(
   userId: string,
-  input: { transactionId: string; links: Array<{ transactionId: string; amount: number }>; markReviewed?: boolean },
+  input: {
+    transactionId: string;
+    links: Array<{ transactionId: string; amount: number }>;
+    markReviewed?: boolean;
+    replace?: boolean;
+    remainderCategoryId?: string | null;
+  },
   actor: EntryActor,
 ) {
   if (!input.links.length) throw new EntryError(400, "Choose at least one expense it pays back");
+  const rest = input.remainderCategoryId ? await remainderCategory(userId, input.remainderCategoryId) : null;
   return runInTransaction(async (db) => {
     const before = await prisma.transaction.findFirst({ where: { id: input.transactionId, userId }, include: { category: true } });
     if (!before) throw new EntryError(404, "Reimbursement not found");
-    const { warnings } = await addRepaymentLinks(db, userId, input.transactionId, input.links);
+    const { warnings } = await addRepaymentLinks(db, userId, input.transactionId, input.links, input.replace);
+    const used = usedBy(await savedLinks(userId, [input.transactionId]), input.transactionId);
+    const partial = used < toNumber(before.amountIn) - 0.005;
+    const current = await prisma.transaction.findUniqueOrThrow({ where: { id: input.transactionId }, select: { metadata: true } });
     const saved = await prisma.transaction.update({
       where: { id: input.transactionId },
-      data: input.markReviewed === false ? {} : { reviewStatus: "reviewed", reviewReasons: [], reviewedAt: new Date() },
+      data: {
+        ...(input.markReviewed === false ? {} : reviewed()),
+        ...(input.remainderCategoryId !== undefined ? { reimbursementRemainderCategoryId: rest && partial ? rest.id : null } : {}),
+        ...personEdits(actor, current.metadata, ["linkage"]),
+      },
       include: { category: true },
     });
     await audit(userId, actor, "confirm_reimbursement_links", input.transactionId, {
       beforeValue: publicEntry(before),
-      afterValue: { ...publicEntry(saved), links: input.links },
+      afterValue: {
+        ...publicEntry(saved),
+        links: input.links,
+        ...(input.replace ? { replace: true } : {}),
+        ...(rest && partial ? { rest: { categoryId: rest.id, category: rest.name, amount: money(toNumber(before.amountIn) - used) } } : {}),
+      },
     });
-    return { transaction: publicEntry(saved), warnings };
+    return {
+      transaction: publicEntry(saved),
+      warnings,
+      linked: used,
+      rest: partial ? { amount: money(toNumber(before.amountIn) - used), category: rest && partial ? { id: rest.id, name: rest.name } : null } : null,
+    };
+  });
+}
+
+/**
+ * Says what the rest of a partly linked Reimbursement is (a category), or with
+ * null, makes it unused reimbursement money again (the undo).
+ */
+export async function setRemainder(userId: string, input: { transactionId: string; categoryId: string | null }, actor: EntryActor) {
+  const before = await prisma.transaction.findFirst({ where: { id: input.transactionId, userId }, include: { category: true } });
+  if (!before) throw new EntryError(404, "Reimbursement not found");
+  if (linkageType(before.linkage) !== "reimbursement") throw new EntryError(400, "Only a Reimbursement has a rest to categorise");
+  const rest = input.categoryId ? await remainderCategory(userId, input.categoryId) : null;
+  const saved = await prisma.transaction.update({
+    where: { id: before.id },
+    data: { reimbursementRemainderCategoryId: rest?.id ?? null },
+    include: { category: true },
+  });
+  await audit(userId, actor, "set_reimbursement_remainder", before.id, {
+    beforeValue: { remainderCategoryId: before.reimbursementRemainderCategoryId },
+    afterValue: { remainderCategoryId: saved.reimbursementRemainderCategoryId },
+  });
+  const used = usedBy(await savedLinks(userId, [before.id]), before.id);
+  return { transactionId: before.id, rest: { amount: money(Math.max(toNumber(before.amountIn) - used, 0)), category: rest ? { id: rest.id, name: rest.name } : null } };
+}
+
+/**
+ * "Not a repayment": Fortuna stops suggesting links for this money in, even
+ * when it is classified again. An unlinked Reimbursement loses the mark and
+ * goes back to a normal category (categoryId, or none to pick in review); one
+ * with saved links keeps them. With dismissed false the suggestion can come
+ * back (the mark isn't restored).
+ */
+export async function dismissRepayment(
+  userId: string,
+  input: { transactionId: string; dismissed?: boolean; categoryId?: string | null },
+  actor: EntryActor,
+) {
+  const dismissed = input.dismissed !== false;
+  const before = await prisma.transaction.findFirst({ where: { id: input.transactionId, userId }, include: { category: true } });
+  if (!before) throw new EntryError(404, "Transaction not found");
+  if (!(toNumber(before.amountIn) > 0)) throw new EntryError(400, "Only money in has repayment suggestions");
+  if (input.categoryId) await remainderCategory(userId, input.categoryId);
+  return runInTransaction(async () => {
+    let cleared = false;
+    if (dismissed && linkageType(before.linkage) === "reimbursement" && !usedBy(await savedLinks(userId, [before.id]), before.id)) {
+      await TransactionService.updateTransaction(before.id, userId, {
+        linkage: null as never,
+        ...(input.categoryId ? { categoryId: input.categoryId } : {}),
+      });
+      cleared = true;
+    } else if (dismissed && input.categoryId && linkageType(before.linkage) !== "reimbursement") {
+      await TransactionService.updateTransaction(before.id, userId, { categoryId: input.categoryId });
+    }
+    const current = await prisma.transaction.findUniqueOrThrow({ where: { id: before.id }, select: { metadata: true } });
+    const saved = await prisma.transaction.update({
+      where: { id: before.id },
+      data: {
+        repaymentSuggestionDismissedAt: dismissed ? before.repaymentSuggestionDismissedAt ?? new Date() : null,
+        ...(dismissed ? personEdits(actor, current.metadata, cleared || input.categoryId ? ["category", "linkage"] : ["linkage"]) : {}),
+      },
+      include: { category: true },
+    });
+    await audit(userId, actor, dismissed ? "dismiss_repayment_suggestion" : "restore_repayment_suggestion", before.id, {
+      beforeValue: publicEntry(before),
+      afterValue: { ...publicEntry(saved), dismissedAt: saved.repaymentSuggestionDismissedAt, clearedReimbursement: cleared },
+    });
+    return { transaction: publicEntry(saved), dismissed, clearedReimbursement: cleared };
+  });
+}
+
+/**
+ * "Later": leaves the suggestion for the Reimbursements tab. The money in is
+ * marked a Reimbursement (so it shows under Unused money in, with the full
+ * matching) and reviewed, so it leaves To review. Nothing is linked.
+ */
+export async function deferRepayment(userId: string, transactionId: string, actor: EntryActor) {
+  const before = await prisma.transaction.findFirst({ where: { id: transactionId, userId }, include: { category: true } });
+  if (!before) throw new EntryError(404, "Transaction not found");
+  return runInTransaction(async () => {
+    const marked = await ensureReimbursement(userId, transactionId);
+    const current = await prisma.transaction.findUniqueOrThrow({ where: { id: transactionId }, select: { metadata: true } });
+    const saved = await prisma.transaction.update({
+      where: { id: transactionId },
+      data: { ...reviewed(), ...(marked ? personEdits(actor, current.metadata, ["category", "linkage"]) : {}) },
+      include: { category: true },
+    });
+    await audit(userId, actor, "defer_repayment_suggestion", transactionId, {
+      beforeValue: publicEntry(before),
+      afterValue: { ...publicEntry(saved), markedReimbursement: marked },
+    });
+    return { transaction: publicEntry(saved), markedReimbursement: marked };
   });
 }
 

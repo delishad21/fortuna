@@ -12,11 +12,10 @@ import {
   formatMonthKey,
   getEffectiveIn as getAnalyticsEffectiveIn,
   getEffectiveOut as getAnalyticsEffectiveOut,
-  getReimbursementLeftover,
+  reimbursementRestBucket,
   getMonthRange,
   isImportedMonth,
   normalizeMerchant,
-  REIMBURSEMENT_LEFTOVER_CATEGORY,
   asOwnSpending,
   buildReimbursableSummary,
   serializeTransaction,
@@ -1426,7 +1425,7 @@ analyticsRouter.get("/monthly", async (req: Request, res: Response) => {
         userId: userId as string,
         date: { gte: startDate, lte: endDate },
       },
-      include: { category: true },
+      include: { category: true, reimbursementRemainderCategory: true },
       orderBy: { date: "asc" },
     });
     const transactions = filterAnalyticsExcludedCategories(
@@ -1475,15 +1474,15 @@ analyticsRouter.get("/monthly", async (req: Request, res: Response) => {
       current.totalOut += getEffectiveOut(tx);
       categoryMap.set(categoryId, current);
 
-      const reimbursementLeftover = getReimbursementLeftover(tx);
-      if (reimbursementLeftover > 0) {
-        const leftoverCurrent = categoryMap.get(REIMBURSEMENT_LEFTOVER_CATEGORY.id) || {
-          category: REIMBURSEMENT_LEFTOVER_CATEGORY,
+      const rest = reimbursementRestBucket(tx);
+      if (rest) {
+        const restCurrent = categoryMap.get(rest.category.id) || {
+          category: rest.category,
           totalIn: 0,
           totalOut: 0,
         };
-        leftoverCurrent.totalIn += reimbursementLeftover;
-        categoryMap.set(REIMBURSEMENT_LEFTOVER_CATEGORY.id, leftoverCurrent);
+        restCurrent.totalIn += rest.amount;
+        categoryMap.set(rest.category.id, restCurrent);
       }
     });
 
@@ -1642,10 +1641,12 @@ analyticsRouter.get("/monthly-summary", async (req: Request, res: Response) => {
         amountIn: true,
         linkage: true,
         reimbursableAmount: true,
+        reimbursementRemainderCategory: { select: { id: true, name: true, color: true, icon: true } },
       },
     });
 
     const adjustedByCategory = new Map<string | null, { totalIn: number; totalOut: number }>();
+    const restCategories = new Map<string, { id: string; name: string; color: string }>();
     for (const tx of asOwnSpending(monthlyTransactions, preferences.countReimbursableAsOwn)) {
       const key = tx.categoryId ?? null;
       const current = adjustedByCategory.get(key) || { totalIn: 0, totalOut: 0 };
@@ -1653,23 +1654,21 @@ analyticsRouter.get("/monthly-summary", async (req: Request, res: Response) => {
       current.totalOut += getEffectiveOut(tx);
       adjustedByCategory.set(key, current);
 
-      const reimbursementLeftover = getReimbursementLeftover(tx);
-      if (reimbursementLeftover > 0) {
-        const leftover = adjustedByCategory.get(REIMBURSEMENT_LEFTOVER_CATEGORY.id) || {
+      const rest = reimbursementRestBucket(tx);
+      if (rest) {
+        const leftover = adjustedByCategory.get(rest.category.id) || {
           totalIn: 0,
           totalOut: 0,
         };
-        leftover.totalIn += reimbursementLeftover;
-        adjustedByCategory.set(REIMBURSEMENT_LEFTOVER_CATEGORY.id, leftover);
+        leftover.totalIn += rest.amount;
+        adjustedByCategory.set(rest.category.id, leftover);
+        restCategories.set(rest.category.id, rest.category);
       }
     }
 
-    if (adjustedByCategory.has(REIMBURSEMENT_LEFTOVER_CATEGORY.id)) {
-      breakdown.push({
-        category: REIMBURSEMENT_LEFTOVER_CATEGORY,
-        totalIn: 0,
-        totalOut: 0,
-      });
+    for (const [id, category] of restCategories) {
+      if (!breakdown.some((item: any) => item.category?.id === id))
+        breakdown.push({ category: category as any, totalIn: 0, totalOut: 0 });
     }
 
     for (const item of breakdown) {

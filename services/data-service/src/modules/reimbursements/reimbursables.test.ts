@@ -7,6 +7,8 @@ import {
   noteMatcher,
   owedAmount,
   owedFromAnswer,
+  closestSubset,
+  matchAllocation,
   proposeAllocation,
   reimbursementLists,
   suggestAllocation,
@@ -14,16 +16,20 @@ import {
 import {
   clearReimbursable,
   confirmRepayment,
+  deferRepayment,
+  dismissRepayment,
+  matchRepayment,
   overview,
   resolveReimbursements,
   setReimbursable,
+  setRemainder,
   unlinkRepayment,
 } from "./reimbursables.service";
 import { auditLinks } from "./links.queries";
 import { replaceLinks, runInTransaction } from "./links.service";
 import { TransactionReview } from "../transactions/transaction-review.service";
 import { TransactionService } from "../transactions/transactions.service";
-import { asOwnSpending, buildReimbursableSummary, getEffectiveOut } from "../analytics/analytics.utils";
+import { asOwnSpending, buildReimbursableSummary, getEffectiveOut, reimbursementRestBucket } from "../analytics/analytics.utils";
 
 const actor = { actorType: "trusted_service", actorId: "test" };
 
@@ -96,7 +102,7 @@ test("a note names who pays it back as whole words, leaving common words out", (
   assert.ok(!noteMatcher(null)("anything"));
 });
 
-test("allocations match an exact item first, then an exact run, then oldest first", () => {
+test("allocations match an exact item first, then an exact set, then a near one, then oldest first", () => {
   const items = [
     { id: "a", date: "2026-09-02", outstanding: 10 },
     { id: "b", date: "2026-09-05", outstanding: 5.5 },
@@ -109,16 +115,68 @@ test("allocations match an exact item first, then an exact run, then oldest firs
   assert.deepEqual(run.links.map((link) => link.transactionId), ["a", "b"]);
   const month = proposeAllocation(25.5, items);
   assert.deepEqual(month.links.map((link) => link.transactionId), ["c", "d"]);
-  const partial = proposeAllocation(12, items);
+  // Nothing adds up to 13, or within $1 of it: the oldest first, the last partly.
+  const partial = proposeAllocation(13, items);
   assert.equal(partial.match, "oldest_first");
   assert.deepEqual(partial.links, [
     { transactionId: "a", amount: 10 },
-    { transactionId: "b", amount: 2 },
+    { transactionId: "b", amount: 3 },
   ]);
-  assert.equal(partial.remainingOnItems, 3.5);
+  assert.equal(partial.remainingOnItems, 2.5);
   assert.equal(proposeAllocation(50, items).unallocated, 9);
   assert.deepEqual(proposeAllocation(20, items, "2026-09-30").links.map((link) => link.transactionId), ["a", "b"]);
   assert.equal(proposeAllocation(5, []).match, "none");
+});
+
+test("the default suggestion prefers a set adding up exactly or nearly, only from items before the payment", () => {
+  const items = [
+    { id: "old", date: "2026-08-01", outstanding: 7 },
+    { id: "a", date: "2026-08-10", outstanding: 12.4 },
+    { id: "b", date: "2026-09-03", outstanding: 30 },
+    { id: "c", date: "2026-09-20", outstanding: 17.6 },
+    { id: "late", date: "2026-10-05", outstanding: 30 },
+  ];
+  // 12.40 + 17.60 = 30 is not a run or a month, but adds up exactly; b alone is exact and wins.
+  assert.deepEqual(proposeAllocation(30, items, "2026-09-30").links.map((link) => link.transactionId), ["b"]);
+  const set = proposeAllocation(42.4, items, "2026-09-30");
+  assert.equal(set.match, "exact_set");
+  assert.deepEqual(set.links.map((link) => link.transactionId), ["a", "b"]);
+  // 7 + 12.40 + 30 = 49.40 is within $1 of 50: nearly, the rest unallocated.
+  const near = proposeAllocation(50, items, "2026-09-30");
+  assert.equal(near.match, "near_set");
+  assert.equal(near.unallocated, 0.6);
+  assert.equal(near.remainingOnItems, 0);
+  // An item dated after the payment is never part of it, even when it matches exactly.
+  assert.ok(!proposeAllocation(30, items, "2026-09-02").links.some((link) => link.transactionId === "late"));
+  assert.equal(proposeAllocation(30, items, "2026-07-30").match, "none");
+  // Everything owed comes to less than the payment: all of it, oldest first, not "nearly".
+  const all = proposeAllocation(1000, items, "2026-09-30");
+  assert.equal(all.match, "oldest_first");
+  assert.equal(all.unallocated, 1000 - 67);
+});
+
+test("matching orders: oldest first, within dates, closest total", () => {
+  const items = [
+    { id: "a", date: "2026-08-01", outstanding: 10 },
+    { id: "b", date: "2026-08-15", outstanding: 25 },
+    { id: "c", date: "2026-09-01", outstanding: 4 },
+    { id: "d", date: "2026-09-10", outstanding: 15 },
+  ];
+  const oldest = matchAllocation("oldest_first", 30, items);
+  assert.deepEqual(oldest.links, [{ transactionId: "a", amount: 10 }, { transactionId: "b", amount: 20 }]);
+  assert.equal(oldest.remainingOnItems, 5);
+  const range = matchAllocation("date_range", 30, items, { dateFrom: "2026-09-01", dateTo: "2026-09-30" });
+  assert.equal(range.match, "date_range");
+  assert.deepEqual(range.links, [{ transactionId: "c", amount: 4 }, { transactionId: "d", amount: 15 }]);
+  assert.equal(range.unallocated, 11);
+  const closest = matchAllocation("closest_total", 30, items);
+  assert.equal(closest.match, "closest_total");
+  // 25 + 4 and 10 + 4 + 15 both come to 29; the older items win.
+  assert.deepEqual(closest.links.map((link) => link.transactionId), ["b", "c"]);
+  assert.equal(closest.unallocated, 1);
+  // Only items on or before the payment.
+  assert.deepEqual(matchAllocation("oldest_first", 30, items, { repaymentDate: "2026-08-20" }).links.map((link) => link.transactionId), ["a", "b"]);
+  assert.equal(closestSubset(5, [{ id: "x", date: "2026-01-01", outstanding: 9 }]), null);
 });
 
 test("suggestions: any match among items the note names, else only exact amounts", () => {
@@ -315,5 +373,98 @@ test("a suggested link shows in the review queue and on the tab, and confirming 
         /would be reimbursed/,
       );
       assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: unrelated.id } })).linkage, null);
+    }),
+  ));
+
+test("review actions: edit, a partial repayment's rest (and undo), Not a repayment stays dismissed, Later", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, tx } = await seed(db);
+      const income = await db.category.create({ data: { userId: user.id, name: "Income" } });
+      const items = [];
+      for (const [day, amount] of [["2026-12-01", 6], ["2026-12-02", 4.5], ["2026-12-03", 9.5]] as const)
+        items.push(await tx({ description: "GRAB", amountOut: amount, date: new Date(day) }));
+      const after = await tx({ description: "GRAB", amountOut: 3, date: new Date("2026-12-20") });
+      await setReimbursable(user.id, { ids: [...items, after].map((item) => item.id), note: "Madeline" }, actor);
+      const paynow = (amountIn: number, day: string) =>
+        tx({ description: "INCOMING PAYNOW FROM MADELINE", amountIn, date: new Date(day), entrySource: "assistant", reviewStatus: "to_review" });
+      const queueProposal = async (id: string) =>
+        (await TransactionReview.queue(user.id, { status: "to_review", limit: 50, offset: 0 } as never)).transactions.find((item) => item.id === id)
+          ?.reimbursementProposal ?? null;
+
+      // A lump sum: everything owed before it (not the item after), with the rest unlinked.
+      const lump = await paynow(100, "2026-12-13");
+      const proposal = await queueProposal(lump.id);
+      assert.ok(proposal);
+      assert.equal(proposal.match, "oldest_first");
+      assert.deepEqual(proposal.links.map((link) => link.transactionId), items.map((item) => item.id));
+      assert.equal(proposal.total, 20);
+      assert.equal(proposal.unallocated, 80);
+
+      // Full matching for the tab: the payer's items, in the order picked.
+      const match = await matchRepayment(user.id, { transactionId: lump.id, order: "date_range", dateFrom: "2026-12-02", dateTo: "2026-12-31" });
+      assert.equal(match.scope, "named");
+      assert.deepEqual(match.candidates.map((item) => [item.transactionId, item.amount]), [[items[0].id, 0], [items[1].id, 4.5], [items[2].id, 9.5]]);
+      assert.equal(match.total, 14);
+
+      // Edited (Review…): two items, replacing; the rest is Income, so not unused money.
+      const confirmed = await confirmRepayment(
+        user.id,
+        { transactionId: lump.id, links: [{ transactionId: items[0].id, amount: 6 }, { transactionId: items[2].id, amount: 9.5 }], replace: true, remainderCategoryId: income.id },
+        actor,
+      );
+      assert.deepEqual(confirmed.rest, { amount: 84.5, category: { id: income.id, name: "Income" } });
+      let tab = await overview(user.id);
+      assert.deepEqual(tab.unused, []);
+      assert.deepEqual(tab.owed.map((item) => item.id), [after.id, items[1].id]);
+      const rest = tab.resolved?.find((item) => item.id === lump.id);
+      assert.equal(rest?.kind, "rest");
+      assert.equal(rest?.restCategory?.name, "Income");
+      let saved = await db.transaction.findUniqueOrThrow({ where: { id: lump.id }, include: { reimbursementRemainderCategory: true } });
+      assert.equal(saved.reviewStatus, "reviewed");
+      assert.deepEqual(reimbursementRestBucket(saved), { amount: 84.5, category: saved.reimbursementRemainderCategory });
+      assert.deepEqual((await auditLinks({ userId: user.id })).findings, []);
+
+      // Undo: the rest is unused reimbursement money again.
+      await setRemainder(user.id, { transactionId: lump.id, categoryId: null }, actor);
+      tab = await overview(user.id);
+      assert.deepEqual(tab.unused.map((item) => [item.id, item.outstanding]), [[lump.id, 84.5]]);
+      // Leaving the Reimbursement mark clears the rest's category too (the trigger).
+      await setRemainder(user.id, { transactionId: lump.id, categoryId: income.id }, actor);
+      await unlinkRepayment(user.id, lump.id, actor);
+      await TransactionService.updateTransaction(lump.id, user.id, { linkage: null as never });
+      saved = await db.transaction.findUniqueOrThrow({ where: { id: lump.id }, include: { reimbursementRemainderCategory: true } });
+      assert.equal(saved.reimbursementRemainderCategoryId, null);
+      await assert.rejects(setRemainder(user.id, { transactionId: lump.id, categoryId: income.id }, actor), /Only a Reimbursement/);
+
+      // Not a repayment: no suggestion, the Reimbursement mark goes, and classifying it again doesn't bring it back.
+      const gift = await paynow(4.5, "2026-12-14");
+      await TransactionService.updateTransaction(gift.id, user.id, { linkage: { type: "reimbursement" } as never });
+      assert.ok(await queueProposal(gift.id));
+      const dismissed = await dismissRepayment(user.id, { transactionId: gift.id }, actor);
+      assert.equal(dismissed.clearedReimbursement, true);
+      let row = await db.transaction.findUniqueOrThrow({ where: { id: gift.id }, include: { category: true } });
+      assert.equal(row.linkage, null);
+      assert.equal(row.category, null);
+      assert.ok(row.repaymentSuggestionDismissedAt);
+      assert.deepEqual((row.metadata as { userEdits: { fields: string[] } }).userEdits.fields, ["category", "linkage"]);
+      assert.equal(await queueProposal(gift.id), null);
+      await TransactionService.updateTransaction(gift.id, user.id, { linkage: { type: "reimbursement" } as never });
+      assert.equal(await queueProposal(gift.id), null);
+      assert.equal((await overview(user.id)).unused.find((item) => item.id === gift.id)?.suggestion ?? null, null);
+      // Undone: suggested again.
+      await dismissRepayment(user.id, { transactionId: gift.id, dismissed: false }, actor);
+      assert.ok(await queueProposal(gift.id));
+
+      // Later: marked a Reimbursement and reviewed, left for the tab with its suggestion.
+      const later = await paynow(9.5, "2026-12-15");
+      const deferred = await deferRepayment(user.id, later.id, actor);
+      assert.equal(deferred.markedReimbursement, true);
+      row = await db.transaction.findUniqueOrThrow({ where: { id: later.id }, include: { category: true } });
+      assert.equal(row.reviewStatus, "reviewed");
+      assert.equal(row.category?.name, "Reimbursement");
+      assert.equal(await db.reimbursementLink.count({ where: { userId: user.id, reimbursementTransactionId: later.id } }), 0);
+      tab = await overview(user.id);
+      assert.ok(tab.unused.find((item) => item.id === later.id)?.suggestion);
     }),
   ));

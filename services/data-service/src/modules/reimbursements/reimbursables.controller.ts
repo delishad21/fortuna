@@ -6,13 +6,18 @@ import { withDatabase } from "../../lib/database-context";
 import { authenticatedUserId, requireAccountAuth, requireAccountAuthAnyOf } from "../auth/auth.middleware";
 import { EntryError, type EntryActor } from "../transactions/assistant-entries.service";
 import { LinkError } from "./links.core";
+import { MATCH_ORDERS } from "./reimbursables.core";
 import {
   clearReimbursable,
   confirmRepayment,
+  deferRepayment,
+  dismissRepayment,
   listRepaymentProposals,
+  matchRepayment,
   overview,
   resolveReimbursements,
   setReimbursable,
+  setRemainder,
   unlinkRepayment,
 } from "./reimbursables.service";
 
@@ -42,14 +47,36 @@ const SetSchema = z
   .refine((value) => !!value.ids?.length !== !!value.search, "Pass ids or search, not both");
 const LinksSchema = z.array(z.object({ transactionId: z.string().min(1), amount: z.number().positive() }).strict()).min(1).max(200);
 const ConfirmSchema = z
-  .object({ transactionId: z.string().min(1), links: LinksSchema, markReviewed: z.boolean().optional() })
+  .object({
+    transactionId: z.string().min(1),
+    links: LinksSchema,
+    markReviewed: z.boolean().optional(),
+    replace: z.boolean().optional(),
+    remainderCategoryId: z.string().min(1).nullable().optional(),
+  })
   .strict();
+const DismissSchema = z
+  .object({ transactionId: z.string().min(1), dismissed: z.boolean().optional(), categoryId: z.string().min(1).nullable().optional() })
+  .strict();
+const RemainderSchema = z.object({ transactionId: z.string().min(1), categoryId: z.string().min(1).nullable() }).strict();
+const MatchSchema = z
+  .object({
+    transactionId: z.string().min(1),
+    order: z.enum(MATCH_ORDERS).optional(),
+    dateFrom: day.optional(),
+    dateTo: day.optional(),
+    scope: z.enum(["named", "all"]).optional(),
+  })
+  .strict();
+const IdSchema = z.object({ transactionId: z.string().min(1) }).strict();
 const ResolveSchema = z.object({ ids, resolved: z.boolean().optional() }).strict();
 
 /**
  * Reimbursements, under /api/agent/reimbursables: the tab's two lists (owed
  * to me, unused money in), marking expenses reimbursable (by ids or a search),
- * Mark resolved (and undo), and suggested links. Reading is open to
+ * Mark resolved (and undo), and suggested links: list, full matching in an
+ * order the user picks, confirm (optionally with what the rest is), dismiss
+ * ("Not a repayment") and later (leave it for the tab). Reading is open to
  * transactions:review or analytics:read; changes need transactions:review.
  * The apps call the same routes as the trusted frontend.
  */
@@ -111,8 +138,23 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   router.post("/proposals/confirm", write, handle(async (request) =>
     confirmRepayment(authenticatedUserId(request), ConfirmSchema.parse(request.body), actor(request)),
   ));
+  router.get("/proposals/match", read, handle(async (request) =>
+    matchRepayment(
+      authenticatedUserId(request),
+      MatchSchema.parse(Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, text(value)]).filter(([, value]) => value !== undefined))),
+    ),
+  ));
+  router.post("/proposals/dismiss", write, handle(async (request) =>
+    dismissRepayment(authenticatedUserId(request), DismissSchema.parse(request.body), actor(request)),
+  ));
+  router.post("/proposals/later", write, handle(async (request) =>
+    deferRepayment(authenticatedUserId(request), IdSchema.parse(request.body).transactionId, actor(request)),
+  ));
+  router.post("/remainder", write, handle(async (request) =>
+    setRemainder(authenticatedUserId(request), RemainderSchema.parse(request.body), actor(request)),
+  ));
   router.post("/unlink", write, handle(async (request) =>
-    unlinkRepayment(authenticatedUserId(request), z.object({ transactionId: z.string().min(1) }).strict().parse(request.body).transactionId, actor(request)),
+    unlinkRepayment(authenticatedUserId(request), IdSchema.parse(request.body).transactionId, actor(request)),
   ));
 
   return router;

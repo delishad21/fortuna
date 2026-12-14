@@ -589,6 +589,7 @@ model Category {
 
   user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions           Transaction[]
+  remainderOf            Transaction[]           @relation("ReimbursementRemainderCategory")
   tripEntries            TripEntry[]
   classificationPatterns ClassificationPattern[]
 
@@ -676,11 +677,19 @@ model Transaction {
   /// Mark resolved: a reimbursable or a reimbursement taken off the Reimbursements
   /// tab whatever its amounts. Cleared when the row is neither any more.
   reimbursementResolvedAt DateTime? @map("reimbursement_resolved_at")
+  /// "Not a repayment": no repayment suggestion for this money in any more,
+  /// even when it is classified again.
+  repaymentSuggestionDismissedAt DateTime? @map("repayment_suggestion_dismissed_at")
+  /// What the rest of a partly linked Reimbursement is (Income, Transfer,
+  /// Internal…), so it isn't unused reimbursement money. Cleared by the trigger
+  /// once the row is no longer a Reimbursement.
+  reimbursementRemainderCategoryId String? @map("reimbursement_remainder_category_id")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   category     Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  reimbursementRemainderCategory Category? @relation("ReimbursementRemainderCategory", fields: [reimbursementRemainderCategoryId], references: [id], onDelete: SetNull)
   account      FinancialAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   card         Card?             @relation(fields: [cardId], references: [id], onDelete: SetNull)
   image        StoredImage?      @relation("TransactionImage", fields: [imageId], references: [id], onDelete: SetNull)

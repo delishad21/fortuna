@@ -120,7 +120,17 @@ export type OpenItem = {
   outstanding: number;
 };
 
-export type AllocationMatch = "exact" | "exact_set" | "oldest_first" | "none";
+/**
+ * How the items were chosen: one item owing exactly the amount (exact), items
+ * adding up exactly (exact_set) or nearly (near_set), the oldest first
+ * (oldest_first), the oldest first within dates (date_range), or the items
+ * adding up closest to the amount (closest_total).
+ */
+export type AllocationMatch = "exact" | "exact_set" | "near_set" | "oldest_first" | "date_range" | "closest_total" | "none";
+
+/** The orders the user can match by on the Reimbursements tab. */
+export const MATCH_ORDERS = ["oldest_first", "date_range", "closest_total"] as const;
+export type MatchOrder = (typeof MATCH_ORDERS)[number];
 
 export type Allocation = {
   match: AllocationMatch;
@@ -134,48 +144,45 @@ export type Allocation = {
 const cents = (value: number) => Math.round(value * 100);
 const byAge = (a: OpenItem, b: OpenItem) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
 
+/** Above this many item × cent steps the exact search is skipped (it stays fast). */
+const SEARCH_LIMIT = 30_000_000;
+
+/** How far below the amount a set may add up and still count as nearly: $1, or 0.5% of a larger amount. */
+export const nearGap = (totalCents: number) => Math.max(100, Math.round(totalCents * 0.005));
+
 /**
- * How a reimbursement of `available` pays off open items: one item owing
- * exactly that much (the oldest such), else a run of items that adds up
- * exactly (the oldest items, or one month's), else the oldest items first,
- * the last one partly. Items dated after the reimbursement are left out.
+ * The items (oldest preferred) adding up closest to `target` cents without
+ * going over, at most `maxGap` short. Null when none comes that close, or
+ * when there are too many items for the search.
  */
-export function proposeAllocation(available: number, items: OpenItem[], repaymentDate?: string): Allocation {
-  const total = cents(available);
-  const open = items
-    .filter((item) => cents(item.outstanding) > 0 && (!repaymentDate || item.date <= repaymentDate))
-    .sort(byAge);
-  if (total <= 0 || !open.length) return { match: "none", links: [], unallocated: money(Math.max(available, 0)), remainingOnItems: 0 };
-
-  const whole = (chosen: OpenItem[], match: AllocationMatch): Allocation => ({
-    match,
-    links: chosen.map((item) => ({ transactionId: item.id, amount: money(item.outstanding) })),
-    unallocated: 0,
-    remainingOnItems: 0,
-  });
-
-  const single = open.find((item) => cents(item.outstanding) === total);
-  if (single) return whole([single], "exact");
-
-  // The oldest items, in order, adding up exactly.
-  let sum = 0;
-  for (let index = 0; index < open.length; index += 1) {
-    sum += cents(open[index].outstanding);
-    if (sum === total) return whole(open.slice(0, index + 1), "exact_set");
-    if (sum > total) break;
+export function closestSubset<T extends OpenItem>(target: number, items: T[], maxGap = target): T[] | null {
+  const amounts = items.map((item) => cents(item.outstanding));
+  if (target <= 0 || !items.length || items.length * target > SEARCH_LIMIT) return null;
+  // reach[s]: the item that first made s reachable (older items first), -1 when not yet; 0 is the start.
+  const reach = new Int32Array(target + 1).fill(-1);
+  reach[0] = -2;
+  for (let index = 0; index < items.length; index += 1) {
+    const amount = amounts[index];
+    if (amount <= 0 || amount > target) continue;
+    for (let sum = target; sum >= amount; sum -= 1)
+      if (reach[sum] === -1 && reach[sum - amount] !== -1) reach[sum] = index;
+    if (reach[target] !== -1) break;
   }
-  // One month's items adding up exactly (e.g. "September spending").
-  const months = new Map<string, OpenItem[]>();
-  for (const item of open) months.set(item.date.slice(0, 7), [...(months.get(item.date.slice(0, 7)) || []), item]);
-  for (const monthItems of months.values()) {
-    if (monthItems.reduce((acc, item) => acc + cents(item.outstanding), 0) === total)
-      return whole(monthItems, "exact_set");
+  for (let sum = target; sum > 0 && sum >= target - maxGap; sum -= 1) {
+    if (reach[sum] === -1) continue;
+    const chosen: T[] = [];
+    for (let left = sum; left > 0; left -= amounts[reach[left]]) chosen.push(items[reach[left]]);
+    return chosen.sort(byAge);
   }
+  return null;
+}
 
+/** Pays the items off in the order given, the last one partly. */
+function inOrder(available: number, items: OpenItem[], match: AllocationMatch): Allocation {
   const links: Allocation["links"] = [];
-  let left = total;
+  let left = cents(available);
   let remainingOnItems = 0;
-  for (const item of open) {
+  for (const item of items) {
     if (left <= 0) break;
     const owing = cents(item.outstanding);
     const take = Math.min(owing, left);
@@ -183,28 +190,115 @@ export function proposeAllocation(available: number, items: OpenItem[], repaymen
     remainingOnItems += owing - take;
     left -= take;
   }
-  return { match: "oldest_first", links, unallocated: left / 100, remainingOnItems: remainingOnItems / 100 };
+  return links.length
+    ? { match, links, unallocated: money(left / 100), remainingOnItems: money(remainingOnItems / 100) }
+    : { match: "none", links: [], unallocated: money(Math.max(available, 0)), remainingOnItems: 0 };
+}
+
+const whole = (available: number, chosen: OpenItem[], match: AllocationMatch): Allocation => ({
+  match,
+  links: chosen.map((item) => ({ transactionId: item.id, amount: money(item.outstanding) })),
+  unallocated: money(Math.max(cents(available) - chosen.reduce((sum, item) => sum + cents(item.outstanding), 0), 0) / 100),
+  remainingOnItems: 0,
+});
+
+/** Open items owing something, dated on or before the payment, oldest first. */
+function openBefore(items: OpenItem[], repaymentDate?: string) {
+  return items.filter((item) => cents(item.outstanding) > 0 && (!repaymentDate || item.date <= repaymentDate)).sort(byAge);
+}
+
+/**
+ * How a reimbursement of `available` pays off open items dated on or before
+ * the payment: one item owing exactly that much (the oldest such), else items
+ * adding up exactly (the oldest run, one month's, or any set, older items
+ * preferred), else items adding up nearly (within nearGap), else the oldest
+ * items first, the last one partly.
+ */
+export function proposeAllocation(available: number, items: OpenItem[], repaymentDate?: string): Allocation {
+  const total = cents(available);
+  const open = openBefore(items, repaymentDate);
+  if (total <= 0 || !open.length) return { match: "none", links: [], unallocated: money(Math.max(available, 0)), remainingOnItems: 0 };
+
+  const single = open.find((item) => cents(item.outstanding) === total);
+  if (single) return whole(available, [single], "exact");
+
+  // The oldest items, in order, adding up exactly.
+  let sum = 0;
+  for (let index = 0; index < open.length; index += 1) {
+    sum += cents(open[index].outstanding);
+    if (sum === total) return whole(available, open.slice(0, index + 1), "exact_set");
+    if (sum > total) break;
+  }
+  // One month's items adding up exactly (e.g. "September spending").
+  const months = new Map<string, OpenItem[]>();
+  for (const item of open) months.set(item.date.slice(0, 7), [...(months.get(item.date.slice(0, 7)) || []), item]);
+  for (const monthItems of months.values()) {
+    if (monthItems.reduce((acc, item) => acc + cents(item.outstanding), 0) === total)
+      return whole(available, monthItems, "exact_set");
+  }
+  // Any set adding up exactly, or nearly; everything owed when it all comes to less is not "nearly".
+  const owedInAll = open.reduce((acc, item) => acc + cents(item.outstanding), 0);
+  if (owedInAll > total) {
+    const set = closestSubset(total, open, nearGap(total));
+    if (set) {
+      const setTotal = set.reduce((acc, item) => acc + cents(item.outstanding), 0);
+      return whole(available, set, setTotal === total ? "exact_set" : "near_set");
+    }
+  }
+  return inOrder(available, open, "oldest_first");
+}
+
+/**
+ * Matches a reimbursement against open items in the order the user picks:
+ * oldest first, oldest first within dates (dateFrom/dateTo, YYYY-MM-DD), or the
+ * items adding up closest to the amount. Only items dated on or before the
+ * payment count.
+ */
+export function matchAllocation(
+  order: MatchOrder,
+  available: number,
+  items: OpenItem[],
+  options: { repaymentDate?: string; dateFrom?: string; dateTo?: string } = {},
+): Allocation {
+  const open = openBefore(items, options.repaymentDate);
+  if (order === "date_range") {
+    const inRange = open.filter((item) => (!options.dateFrom || item.date >= options.dateFrom) && (!options.dateTo || item.date <= options.dateTo));
+    return inOrder(available, inRange, "date_range");
+  }
+  if (order === "closest_total") {
+    const total = cents(available);
+    const owedInAll = open.reduce((acc, item) => acc + cents(item.outstanding), 0);
+    if (owedInAll <= total) return open.length ? whole(available, open, "closest_total") : inOrder(available, open, "closest_total");
+    const set = closestSubset(total, open);
+    return set ? whole(available, set, "closest_total") : inOrder(available, open, "oldest_first");
+  }
+  return inOrder(available, open, "oldest_first");
 }
 
 /**
  * The links Fortuna suggests for money in, or null: among open items whose
  * note names a word of the money in's text, any allocation; without such
- * items, only an exact one (one item, or a run adding up exactly) among all
- * open items. A suggestion is never applied without the user.
+ * items, only an exact one (one item, or items adding up exactly) among all
+ * open items. Only items dated on or before the payment count. A suggestion
+ * is never applied without the user.
  */
 export function suggestAllocation(
   moneyIn: { date: string; available: number; texts: Array<string | null | undefined> },
   items: Array<OpenItem & { note: string | null }>,
 ): (Allocation & { named: boolean }) | null {
   if (moneyIn.available <= EPSILON) return null;
-  const after = new Date(Date.parse(`${moneyIn.date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const named = items.filter((item) => noteMatcher(item.note)(...moneyIn.texts));
+  const named = namedItems(moneyIn.texts, items);
   if (named.length) {
-    const allocation = proposeAllocation(moneyIn.available, named, after);
+    const allocation = proposeAllocation(moneyIn.available, named, moneyIn.date);
     if (allocation.match !== "none") return { ...allocation, named: true };
   }
-  const allocation = proposeAllocation(moneyIn.available, items, after);
+  const allocation = proposeAllocation(moneyIn.available, items, moneyIn.date);
   return allocation.match === "exact" || allocation.match === "exact_set" ? { ...allocation, named: false } : null;
+}
+
+/** The open items whose note names a word of the money in's text. */
+export function namedItems<T extends { note: string | null }>(texts: Array<string | null | undefined>, items: T[]) {
+  return items.filter((item) => noteMatcher(item.note)(...texts));
 }
 
 /** The reimbursable part of a transaction as the APIs show it, or null. */

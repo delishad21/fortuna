@@ -83,6 +83,24 @@ export const getReimbursementLeftover = (tx: { amountIn?: AmountLike; linkage?: 
   return Number(Math.max(rawIn - allocated, 0).toFixed(2));
 };
 
+/**
+ * Where a Reimbursement's unlinked rest counts: the category the user gave the
+ * rest (none for Internal, a transfer between their own accounts), else
+ * Reimbursement Leftover. Null when nothing is left over.
+ */
+export const reimbursementRestBucket = (tx: {
+  amountIn?: AmountLike;
+  linkage?: unknown;
+  reimbursementRemainderCategory?: { id: string; name: string; color: string; icon?: string | null } | null;
+}) => {
+  const amount = getReimbursementLeftover(tx);
+  if (!(amount > 0)) return null;
+  const category = tx.reimbursementRemainderCategory;
+  if (!category) return { amount, category: REIMBURSEMENT_LEFTOVER_CATEGORY };
+  if (category.name.trim().toLowerCase() === "internal") return null;
+  return { amount, category };
+};
+
 export const getEffectiveIn = (tx: { amountIn?: AmountLike; linkage?: unknown }) => {
   if (isInternalTransaction(tx)) return 0;
   const rawIn = Math.max(toNumber(tx.amountIn), 0);
