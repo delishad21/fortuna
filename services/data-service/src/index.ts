@@ -21,6 +21,8 @@ import { createAgentTransactionsRouter } from "./modules/transactions/agent-tran
 import { createReimbursablesRouter } from "./modules/reimbursements/reimbursables.controller";
 import { imagesRouter, transactionImagesRouter } from "./modules/images/images.controller";
 import { cleanupUnusedImages } from "./modules/images/image-store";
+import { merchantLogosRouter, transactionMerchantLogoRouter } from "./modules/merchant-logos/merchant-logos.controller";
+import { startMerchantLogoJob } from "./modules/merchant-logos/scheduler";
 
 const app = express();
 const PORT = process.env.PORT || 4001;
@@ -51,6 +53,8 @@ app.use("/api/parser-runtime", parserRuntimeRouter);
 app.use("/api/agent/accounts", accountsRouter);
 app.use("/api/agent/sources", sourcesRouter);
 app.use("/api/agent/transactions", transactionImagesRouter);
+app.use("/api/agent/transactions", transactionMerchantLogoRouter);
+app.use("/api/agent/merchant-logos", merchantLogosRouter);
 app.use("/api/images", imagesRouter);
 app.use("/api/agent/analytics", agentAnalyticsRouter);
 app.use("/api/agent/transactions", createAgentTransactionsRouter(prisma));
@@ -85,6 +89,8 @@ const cleanupTimer = setInterval(() => {
   );
 }, 60 * 60 * 1000);
 cleanupTimer.unref();
+// Merchant logos for new and old entries (modules/merchant-logos).
+startMerchantLogoJob(prisma);
 void HermesWorkflowService.cleanupExpiredData().catch((error) =>
   console.error("Failed initial Hermes workflow cleanup:", error),
 );

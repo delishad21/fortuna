@@ -70,6 +70,7 @@ model User {
   transactionSources     TransactionSource[]
   sourceReports          TransactionSourceReport[]
   images                 StoredImage[]
+  merchantLogos          MerchantLogo[]
   transactions           Transaction[]
   importBatches          ImportBatch[]
   trips                  Trip[]
@@ -570,9 +571,46 @@ model StoredImage {
   accounts     FinancialAccount[] @relation("FinancialAccountImage")
   cards        Card[]             @relation("CardImage")
   transactions Transaction[]      @relation("TransactionImage")
+  merchantLogos MerchantLogo[]
 
   @@unique([userId, sha256])
   @@map("images")
+}
+
+/// One merchant's logo for a user, looked up once (see modules/merchant-logos).
+/// merchantKey is the normalised merchant (merchant.ts); "no logo" answers are
+/// kept too so the merchant isn't looked up again.
+model MerchantLogo {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  merchantKey  String    @map("merchant_key")
+  /// A bank description and label it was seen with, for the domain guess and the UI.
+  sampleText   String?   @map("sample_text") @db.Text
+  sampleLabel  String?   @map("sample_label") @db.Text
+  domain       String?
+  /// rule | model | user
+  domainSource String?   @map("domain_source")
+  confidence   Float?
+  imageId      String?   @map("image_id")
+  /// logo.dev | site | user
+  logoSource   String?   @map("logo_source")
+  /// pending | ready | no_logo | cleared
+  status       String    @default("pending")
+  /// Why there is no logo (no_domain, not_found, too_small…), or the last error.
+  note         String?
+  attempts     Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  checkedAt    DateTime? @map("checked_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  image StoredImage? @relation(fields: [imageId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, merchantKey])
+  @@index([userId, domain])
+  @@index([status, nextAttemptAt])
+  @@map("merchant_logos")
 }
 
 // Categories
@@ -666,6 +704,13 @@ model Transaction {
   accountId         String?  @map("account_id")
   cardId            String?  @map("card_id")
   imageId           String?  @map("image_id")
+  /// Where imageId came from: auto (the merchant's logo, see modules/merchant-logos)
+  /// or manual (set or cleared by hand, never replaced automatically). Null: never set.
+  imageSource       String?  @map("image_source")
+  /// The normalised merchant the logo lookup filed this row under (null: no logo
+  /// for this kind of row), and when it looked. Unlooked rows are picked up by the job.
+  logoMerchantKey   String?  @map("logo_merchant_key")
+  logoCheckedAt     DateTime? @map("logo_checked_at")
   /// Reimbursable: money out someone pays back. A flag beside the category,
   /// not a category (see modules/reimbursements/reimbursables.service.ts).
   reimbursable         Boolean  @default(false)
@@ -709,6 +754,7 @@ model Transaction {
   @@index([accountId])
   @@index([cardId])
   @@index([imageId])
+  @@index([userId, logoMerchantKey])
   @@index([userId, reimbursable])
   @@map("transactions")
 }

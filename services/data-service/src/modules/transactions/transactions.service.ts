@@ -1838,6 +1838,7 @@ export class TransactionService {
               accountId: existing.accountId,
               cardId: existing.cardId,
               imageId: existing.imageId,
+              imageSource: existing.imageSource,
               source: existing.source,
               entrySource: existing.entrySource,
               reconciled: existing.reconciled,

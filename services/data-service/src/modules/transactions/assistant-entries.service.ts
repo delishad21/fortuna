@@ -1,3 +1,5 @@
+import { afterCommit } from "../../lib/database-context";
+import { scheduleMerchantLogos } from "../merchant-logos/scheduler";
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { addCard, createAccount, runInTransaction as runAccountTransaction } from "../accounts/accounts.service";
@@ -1226,6 +1228,8 @@ export const AssistantEntries = {
     });
     await afterClassified(userId, transaction.id, classified);
     if (foreign.originalCurrency && foreign.sgdAmountStatus === "known") await refreshEstimates(userId, foreign.originalCurrency);
+    // Its merchant's logo, looked up in the background.
+    await afterCommit(async () => scheduleMerchantLogos(userId));
     return {
       created: true,
       status: "created",

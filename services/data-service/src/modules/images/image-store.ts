@@ -95,16 +95,16 @@ export async function readImage(db: Db, userId: string, imageId: string) {
   }
 }
 
-/** Deletes an image once no transaction, account or card uses it. */
+/** Deletes an image once no transaction, account, card or merchant logo uses it. */
 export async function deleteImageIfUnused(db: Db, imageId: string | null | undefined) {
   if (!imageId) return;
   const image = await db.storedImage.findUnique({
     where: { id: imageId },
-    include: { _count: { select: { transactions: true, accounts: true, cards: true } } },
+    include: { _count: { select: { transactions: true, accounts: true, cards: true, merchantLogos: true } } },
   });
   if (!image) return;
-  const { transactions, accounts, cards } = image._count;
-  if (transactions + accounts + cards > 0) return;
+  const { transactions, accounts, cards, merchantLogos } = image._count;
+  if (transactions + accounts + cards + merchantLogos > 0) return;
   await db.storedImage.delete({ where: { id: image.id } });
   await rm(path.join(imageStorageDir(), image.storagePath), { force: true });
 }
@@ -210,6 +210,7 @@ export async function cleanupUnusedImages(db: Db, now = new Date()) {
       transactions: { none: {} },
       accounts: { none: {} },
       cards: { none: {} },
+      merchantLogos: { none: {} },
     },
     select: { id: true },
     take: 500,

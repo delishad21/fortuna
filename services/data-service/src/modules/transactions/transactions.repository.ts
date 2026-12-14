@@ -1,3 +1,5 @@
+import { afterCommit } from "../../lib/database-context";
+import { scheduleMerchantLogos } from "../merchant-logos/scheduler";
 import prisma from "../../lib/prisma";
 import { toTransactionDate } from "./transaction-date";
 import { buildSearchWhere } from "./transaction-search";
@@ -387,6 +389,8 @@ export class TransactionRepository {
         importBatchId,
       })),
     });
+    // Their merchants' logos, looked up in the background once committed.
+    await afterCommit(async () => scheduleMerchantLogos(userId));
     // Each committed row a rule classified counts as one of its hits.
     const hits = new Map<string, number>();
     for (const row of created) {

@@ -148,6 +148,7 @@ services:
       - CHAT_ENABLED=${CHAT_ENABLED:-false}
       - STATEMENT_STORAGE_DIR=/data/statements
       - IMAGE_STORAGE_DIR=/data/images
+      - LOGO_DEV_TOKEN=${LOGO_DEV_TOKEN:-}
       - COMMIT_TOKEN_SECRET=${COMMIT_TOKEN_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
     volumes:

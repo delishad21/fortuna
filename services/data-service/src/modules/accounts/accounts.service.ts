@@ -413,7 +413,9 @@ export async function setImage(
     imageId = (await saveImage(db, userId, bytes, { sourceUrl })).id;
   }
   const data = { imageId };
-  if (target.type === "transaction") await db.transaction.update({ where: { id: target.id }, data });
+  // Set or cleared by hand: the merchant-logo job never replaces it.
+  if (target.type === "transaction")
+    await db.transaction.update({ where: { id: target.id }, data: { ...data, imageSource: "manual" } });
   else if (target.type === "account") await db.financialAccount.update({ where: { id: target.id }, data });
   else await db.card.update({ where: { id: target.id }, data });
   if (current.imageId && current.imageId !== imageId) await deleteImageIfUnused(db, current.imageId);

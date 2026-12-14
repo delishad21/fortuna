@@ -8,6 +8,11 @@ import { modelChoiceSchema } from "./providers/models";
 import { ConnectionService } from "./connections.service";
 import { RunRepository } from "./run.repository";
 import { executeRun } from "./runner";
+import { validGuessRequest } from "../merchant-logos/domain-guess";
+import {
+  guessWithCodex,
+  guessWithOpenRouter,
+} from "../merchant-logos/domain-guess.worker";
 const runtime = new CodexRuntime(),
   codex = new CodexProvider(runtime),
   connections = new ConnectionService(prisma),
@@ -67,6 +72,40 @@ app.post("/codex/:operation", async (req, res) => {
     }
   } catch {
     return res.status(503).json({ error: "Codex connection is unavailable" });
+  }
+});
+// Merchant logos: which website a merchant is, asked of the user's own chat
+// connection in a separate, tool-less call (see merchant-logos/domain-guess.ts).
+app.post("/merchant-domains", async (req, res) => {
+  const expected = Buffer.from(process.env.INTERNAL_SERVICE_TOKEN || ""),
+    actual = Buffer.from(req.header("x-internal-service-token") || "");
+  const userId = req.header("x-authenticated-user-id");
+  if (
+    !expected.length ||
+    expected.length !== actual.length ||
+    !timingSafeEqual(expected, actual) ||
+    !userId
+  )
+    return res.status(401).json({ error: "Authentication required" });
+  const merchants = validGuessRequest(req.body);
+  if (!merchants) return res.status(400).json({ error: "Invalid merchants" });
+  try {
+    const connection = await prisma.chatConnection.findFirst({
+      where: { userId, selected: true },
+      select: { provider: true },
+    });
+    if (!connection)
+      return res.status(409).json({ error: "No chat connection" });
+    const results =
+      connection.provider === "codex"
+        ? await guessWithCodex(runtime, userId, merchants)
+        : await guessWithOpenRouter(
+            await connections.keyForUser(userId),
+            merchants,
+          );
+    return res.json({ results });
+  } catch {
+    return res.status(503).json({ error: "Domain guess is unavailable" });
   }
 });
 const server = app.listen(Number(process.env.CHAT_WORKER_PORT || 4003));
