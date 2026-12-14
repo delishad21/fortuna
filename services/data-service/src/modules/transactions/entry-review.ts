@@ -34,6 +34,8 @@ export const REVIEW_REASONS = [
   "rule_undone",
   /** A foreign purchase whose local (SGD) amount is estimated or missing; a question asks for it. */
   "sgd_amount",
+  /** A reviewed entry's message was sent again with a different amount or date; a question asks which is right. */
+  "message_changed",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -75,8 +77,8 @@ export type EntryQuestion = {
   options: { id: string; label: string }[];
   /** A free answer (any category name, label…) is accepted besides the options. */
   allowOther?: boolean;
-  /** rule_conflict | amount_range | unknown_account | sgd_amount | assistant */
-  source: "rule_conflict" | "amount_range" | "unknown_account" | "sgd_amount" | "assistant";
+  /** rule_conflict | amount_range | unknown_account | sgd_amount | message_changed | assistant */
+  source: "rule_conflict" | "amount_range" | "unknown_account" | "sgd_amount" | "message_changed" | "assistant";
   ruleId?: string;
   context?: Record<string, unknown>;
   createdAt: string;

@@ -41,6 +41,7 @@ export const REVIEW_REASON_LABELS: Record<string, string> = {
   unknown_account: "Unknown account",
   rule_undone: "Rule undone",
   sgd_amount: "SGD amount",
+  message_changed: "Message changed",
 };
 
 export const reviewReasonLabel = (reason: string) => REVIEW_REASON_LABELS[reason] ?? reason;

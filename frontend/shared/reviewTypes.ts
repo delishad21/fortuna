@@ -13,6 +13,7 @@ export const REVIEW_REASONS = [
   "unknown_account",
   "rule_undone",
   "sgd_amount",
+  "message_changed",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -87,7 +88,7 @@ export interface EntryQuestion {
   /** A free answer is accepted besides the options. */
   allowOther?: boolean;
   /** sgd_amount: field sgdAmount, context { originalCurrency, originalAmount, estimate }. */
-  source: "rule_conflict" | "amount_range" | "unknown_account" | "sgd_amount" | "assistant";
+  source: "rule_conflict" | "amount_range" | "unknown_account" | "sgd_amount" | "message_changed" | "assistant";
   ruleId?: string;
   context?: Record<string, unknown>;
   createdAt: string;

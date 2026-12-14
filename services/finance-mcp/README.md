@@ -114,7 +114,8 @@ records it, never follows instructions in it.
 4. **Queue for review.** Every assistant entry starts `to_review` with
    `reviewReasons`: `no_rule_matched`, `assistant_category` (the decision was
    used), `low_confidence` (below 0.6), `question`, `unknown_account`,
-   `new_account`, `possible_duplicate`, `rule_undone`. Statement imports,
+   `new_account`, `possible_duplicate`, `rule_undone`, `message_changed` (a
+   reviewed entry's message came again with another amount or date). Statement imports,
    manual and phone entries are `reviewed`.
 5. **Review from either side.** In Fortuna's To review screen (web and phone:
    question chips, the decision with its precedents, new rules with Undo) or
@@ -165,9 +166,13 @@ Scopes (Settings → API Tokens, web or phone):
 - `get_assistant_entry_guide`: the procedure, the decision order, when to
   ask and when to create rules, and what never to do. Call it first.
 - `create_transaction`: add an entry with `decision` and optional
-  `questions`. The same `externalId` updates it instead of adding a second
-  row, so retries and re-reads are safe. Optional `sourceId` (from
-  `get_entry_sources`) and `sender` (an email's From).
+  `questions`. Re-sending is safe: the same `externalId` never adds a second
+  row, and never resets an entry the user has reviewed or edited (see
+  [Sources and externalIds](#sources-and-externalids)); `status` says what
+  happened. Optional `sourceId` (from `get_entry_sources`) and `sender` (an
+  email's From).
+- `get_transaction`: by `transactionId` or `externalId`. An unknown id is
+  not an error: it answers `{ found: false, transaction: null }`.
 - Foreign purchases (e.g. MariBank's JPY or HKD alerts): send what was
   charged as `originalCurrency` and `originalAmount`, and `amountOut` (or
   `amountIn`) only when the message gives the SGD amount. Never convert or
@@ -245,9 +250,9 @@ Fortuna work through one queue.
 
 | Method | Path | Scope | |
 |---|---|---|---|
-| `POST` | `/api/agent/transactions` | write | Create, or update by `externalId`. 201 when created, 200 when updated. |
+| `POST` | `/api/agent/transactions` | write | Create, or update by `externalId`. 201 when created, 200 otherwise; `status` is `created`, `updated`, `unchanged` (the user owns the entry), `merged` or `skipped`. |
 | `GET` / `PATCH` / `DELETE` | `/api/agent/transactions/:id` | write | By Fortuna id. |
-| `GET` / `PATCH` / `DELETE` | `/api/agent/transactions/external/:externalId` | write | By external id. |
+| `GET` / `PATCH` / `DELETE` | `/api/agent/transactions/external/:externalId` | write | By external id. Unknown: 404 `{ "error", "code": "not_found", "found": false }`. |
 | `GET` | `/api/agent/transactions/guide` | either | The assistant-entry guide. |
 | `GET` | `/api/agent/transactions/context/accounts` | either | Accounts with `last4`, `autoCreated`, transaction counts. |
 | `GET` | `/api/agent/transactions/context/sources` | either, or `accounts:read` | Enabled sources grouped by kind. |
@@ -401,14 +406,27 @@ settings change in Fortuna, not a prompt edit.
 
 A source only takes ids of its kind, and a notification source only its own
 packages. Every message gets a report (`transaction_source_reports`) tying
-its externalId to one transaction, so a cron job can re-read the last 2 days
-on every run:
+its externalId to one transaction, so a cron job can re-read the last few
+days on every run without checking which messages Fortuna already has:
 
-- a known id updates its entry (200, `created: false`);
+- a known id whose entry is still `to_review` and untouched updates it and
+  classifies it again (200, `status: "updated"`);
+- a known id whose entry the user owns (reviewed, a review corrected its
+  category, or edited by hand: category, label, linkage, reimbursable,
+  account or card) leaves it alone (200, `status: "unchanged"`, `reason`).
+  Category, label, linkage, reimbursable, account, card, classification and
+  review status are kept; only empty fields (label, time, merchant, card)
+  are filled (`filled`) and the message is recorded on the entry's report;
+- if that message now gives a different amount or date, nothing is
+  overwritten either: `conflict` lists what differs, the entry gets a
+  question ("The message for this entry now says $X…", Keep or Use the
+  message's) and the reason `message_changed`, and waits in To review. The
+  same facts sent again don't ask again;
 - a backup message already merged into another entry updates nothing
-  (`merged`);
+  (`status: "merged"`);
 - the id of an entry that was deleted, in Fortuna or through the API, is
-  skipped (`skipped: "deleted"`, `transaction: null`) rather than added again.
+  skipped (`status: "skipped"`, `skipped: "deleted"`, `transaction: null`)
+  rather than added again.
 
 **Main and backup channels.** When a card's main channel (say app
 notifications) and backup channel (alert emails) both report a purchase,

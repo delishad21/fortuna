@@ -22,6 +22,17 @@ async function parseResponse(response: Response) {
   }
 }
 
+/** A data-service answer that isn't 2xx; status tells a 404 (not found) from a failure. */
+export class DataServiceError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(message);
+  }
+}
+
 export async function dataServiceRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const response = await fetch(new URL(path, config.dataServiceUrl), {
@@ -39,7 +50,7 @@ export async function dataServiceRequest<T>(path: string, init?: RequestInit): P
       body && typeof body === "object" && "error" in body
         ? String((body as { error: unknown }).error)
         : `Data service request failed with ${response.status}`;
-    throw new Error(message);
+    throw new DataServiceError(message, response.status, body);
   }
   return body as T;
 }

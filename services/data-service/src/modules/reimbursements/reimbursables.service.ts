@@ -3,6 +3,7 @@ import prisma from "../../lib/prisma";
 import { EntryError, audit, publicEntry, type EntryActor } from "../transactions/assistant-entries.service";
 import { buildSearchWhere } from "../transactions/transaction-search";
 import { TransactionService } from "../transactions/transactions.service";
+import { isPerson, withUserEdits } from "../transactions/resend-guard";
 import { money, toNumber } from "./links.core";
 import { linksTouching, replaceLinks, runInTransaction, type Db } from "./links.service";
 import {
@@ -310,6 +311,8 @@ const flagValue = (row: Row) =>
   row.reimbursable ? { amount: money(toNumber(row.reimbursableAmount)), note: row.reimbursableNote, resolvedAt: row.reimbursementResolvedAt } : null;
 
 async function writeFlag(userId: string, row: Row, value: { amount: number; note?: string | null } | null, actor: EntryActor, toolName: string) {
+  // Set by the user: a message sent again leaves the entry alone (resend-guard.ts).
+  const edited = isPerson(actor) ? { metadata: withUserEdits(row.metadata, ["reimbursable"]) as Prisma.InputJsonValue } : {};
   const saved = await prisma.transaction.update({
     where: { id: row.id },
     data: value
@@ -317,8 +320,9 @@ async function writeFlag(userId: string, row: Row, value: { amount: number; note
           reimbursable: true,
           reimbursableAmount: value.amount,
           ...(value.note !== undefined ? { reimbursableNote: value.note?.trim() || null } : {}),
+          ...edited,
         }
-      : { reimbursable: false },
+      : { reimbursable: false, ...edited },
     include: { category: true },
   });
   await audit(userId, actor, toolName, row.id, { beforeValue: flagValue(row), afterValue: flagValue(saved) });

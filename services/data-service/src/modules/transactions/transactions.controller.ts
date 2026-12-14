@@ -5,6 +5,27 @@ import { z } from "zod";
 import { parseEntryFilters } from "./assistant-entries";
 import { parseReviewFilter, ReviewStatusSchema } from "./entry-review";
 import { TransactionReview } from "./transaction-review.service";
+import { editedFieldsOf, withUserEdits, type UserEditField } from "./resend-guard";
+import prisma from "../../lib/prisma";
+
+/**
+ * Records what the user changed by hand (these routes serve the web and phone
+ * apps), so an assistant entry's message sent again leaves those entries alone
+ * (resend-guard.ts).
+ */
+async function markUserEdits(userId: string, ids: string[], fields: UserEditField[]) {
+  if (!fields.length || !ids.length) return;
+  const rows = await prisma.transaction.findMany({
+    where: { userId, id: { in: ids }, entrySource: "assistant" },
+    select: { id: true, metadata: true },
+  });
+  const now = new Date();
+  for (const row of rows)
+    await prisma.transaction.update({
+      where: { id: row.id },
+      data: { metadata: withUserEdits(row.metadata, fields, now) as never },
+    });
+}
 
 export const transactionRouter = Router();
 
@@ -662,6 +683,7 @@ transactionRouter.patch("/bulk", async (req: Request, res: Response) => {
       ids,
       parseUpdates(updates),
     );
+    await markUserEdits(userId, ids, editedFieldsOf(updates));
 
     res.json({ success: true, updatedCount: result.count });
   } catch (error: any) {
@@ -902,6 +924,7 @@ transactionRouter.put("/:id", async (req: Request, res: Response) => {
       userId,
       req.body,
     );
+    await markUserEdits(userId, [id], editedFieldsOf(req.body));
 
     res.json(transaction);
   } catch (error: any) {
@@ -972,6 +995,7 @@ transactionRouter.post(
         autoDetected || false,
         detectionReason,
       );
+      if (!autoDetected) await markUserEdits(userId, [id], ["linkage"]);
 
       res.json(result);
     } catch (error: any) {
@@ -1014,6 +1038,7 @@ transactionRouter.post(
         normalizedAllocations,
         userId,
       );
+      await markUserEdits(userId, [id], ["linkage"]);
 
       res.json(result);
     } catch (error: any) {
@@ -1038,6 +1063,7 @@ transactionRouter.delete(
       }
 
       const result = await TransactionService.clearLinkage(id, userId);
+      await markUserEdits(userId, [id], ["linkage"]);
 
       res.json(result);
     } catch (error: any) {

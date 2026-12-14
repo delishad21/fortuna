@@ -339,7 +339,9 @@ export function mergeQuestions(
         ? // An open question keeps its id, so an answer in flight still finds it.
           [previousAmount[0] ? { ...next.sgdAmount, id: previousAmount[0].id, createdAt: previousAmount[0].createdAt } : next.sgdAmount]
         : [];
-  return [...account, ...sgdAmount, ...next.system.map(keep), ...assistant];
+  // A reviewed entry's changed message waits for the user's answer.
+  const changed = previous.filter((item) => item.source === "message_changed");
+  return [...account, ...sgdAmount, ...changed, ...next.system.map(keep), ...assistant];
 }
 
 export function storedQuestions(value: unknown): EntryQuestion[] {

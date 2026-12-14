@@ -56,7 +56,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
     write: {
       ...step("create_transaction", "POST /api/agent/transactions"),
       send: {
-        externalId: `The message's fixed id (see externalIds below): ${EXTERNAL_ID_SCHEMES.email.format} for an email, ${EXTERNAL_ID_SCHEMES.notification.format} for a phone notification. Sending it again updates the entry instead of adding a row, so retry and re-read freely.`,
+        externalId: `The message's fixed id (see externalIds below): ${EXTERNAL_ID_SCHEMES.email.format} for an email, ${EXTERNAL_ID_SCHEMES.notification.format} for a phone notification. Sending it again never adds a row and never resets an entry the user has reviewed or edited, so retry and re-read freely without checking first.`,
         sourceId: "The source the message came from, from get_entry_sources. Fortuna also finds it by itself from a notification's package or an email's sender.",
         sender: "An email's From address, when you don't send sourceId.",
         date: "As the evidence shows it: YYYY-MM-DD, or an ISO date and time with its offset. The day and clock time are kept as written.",
@@ -86,11 +86,11 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       source:
         "The source you name (sourceId), else the enabled source of the message's kind with its package or sender, narrowed by the card's last 4 digits and the source's identifiers. It is recorded on the entry (transaction.sources). A source on a card or account books entries that name neither to it.",
       mainAndBackup:
-        "A card or account can have a main and a backup channel (DBS Multiplier's alerts are the main channel and card 5128's a backup; the sources list says which). When both report one purchase (same account and amount, near in date and time, scored like statement duplicates), there is one entry: a backup's message is merged into the main channel's entry (merged.as = 'backup', nothing else changes), and a main channel's message takes over an entry only its backup had reported (merged.as = 'main'). Every message stays linked, so re-sending either one only updates.",
+        "A card or account can have a main and a backup channel (DBS Multiplier's alerts are the main channel and card 5128's a backup; the sources list says which). When both report one purchase (same account and amount, near in date and time, scored like statement duplicates), there is one entry: a backup's message is merged into the main channel's entry (merged.as = 'backup', nothing else changes), and a main channel's message takes over an entry only its backup had reported (merged.as = 'main'). Every message stays linked, so re-sending either one never adds a row.",
       account:
         "An account you name, then a card's last 4 digits matching exactly one account, then the source's card or account. A card or account that matches nothing is not created: the entry is booked to no account, with reason unknown_account and a question (add the card to an existing account, create a new account, or link the identifier to one). Answering creates the card or account, books every entry asking the same question there, and adds the message's channel as an entry source. An accountName alone that matches no account, or an entry naming no account, card or source at all, gets the same: no account and a question (which existing account it is, or for a name a new account with that name). Fortuna never makes up an account itself.",
       review:
-        "Every assistant entry starts to_review, with reviewReasons: no_rule_matched, assistant_category (your decision was used), low_confidence, question, unknown_account, new_account (booked to an account nobody has confirmed), possible_duplicate, rule_undone. Any update from you puts it back in the queue.",
+        "Every assistant entry starts to_review, with reviewReasons: no_rule_matched, assistant_category (your decision was used), low_confidence, question, unknown_account, new_account (booked to an account nobody has confirmed), possible_duplicate, rule_undone, message_changed (a reviewed entry's message came again with a different amount or date). An update_transaction from you puts it back in the queue; create_transaction with a known externalId doesn't touch an entry the user owns (see externalIds.reRead).",
       duplicates:
         "possibleDuplicates comes back with every write, scored like statement imports. The entry is saved either way: tell the user, don't retry or delete on your own.",
     },
@@ -108,7 +108,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       enforced:
         "An externalId starting with email: or notif: that breaks its scheme is refused (400), and a source only takes ids of its kind. The same message must always give the same id.",
       reRead:
-        "Re-reading a window (e.g. the last 2 days on every cron run) is safe: a known id updates its entry, a merged backup's id updates nothing, and the id of an entry the user deleted is skipped (skipped: 'deleted') rather than added again.",
+        "Re-reading a window (e.g. the last 3 days on every cron run) is safe, and there's no need to check with get_transaction first. A known id whose entry is still to_review and untouched updates it and classifies it again (status: 'updated'). A known id whose entry the user reviewed, corrected or edited by hand (category, label, linkage, reimbursable, account or card) leaves it as it is (status: 'unchanged', with reason): category, label, account, reimbursable and review status are kept and only empty fields (label, time, merchant, card) are filled (filled). When the message now gives a different amount or date, nothing is overwritten: conflict lists what differs and a question (reason message_changed) asks the user which is right; leave it to them. A merged backup's id updates nothing (status: 'merged'), and the id of an entry the user deleted is skipped (status: 'skipped', skipped: 'deleted') rather than added again. get_transaction for an unknown id answers found: false (HTTP 404 with code not_found), which is not an error.",
     },
     sources: {
       ...step("get_entry_sources", "GET /api/agent/transactions/context/sources"),

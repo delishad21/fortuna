@@ -33,6 +33,16 @@ import { detectStructural, markCounterpart, type StructuralMatch } from "./struc
 import { TransactionService } from "./transactions.service";
 import { parseExternalId, type ParsedExternalId, type SourceRow } from "../sources/sources";
 import {
+  conflictQuestion,
+  factConflicts,
+  OWNERSHIP_REASONS,
+  ownership,
+  sameFacts,
+  userEditedFields,
+  type MessageFacts,
+  type Ownership,
+} from "./resend-guard";
+import {
   findChannelCounterpart,
   resolveEntrySource,
   sourceEntry,
@@ -720,7 +730,8 @@ export async function findEntry(userId: string, ref: { id?: string; externalId?:
         },
         include: { category: true },
       });
-  if (!found) throw new EntryError(404, "Transaction not found");
+  // A plain answer, not a failure: callers check whether a message is known yet.
+  if (!found) throw new EntryError(404, "Transaction not found", { code: "not_found", found: false });
   return found;
 }
 
@@ -750,6 +761,7 @@ async function withReview(
     questions: questions.length,
     sgdAmountUnknown: transaction.sgdAmountStatus !== "known",
   });
+  if (questions.some((item) => item.source === "message_changed")) reasons.push("message_changed");
   for (const reason of facts.keepReasons ?? []) if (!reasons.includes(reason)) reasons.push(reason);
   const saved = await prisma.transaction.update({
     where: { id: transaction.id },
@@ -795,15 +807,152 @@ function reportFacts(input: CreateEntryInput) {
 }
 
 type WriteResult = Awaited<ReturnType<typeof withReview>>;
+/**
+ * What a write did: created a row, updated it (nobody had looked at it yet),
+ * left it unchanged (the user owns it: reason says why, filled lists what
+ * was empty and is now filled, conflict what the message now says otherwise),
+ * merged the message into another entry, or skipped it (deleted).
+ */
+export type UpsertStatus = "created" | "updated" | "unchanged" | "merged" | "skipped";
+type Kept = {
+  status: "unchanged";
+  reason: string;
+  filled?: string[];
+  conflict?: { fields: Array<"date" | "amount" | "originalAmount">; message: MessageFacts; questionId: string };
+  transaction: ReturnType<typeof publicEntry>;
+  possibleDuplicates: never[];
+};
 export type UpsertResult =
-  | ({ created: boolean; merged?: { into: string; as: string; matchScore?: number; matchReasons?: string[] } } & WriteResult)
+  | ({
+      created: boolean;
+      status: UpsertStatus;
+      merged?: { into: string; as: string; matchScore?: number; matchReasons?: string[] };
+    } & WriteResult)
+  | ({ created: false; merged?: { into: string; as: string; matchScore?: number; matchReasons?: string[] } } & Kept)
   | {
       created: false;
+      status: "merged";
       merged: { into: string; as: string };
       transaction: ReturnType<typeof publicEntry>;
       possibleDuplicates: never[];
     }
-  | { created: false; skipped: "deleted"; message: string; transaction: null; possibleDuplicates: never[] };
+  | { created: false; status: "skipped"; skipped: "deleted"; message: string; transaction: null; possibleDuplicates: never[] };
+
+/**
+ * A message sent again for an entry the user owns (resend-guard.ts): the
+ * category, label, linkage, reimbursable, account, card, classification and
+ * review status stay as they are. Fields still empty (label, time, merchant,
+ * card, the assistant's evidence) are filled. A message that now gives a
+ * different amount or date changes nothing either: a question asks the user
+ * which is right (once per new set of facts) and the entry waits in To review.
+ */
+async function keepOwned(
+  userId: string,
+  existing: Stored,
+  input: CreateEntryInput,
+  previousFacts: unknown,
+  owner: Ownership,
+  actor: EntryActor,
+): Promise<Kept> {
+  const parts = entryDateParts(input.date, input.time);
+  const local = await localCurrency(userId);
+  const originalCurrency = currencyCode(input.originalCurrency);
+  const facts: MessageFacts = {
+    date: parts.date.toISOString().slice(0, 10),
+    amountIn: input.amountIn ?? null,
+    amountOut: input.amountOut ?? null,
+    ...(originalCurrency && originalCurrency !== local
+      ? { originalCurrency, originalAmount: input.originalAmount ?? null }
+      : {}),
+  };
+  const entry = {
+    date: existing.date,
+    amountIn: money(existing.amountIn),
+    amountOut: money(existing.amountOut),
+    originalCurrency: existing.originalCurrency,
+    originalAmount: money(existing.originalAmount),
+    sgdAmountSource: existing.sgdAmountSource,
+  };
+  const conflicts = factConflicts(entry, facts);
+  const now = new Date();
+  const metadata = record(existing.metadata);
+  const edited = userEditedFields(metadata);
+  const nextMetadata: Record<string, unknown> = { ...metadata };
+  const data: Prisma.TransactionUpdateInput = {};
+  const filled: string[] = [];
+
+  const label = input.label?.trim() || input.decision?.label?.trim() || null;
+  if (!existing.label && label && !edited.includes("label")) {
+    data.label = label;
+    filled.push("label");
+  }
+  if (typeof metadata.time !== "string" && parts.time) {
+    nextMetadata.time = parts.time;
+    if (parts.occurredAt) nextMetadata.occurredAt = parts.occurredAt;
+    filled.push("time");
+  }
+  if (typeof metadata.merchant !== "string" && input.decision?.merchant) {
+    nextMetadata.merchant = input.decision.merchant;
+    filled.push("merchant");
+  }
+  if (!metadata.card && input.card && !edited.includes("card")) {
+    nextMetadata.card = { ...(input.card.id ? { id: input.card.id } : {}), ...(input.card.last4 ? { last4: input.card.last4 } : {}) };
+    filled.push("card");
+  }
+  if (!metadata.assistant && input.metadata) {
+    nextMetadata.assistant = input.metadata;
+    filled.push("metadata");
+  }
+
+  let conflict: Kept["conflict"];
+  if (conflicts.length && !sameFacts(previousFacts, facts)) {
+    const asked = question(conflictQuestion(input.externalId, entry, facts, conflicts), now);
+    const questions = storedQuestions(existing.questions);
+    const open = questions.find((item) => item.key === asked.key);
+    const kept = open ? { ...asked, id: open.id, createdAt: open.createdAt } : asked;
+    data.questions = [...questions.filter((item) => item.key !== asked.key), kept] as unknown as Prisma.InputJsonValue;
+    data.reviewReasons = [...new Set([...existing.reviewReasons, "question", "message_changed"])];
+    if (existing.reviewStatus === "reviewed") {
+      // Back in the queue for the user to decide; still the user's from now on.
+      data.reviewStatus = "to_review";
+      data.reviewedAt = null;
+      nextMetadata.reviewedBefore = (existing.reviewedAt ?? now).toISOString();
+    }
+    conflict = { fields: conflicts, message: facts, questionId: kept.id };
+  }
+
+  let saved = existing;
+  if (filled.length || conflict) {
+    saved = await prisma.transaction.update({
+      where: { id: existing.id },
+      data: { ...data, metadata: nextMetadata as Prisma.InputJsonValue },
+      include: { category: true },
+    });
+    await audit(userId, actor, "keep_owned_transaction", existing.id, {
+      beforeValue: publicEntry(existing),
+      afterValue: { ...publicEntry(saved), kept: owner, filled, ...(conflict ? { conflict } : {}) },
+    });
+  }
+  const reason = [
+    `${OWNERSHIP_REASONS[owner]}, so its category, label, account, reimbursable and review status were kept`,
+    filled.length ? `filled what was empty: ${filled.join(", ")}` : "",
+    conflict
+      ? `the message now gives a different ${conflicts.map((item) => (item === "originalAmount" ? "foreign amount" : item)).join(" and ")}; nothing was overwritten and a question asks the user which is right`
+      : conflicts.length
+        ? "the message's different amount or date is already a question for the user"
+        : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+  return {
+    status: "unchanged",
+    reason,
+    ...(filled.length ? { filled } : {}),
+    ...(conflict ? { conflict } : {}),
+    transaction: publicEntry(saved),
+    possibleDuplicates: [],
+  };
+}
 
 /**
  * Two channels of one card reported the same purchase. A backup's message is
@@ -847,6 +996,7 @@ async function mergeChannels(
     });
     return {
       created: false,
+      status: "merged",
       merged,
       transaction: publicEntry(updated),
       possibleDuplicates: [],
@@ -868,10 +1018,17 @@ async function mergeChannels(
       afterValue: { externalId: input.externalId, sourceId: source.id, channel: source.channel, matchScore: match.matchScore },
     });
   });
+  // The entry the backup made may be the user's already: then the main message changes nothing either.
+  const owner = ownership(target);
+  if (owner) {
+    const kept = await keepOwned(userId, (await load(userId, target.id))!, input, null, owner, actor);
+    return { created: false, merged, ...kept, ...(warnings.length ? { warnings } : {}) } as UpsertResult;
+  }
   const { externalId: _externalId, sourceId: _sourceId, sender: _sender, ...changes } = input;
   const result = await AssistantEntries.update(userId, { id: target.id }, changes, actor);
   return {
     created: false,
+    status: "updated",
     merged,
     ...result,
     ...(warnings.length || result.warnings ? { warnings: [...warnings, ...(result.warnings ?? [])] } : {}),
@@ -885,7 +1042,8 @@ export const AssistantEntries = {
    * from a card's backup channel about a purchase its main channel already
    * reported is merged into that entry instead (and a main channel's message
    * takes over an entry only its backup had reported). An entry that was
-   * deleted stays deleted when its message comes again.
+   * deleted stays deleted when its message comes again. An entry the user
+   * has reviewed, corrected or edited by hand isn't updated: see keepOwned.
    */
   async upsert(userId: string, input: CreateEntryInput, actor: EntryActor, retried = false): Promise<UpsertResult> {
     const { externalId } = input;
@@ -896,6 +1054,7 @@ export const AssistantEntries = {
     if (report && !report.transaction)
       return {
         created: false,
+        status: "skipped",
         skipped: "deleted",
         message: "The transaction from this message was deleted; it isn't added again",
         transaction: null,
@@ -907,6 +1066,7 @@ export const AssistantEntries = {
       const transaction = (await load(userId, report.transaction.id))!;
       return {
         created: false,
+        status: "merged",
         merged: { into: transaction.id, as: report.channel ?? "backup" },
         transaction: publicEntry(transaction),
         possibleDuplicates: [],
@@ -916,14 +1076,19 @@ export const AssistantEntries = {
       report?.transaction ??
       (await prisma.transaction.findFirst({ where: { userId, externalId }, select: { id: true, externalId: true } }));
     if (existing) {
+      const entry = (await load(userId, existing.id))!;
+      // Reviewed, corrected or edited by hand: the user's, so the message changes nothing they own.
+      const owner = entry.entrySource === "assistant" ? ownership(entry) : null;
       const { externalId: _externalId, sourceId: _sourceId, sender: _sender, ...changes } = input;
-      const result = await AssistantEntries.update(userId, { id: existing.id }, changes, actor);
+      const result: UpsertResult = owner
+        ? { created: false, ...(await keepOwned(userId, entry, input, report?.facts ?? null, owner, actor)) }
+        : { created: false, status: "updated", ...(await AssistantEntries.update(userId, { id: existing.id }, changes, actor)) };
       if (report) await prisma.transactionSourceReport.update({ where: { id: report.id }, data: { facts: reportFacts(input) } });
       else
         await prisma.transactionSourceReport.create({
           data: { userId, transactionId: existing.id, externalId, kind: parseExternalId(externalId).kind, primary: true, facts: reportFacts(input) },
         });
-      return { created: false, ...result };
+      return result;
     }
     try {
       return await AssistantEntries.create(userId, input, actor);
@@ -1041,6 +1206,7 @@ export const AssistantEntries = {
     if (foreign.originalCurrency && foreign.sgdAmountStatus === "known") await refreshEstimates(userId, foreign.originalCurrency);
     return {
       created: true,
+      status: "created",
       ...(await withReview(userId, transaction, {
         decision: classified.decision,
         accountAutoCreated: account.autoCreated,
@@ -1055,7 +1221,13 @@ export const AssistantEntries = {
     ref: { id?: string; externalId?: string },
     input: UpdateEntryInput,
     actor: EntryActor,
-    options: { reclassify?: boolean; keepReasons?: ReviewReason[]; auditAs?: string } = {},
+    options: {
+      reclassify?: boolean;
+      /** Leave the category, label and classification as they are (a review answer taking a message's amount). */
+      keepClassification?: boolean;
+      keepReasons?: ReviewReason[];
+      auditAs?: string;
+    } = {},
   ) {
     const changed = await runInTransaction(async () => {
       const existing = await findEntry(userId, ref);
@@ -1104,7 +1276,7 @@ export const AssistantEntries = {
       const now = new Date();
       const previousQuestions = storedQuestions(existing.questions);
       let systemQuestions = previousQuestions.filter((item) => item.source === "rule_conflict" || item.source === "amount_range");
-      if (relevant && previous.decidedBy !== "correction") {
+      if (relevant && previous.decidedBy !== "correction" && !options.keepClassification) {
         const currentLabel =
           input.label !== undefined ? input.label || null : previous.labelFromRule ? null : existing.label;
         classified = await classifyEntry(userId, {
@@ -1165,7 +1337,8 @@ export const AssistantEntries = {
           ...foreignColumns,
           metadata: foreign.metadata(
             entryMetadata(
-              existing.metadata,
+              // Once reviewed, it stays the user's when its message comes again (resend-guard.ts).
+              existing.reviewedAt ? { ...record(existing.metadata), reviewedBefore: existing.reviewedAt.toISOString() } : existing.metadata,
               dateParts,
               resolved ? resolved.card : input.card,
               input.metadata,

@@ -23,6 +23,7 @@ import type {
 } from "./entry-review";
 import { REVIEW_REASONS, TRANSACTION_TYPES } from "./entry-review";
 import { storedQuestions } from "./entry-decision";
+import { isPerson, withUserEdits, type UserEditField } from "./resend-guard";
 import { TransactionService } from "./transactions.service";
 import {
   addCard,
@@ -438,7 +439,11 @@ export const TransactionReview = {
             : {}),
           ...(input.label !== undefined ? { label: (input.label || null) as string } : {}),
         });
-        const metadata = record(existing.metadata);
+        // A person's edits are theirs: a message sent again won't undo them (resend-guard.ts).
+        const edits: UserEditField[] = isPerson(actor)
+          ? [...(category ? (["category"] as const) : []), ...(account ? (["account"] as const) : []), ...(input.label !== undefined ? (["label"] as const) : [])]
+          : [];
+        const metadata = withUserEdits(existing.metadata, edits, now);
         const previous = record(metadata.classification) as Partial<ClassificationDecision>;
         // A correction answers the questions about what it corrected.
         const questions = storedQuestions(existing.questions).filter(
@@ -578,7 +583,14 @@ export const TransactionReview = {
             status === "reviewed"
               ? // Approving an entry as it is settles its open questions too.
                 { reviewStatus: "reviewed", reviewReasons: [], reviewedAt: now, questions: [] }
-              : { reviewStatus: "to_review", reviewedAt: null },
+              : {
+                  reviewStatus: "to_review",
+                  reviewedAt: null,
+                  // Looked at already: a message sent again won't classify it afresh (resend-guard.ts).
+                  ...(existing.reviewedAt
+                    ? { metadata: { ...record(existing.metadata), reviewedBefore: existing.reviewedAt.toISOString() } as Prisma.InputJsonValue }
+                    : {}),
+                },
           include: { category: true },
         });
         if (existing.reviewStatus !== status)
@@ -757,7 +769,26 @@ export const TransactionReview = {
         );
         break;
       default:
-        applied[asked.field] = answer;
+        if (asked.source === "message_changed" && answer === "use_message") {
+          // Take the message's amount and date; the category and label stay the user's.
+          const message = record(record(asked.context).message);
+          const ref = { id: entry.id };
+          await AssistantEntries.update(
+            userId,
+            ref,
+            {
+              ...(typeof message.date === "string" ? { date: message.date } : {}),
+              ...(message.amountIn != null ? { amountIn: Number(message.amountIn) } : {}),
+              ...(message.amountOut != null ? { amountOut: Number(message.amountOut) } : {}),
+              ...(typeof message.originalCurrency === "string" && message.originalAmount != null
+                ? { originalCurrency: message.originalCurrency, originalAmount: Number(message.originalAmount) }
+                : {}),
+            },
+            actor,
+            { keepClassification: true, auditAs: "answer_message_changed" },
+          );
+          applied.message = { used: true, ...message };
+        } else applied[asked.field] = answer;
     }
 
     const now = new Date();
@@ -773,7 +804,8 @@ export const TransactionReview = {
         (reason) =>
           !(reason === "question" && !remaining.length) &&
           !(asked.field === "account" && reason === "unknown_account") &&
-          !(asked.field === "sgdAmount" && reason === "sgd_amount"),
+          !(asked.field === "sgdAmount" && reason === "sgd_amount") &&
+          !(asked.source === "message_changed" && reason === "message_changed" && !remaining.some((item) => item.source === "message_changed")),
       );
       const done = input.markReviewed && !remaining.length;
       await prisma.transaction.update({
