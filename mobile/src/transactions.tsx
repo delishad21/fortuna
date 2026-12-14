@@ -53,7 +53,7 @@ import {
   useTheme,
 } from "./ui";
 import { shareCsv } from "./sharing";
-import { ReimbursableSection, ReimbursableSheet } from "./reimbursables";
+import { ReimbursableSection, ReimbursableSheet, useConfirmRepayment } from "./reimbursables";
 import { DecisionBlock, SgdAmountEditor } from "./decision";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
 import { accountDisplay, accountName } from "../../frontend/shared/accounts";
@@ -1139,8 +1139,15 @@ const endOf = (key: string) =>
  * Choose what a reimbursement pays back ("expenses"), or what paid an expense
  * back ("reimbursements"). Works for saved transactions and staged rows.
  */
+const subjectIdOf = (subject: any): string => subject?.transactionId ?? subject?.draftRowId ?? "";
+
 export function LinkPickerScreen({ navigation, route }: any) {
   const { subject, mode, title, currentDraftId, contextDraftIds } = route.params;
+  /** A repayment suggestion to review: its items start ticked, and saving confirms them (asking what the rest is). */
+  const initial: Array<{ transactionId: string; amount: number; date: string; description: string; label: string | null; owed?: number; outstanding: number }> =
+    route.params.initial || [];
+  const confirmMode: { amountIn: number } | undefined = route.params.confirm;
+  const repayment = useConfirmRepayment(subjectIdOf(subject), () => navigation.goBack());
   const { call } = useApi();
   const { colors } = useTheme();
   const lookingFor = mode === "expenses" ? "expense" : "reimbursement";
@@ -1150,7 +1157,15 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<any>(null);
   const [saved, setSaved] = useState<any[]>([]);
-  const [known, setKnown] = useState<Map<string, any>>(new Map());
+  const [known, setKnown] = useState<Map<string, any>>(
+    () =>
+      new Map(
+        initial.map((i) => [
+          `t:${i.transactionId}`,
+          { key: `t:${i.transactionId}`, date: i.date, description: i.description, label: i.label, amount: i.owed ?? i.outstanding, available: i.outstanding },
+        ]),
+      ),
+  );
   const [selection, setSelection] = useState<Map<string, number>>(new Map());
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [initialized, setInitialized] = useState(false);
@@ -1218,13 +1233,14 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const readOnly = subjectIsSaved ? (data?.subject.linked || []).filter((l: any) => l.key.startsWith("r:")) : [];
   useEffect(() => {
     if (!data || initialized) return;
-    const initial = new Map<string, number>(
-      data.subject.linked
+    const start = new Map<string, number>([
+      ...data.subject.linked
         .filter((l: any) => !(subjectIsSaved && l.key.startsWith("r:")))
-        .map((l: any) => [l.key, Number(l.amount)]),
-    );
-    setSelection(initial);
-    setInputs(Object.fromEntries([...initial].map(([k, v]) => [k, String(v)])));
+        .map((l: any): [string, number] => [l.key, Number(l.amount)]),
+      ...initial.map((i): [string, number] => [`t:${i.transactionId}`, round2(i.amount)]),
+    ]);
+    setSelection(start);
+    setInputs(Object.fromEntries([...start].map(([k, v]) => [k, String(v)])));
     setInitialized(true);
   }, [data, initialized, subjectIsSaved]);
   const subjectAmount = Number(data?.subject.amount || 0);
@@ -1263,7 +1279,9 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const elsewhere = staged.filter((c) => !currentDraftId || c.draftId !== currentDraftId);
   const visible = tab === "saved" ? saved : tab === "import" ? inImport : elsewhere;
   const tabs = ["saved", ...(currentDraftId ? ["import"] : []), "staged"];
-  const roleProblem = data?.subject.roleProblem;
+  // Confirming marks the money in a Reimbursement, so it needn't be one yet.
+  const roleProblem =
+    confirmMode && /not marked as a reimbursement$/.test(data?.subject.roleProblem || "") ? null : data?.subject.roleProblem;
   const overCap = [...selection].some(([k, v]) => {
     const c = known.get(k);
     return c && v > Number(c.available) + EPS;
@@ -1273,12 +1291,24 @@ export function LinkPickerScreen({ navigation, route }: any) {
       footer={
         <>
           {!!error && <Txt tone="red" size={13}>{error}</Txt>}
+          {repayment.sheet}
           <Button
-            title="Save links"
+            title={confirmMode ? "Use these links" : "Save links"}
             icon="link-outline"
-            loading={busy}
-            disabled={busy || !data || !!roleProblem || remaining < -EPS || overCap}
+            loading={busy || repayment.busy}
+            disabled={busy || repayment.busy || !data || !!roleProblem || remaining < -EPS || overCap}
             onPress={async () => {
+              if (confirmMode) {
+                const chosen = [...selection].filter(([, amount]) => amount > 0);
+                if (chosen.some(([key]) => !key.startsWith("t:")))
+                  return setError("Only saved transactions can be linked here; untick the staged ones.");
+                if (!chosen.length) return setError("Tick at least one item it pays back.");
+                return repayment.choose(
+                  chosen.map(([key, amount]) => ({ transactionId: key.slice(2), amount: round2(amount) })),
+                  confirmMode.amountIn,
+                  true,
+                );
+              }
               setBusy(true);
               setError("");
               try {

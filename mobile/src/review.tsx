@@ -586,7 +586,7 @@ export function ReviewScreen({ navigation }: any) {
                     </Txt>
                   )}
                   {!!item.reimbursementProposal && !selecting && (
-                    <RepaymentProposalCard proposal={item.reimbursementProposal} onConfirmed={reload} />
+                    <RepaymentProposalCard proposal={item.reimbursementProposal} title={item.label || item.description} navigation={navigation} onConfirmed={reload} />
                   )}
                   {showing && (
                     <DecisionBlock
