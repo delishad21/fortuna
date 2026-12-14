@@ -103,6 +103,14 @@ import {
 } from "@/app/actions/sources";
 import { getInstructions, createInstruction, updateInstruction } from "@/app/actions/instructions";
 import {
+  getEmailReaderStatus,
+  setEmailReaderPaused,
+  checkEmailNow,
+  rollbackEmailTemplate,
+  retireEmailTemplate,
+  setEmailSenderIgnored,
+} from "@/app/actions/email";
+import {
   bootstrapDefaultImportRules,
   getImportRules,
   createImportRule,
@@ -323,6 +331,12 @@ export const mobileOperations = {
   setCardImage,
   setTransactionImage,
   setMerchantLogo,
+  getEmailReaderStatus,
+  setEmailReaderPaused,
+  checkEmailNow,
+  rollbackEmailTemplate,
+  retireEmailTemplate,
+  setEmailSenderIgnored,
   getSources,
   getSourceSuggestions,
   createSource,

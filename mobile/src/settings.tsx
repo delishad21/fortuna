@@ -154,6 +154,12 @@ export function SettingsScreen({ navigation }: any) {
             onPress={() => navigation.navigate("Sources")}
           />
           <ListItem
+            icon="mail-outline"
+            title="Email"
+            subtitle="Bank alert emails Fortuna reads, its templates and AI reads"
+            onPress={() => navigation.navigate("Email")}
+          />
+          <ListItem
             icon="book-outline"
             title="Classification instructions"
             subtitle="How you want things classified, for Fortuna's chat and your assistants"
