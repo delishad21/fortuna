@@ -226,8 +226,15 @@ Scopes (Settings → API Tokens, web or phone):
   transaction type to `reimbursement` (reserved category Reimbursement).
 - `get_outstanding_reimbursements` returns Owed to me and Unused money in
   with outstanding amounts. Linking is optional: use
-  `get_reimbursement_link_proposals`, then `confirm_reimbursement_links`
-  with approved allocations, or `unlink_reimbursement` to remove links.
+  `get_reimbursement_link_proposals` (or `match_repayment` with an order:
+  `oldest_first`, `date_range`, `closest_total`), then
+  `confirm_reimbursement_links` with approved allocations (`replace` to make
+  them the only links, `remainderCategoryId` for what the rest of a partial
+  repayment is), or `unlink_reimbursement` to remove links.
+  `dismiss_repayment_suggestion` (Not a repayment; stays dismissed) and
+  `defer_repayment_suggestion` (Later: marked a Reimbursement and reviewed)
+  handle a suggestion the user doesn't accept; `set_reimbursement_remainder`
+  sets or (with `categoryId: null`) undoes the rest's category.
   `resolve_reimbursements` with `ids` hides rows without changing links;
   pass `resolved: false` to undo. Reads require transactions:review or
   analytics:read; writes require transactions:review. Routes: `/api/agent/reimbursables/*`.
