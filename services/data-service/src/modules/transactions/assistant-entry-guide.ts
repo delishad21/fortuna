@@ -34,8 +34,8 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       order: [
         "1. Structural detection (Fortuna, in code): transfers between the user's own accounts are Internal. PayLah ↔ DBS Multiplier top-ups, max-outs and send-backs match by amount within 2 days across the two accounts; the PayLah email itself (the payment, or the money received) stays the real transaction. A bank alert paying a credit card Fortuna knows, and that card's payment received, match by amount within 7 days and are Internal on both sides.",
         "2. Enabled rules (Fortuna): facts that stay true without upkeep, e.g. 'UOB card BUS/MRT is Internal' (SimplyGo holds the trips). Rules apply by account or card whatever the entry's source.",
-        "3. Your decision: everything else. Send it in decision.",
-        "4. A learned pattern or history match, only when you send no decision at all.",
+        "3. Your decision: everything else. Send it in decision. When it follows one of the user's instructions, name it in decision.instructionIds: the entry is then decided by that instruction.",
+        "4. A learned pattern or history match, only when you send no decision at all. It never outranks the user's instructions: when a scoped instruction covers the entry, what it found stays only a suggestion and the entry gets reason instruction_pending.",
       ],
       how: "Before writing an entry, call find_similar_entries with the merchant, amount and card: recent reviewed entries come first, with their category, type, label, merchant and reimbursable flag. Read the user's classification instructions that apply. Decide from those; when they disagree or are thin, lower your confidence and ask a question rather than guess.",
       send: {
@@ -47,6 +47,8 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
         reason: "One sentence: which precedents or instruction you followed.",
         confidence: `0 to 1. Below ${LOW_CONFIDENCE} the entry is flagged low_confidence (shown as Unsure).`,
         precedentIds: "The ids of the past transactions you based it on (from find_similar_entries).",
+        instructionIds:
+          "The ids of the user's instructions you followed (an entry's instructionIds lists the ones that apply). Fortuna records the entry as decided by the instruction (classification.decidedBy instruction, with instructionId), so the user sees why. Use the instruction's own wording for labels it names, exactly (case, order, spacing).",
       },
       questions:
         "When unsure, add questions: [{ field, prompt, options, allowOther, context }] (field: category, label, merchant, transactionType, reimbursable or other). They can be answered through answer_question; Fortuna's To review screen offers direct editing instead. One clear thing per question, 2–4 options. For reimbursable, offer Full, No or an amount with allowOther; context.note optionally names who owes it. Use set_reimbursable with optional amount (defaults to full) and note. Mark incoming repayments as reimbursement. Links are optional; a reimbursementProposal is only a suggestion: summarise it in one line (what it pays back across how many items, and the matching order), then confirm only agreed amounts with confirm_reimbursement_links, use dismiss_repayment_suggestion when the user says it isn't a repayment, or defer_repayment_suggestion to leave it for the Reimbursements tab. When agreed links cover less than the payment, ask what the rest is and pass remainderCategoryId. Use resolve_reimbursements on request, resolved=false to undo.",
@@ -80,7 +82,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
     },
     fortunaDecides: {
       category:
-        "transaction.classification.decidedBy says which step decided: structural (with structural.kind and counterpartId), rule (with ruleId and ruleName), assistant, learned_pattern, history, heuristic, correction (a person) or none. Your decision is kept in classification.assistant (also transaction.decision) whatever decided, and shown in the entry's details on web and mobile. An unknown category is ignored with a warning.",
+        "transaction.classification.decidedBy says which step decided: structural (with structural.kind and counterpartId), rule (with ruleId and ruleName), assistant, instruction (your decision followed one of the user's instructions: instructionId and instructionIds), learned_pattern, history, heuristic, correction (a person) or none. classification.instructionPending lists the scoped instructions that cover an entry nothing followed. Your decision is kept in classification.assistant (also transaction.decision) whatever decided, and shown in the entry's details on web and mobile. An unknown category is ignored with a warning.",
       amountRanges:
         "A rule can have an amount range. An entry outside it doesn't get the rule; a question asks whether to apply it this time.",
       source:
@@ -90,7 +92,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       account:
         "An account you name, then a card's last 4 digits matching exactly one account, then the source's card or account. A card or account that matches nothing is not created: the entry is booked to no account, with reason unknown_account and a question (add the card to an existing account, create a new account, or link the identifier to one). Answering creates the card or account, books every entry asking the same question there, and adds the message's channel as an entry source. An accountName alone that matches no account, or an entry naming no account, card or source at all, gets the same: no account and a question (which existing account it is, or for a name a new account with that name). Fortuna never makes up an account itself.",
       review:
-        "Every assistant entry starts to_review, with reviewReasons: no_rule_matched, assistant_category (your decision was used), low_confidence, question, unknown_account, new_account (booked to an account nobody has confirmed), possible_duplicate, rule_undone, message_changed (a reviewed entry's message came again with a different amount or date). An update_transaction from you puts it back in the queue; create_transaction with a known externalId doesn't touch an entry the user owns (see externalIds.reRead).",
+        "Every assistant entry starts to_review, with reviewReasons: no_rule_matched, assistant_category (your decision was used), low_confidence, question, unknown_account, new_account (booked to an account nobody has confirmed), possible_duplicate, rule_undone, message_changed (a reviewed entry's message came again with a different amount or date), instruction_pending (a scoped instruction covers it but a learned pattern, history or nothing decided, as for entries Fortuna's code writes, like SimplyGo journeys: decide it with update_transaction's decision and instructionIds, or ask). An update_transaction from you puts it back in the queue; create_transaction with a known externalId doesn't touch an entry the user owns (see externalIds.reRead).",
       duplicates:
         "possibleDuplicates comes back with every write, scored like statement imports. The entry is saved either way: tell the user, don't retry or delete on your own.",
     },

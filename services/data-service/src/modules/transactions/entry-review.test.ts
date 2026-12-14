@@ -158,6 +158,88 @@ describe("decision order for assistant entries", () => {
   });
 });
 
+describe("the user's instructions in the decision order", () => {
+  const simplygo = { source: "learned_pattern" as const, categoryId: "transport", label: "MRT/BUS (Johan) ", internal: false, patternId: "p9" };
+  const byInstruction = {
+    decision: {
+      category: "Transportation",
+      label: "MRT/Bus (Madeline)",
+      reason: "Simei to Townsville is Madeline's (instruction)",
+      confidence: 0.85,
+      instructionIds: ["i1"],
+    },
+    category: transport,
+  };
+
+  it("a decision that follows an applying instruction is decided by it, with its id", () => {
+    const decided = decideEntry(
+      out(1.28),
+      steps({ assistant: byInstruction, instructions: { followed: ["i1"], scoped: ["i1"] } }),
+      reserved,
+      now,
+    );
+    assert.equal(decided.categoryId, "transport");
+    assert.equal(decided.label, "MRT/Bus (Madeline)");
+    assert.equal(decided.decision.decidedBy, "instruction");
+    assert.equal(decided.decision.instructionId, "i1");
+    assert.deepEqual(decided.decision.instructionIds, ["i1"]);
+    assert.equal(decided.decision.assistant?.reason, "Simei to Townsville is Madeline's (instruction)");
+    assert.equal(decided.decision.instructionPending, undefined);
+  });
+
+  it("a decision naming no applying instruction stays the assistant's", () => {
+    const decided = decideEntry(out(1.28), steps({ assistant: byInstruction, instructions: { followed: [], scoped: ["i1"] } }), reserved, now);
+    assert.equal(decided.decision.decidedBy, "assistant");
+    assert.equal(decided.decision.instructionId, undefined);
+    assert.equal(decided.decision.instructionPending, undefined, "the assistant decided; nothing is held back");
+  });
+
+  it("a learned pattern under a scoped instruction is only a suggestion, flagged instruction_pending", () => {
+    const decided = decideEntry(out(2.07), steps({ pattern: simplygo, instructions: { followed: [], scoped: ["i1"] } }), reserved, now);
+    assert.equal(decided.decision.decidedBy, "learned_pattern");
+    assert.deepEqual(decided.decision.instructionPending, ["i1"]);
+    assert.deepEqual(reviewReasonsFor({ decision: decided.decision, accountAutoCreated: false, possibleDuplicates: 0 }), ["instruction_pending"]);
+  });
+
+  it("nothing deciding under a scoped instruction is flagged too; without one it isn't", () => {
+    const flagged = decideEntry(out(1.28), steps({ instructions: { followed: [], scoped: ["i1"] } }), reserved, now);
+    assert.equal(flagged.decision.decidedBy, "none");
+    assert.deepEqual(reviewReasonsFor({ decision: flagged.decision, accountAutoCreated: false, possibleDuplicates: 0 }), [
+      "no_rule_matched",
+      "instruction_pending",
+    ]);
+    const plain = decideEntry(out(2.07), steps({ pattern: simplygo, instructions: { followed: [], scoped: [] } }), reserved, now);
+    assert.equal(plain.decision.instructionPending, undefined);
+  });
+
+  it("an instruction's label beats a learned pattern's when the decision names no category", () => {
+    const decided = decideEntry(
+      out(2.07),
+      steps({
+        pattern: simplygo,
+        assistant: { decision: { label: "MRT/Bus (Johan)", instructionIds: ["i1"] }, category: null },
+        instructions: { followed: ["i1"], scoped: ["i1"] },
+      }),
+      reserved,
+      now,
+    );
+    assert.equal(decided.categoryId, "transport", "the pattern still gives the category");
+    assert.equal(decided.label, "MRT/Bus (Johan)");
+    assert.equal(decided.decision.instructionId, "i1");
+    assert.equal(decided.decision.labelFromRule, undefined);
+    assert.equal(decided.decision.instructionPending, undefined);
+  });
+
+  it("a rule still decides first; an instruction decision reports as the assistant's category reasons", () => {
+    const decided = decideEntry(out(6.8), steps({ rule: kopitiamRule, assistant: aiFood, instructions: { followed: ["i1"], scoped: ["i1"] } }), reserved, now);
+    assert.equal(decided.decision.decidedBy, "rule");
+    assert.deepEqual(
+      reviewReasonsFor({ decision: { decidedBy: "instruction", assistant: { confidence: 0.5 } }, accountAutoCreated: false, possibleDuplicates: 0 }),
+      ["no_rule_matched", "assistant_category", "low_confidence"],
+    );
+  });
+});
+
 describe("questions on entries", () => {
   it("keeps open keyed questions and the assistant's own across a new classification", () => {
     const conflict = question({ key: "rule_conflict:r1", field: "category", prompt: "?", options: [], source: "rule_conflict" }, now);

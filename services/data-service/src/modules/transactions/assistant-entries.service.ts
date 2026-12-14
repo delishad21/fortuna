@@ -30,6 +30,7 @@ import {
   type RuleResult,
 } from "./entry-decision";
 import { detectStructural, markCounterpart, type StructuralMatch } from "./structural-detection";
+import { InstructionService } from "../instructions/instructions.service";
 import { TransactionService } from "./transactions.service";
 import { parseExternalId, type ParsedExternalId, type SourceRow } from "../sources/sources";
 import {
@@ -496,6 +497,26 @@ async function patternStep(userId: string, row: Record<string, any>): Promise<Pa
 }
 
 /**
+ * The user's instructions for the entry: the applying ones the assistant's
+ * decision names, and the scoped ones that apply (an unscoped instruction is
+ * general guidance, so it never holds an entry back on its own).
+ */
+async function instructionStep(userId: string, entry: EntryFacts, warnings: string[]) {
+  const { instructions, idsByEntry } = await new InstructionService(prisma).applicable(userId, [
+    { accountId: entry.accountId, cardId: entry.cardId, entrySource: "assistant", description: entry.description },
+  ]);
+  const applying = idsByEntry[0] ?? [];
+  const named = [...new Set(entry.decision?.instructionIds ?? [])];
+  for (const id of named)
+    if (!applying.includes(id))
+      warnings.push(`Instruction ${id} isn't active or doesn't apply to this entry, so the decision isn't recorded as following it`);
+  return {
+    followed: named.filter((id) => applying.includes(id)),
+    scoped: instructions.filter((item) => item.scope && applying.includes(item.id)).map((item) => item.id),
+  };
+}
+
+/**
  * Fortuna's classification of an assistant entry, in this order: structural
  * detection, enabled rules, the assistant's decision, and a learned pattern
  * or history match only when the assistant sent nothing (entry-decision.ts).
@@ -524,13 +545,14 @@ async function classifyEntry(userId: string, entry: EntryFacts) {
     else category = match;
   }
   const assistant = { decision, suggestedCategory: entry.suggestedCategory ?? null, category };
+  const instructions = await instructionStep(userId, entry, warnings);
   const pattern =
     !structural?.internal && !(rule && (rule.internal || rule.categoryId)) && !assistantSentDecision(assistant)
       ? await patternStep(userId, row)
       : null;
   const decided = decideEntry(
     { amountIn: entry.amountIn, amountOut: entry.amountOut, label: entry.label },
-    { structural, rule, ruleAmountMisses: misses, assistant, pattern },
+    { structural, rule, ruleAmountMisses: misses, assistant, pattern, instructions },
     reserved,
   );
   return { ...decided, structural, warnings };
@@ -744,7 +766,7 @@ async function withReview(
   userId: string,
   transaction: Stored,
   facts: {
-    decision: (Pick<ClassificationDecision, "decidedBy"> & { assistant?: AssistantDecision | null }) | undefined;
+    decision: (Pick<ClassificationDecision, "decidedBy" | "instructionPending"> & { assistant?: AssistantDecision | null }) | undefined;
     accountAutoCreated: boolean;
     accountCreated: { id: string; accountIdentifier: string; label: string | null } | null;
     warnings: string[];

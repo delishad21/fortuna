@@ -15,8 +15,10 @@ const tools = {
     createInstruction: "create_classification_instruction",
     editInstruction: "update_classification_instruction (pass enabled: false to disable one)",
     precedents:
-      "find_similar_entries for daily entries, with the merchant, amount and card (find_similar_transactions while working on a staged import): recent reviewed entries for the same merchant on the same card come first and are the strongest evidence. Send what you decided as create_transaction's decision (category, transactionType, label, merchant, reason, confidence, precedentIds).",
+      "find_similar_entries for daily entries, with the merchant, amount and card (find_similar_transactions while working on a staged import): recent reviewed entries for the same merchant on the same card come first and are the strongest evidence. Send what you decided as create_transaction's decision (category, transactionType, label, merchant, reason, confidence, precedentIds, and instructionIds: the instructions you followed).",
     learned: "list_classification_patterns",
+    pending:
+      "Entries Fortuna's code wrote without a decision (SimplyGo journeys, for one) that a scoped instruction covers come with reason instruction_pending (list_review_queue with reasons instruction_pending): decide each with the instruction and send it with update_transaction's decision, naming it in instructionIds, or ask when the instruction leaves it open.",
     ask:
       "Send questions with the entry (create_transaction's questions: field, prompt, options), naming the choices (e.g. 'Madeline's or yours?'); they can be answered through answer_question; Fortuna's To review screen offers direct editing instead. Only correct or mark the entry reviewed when the user has agreed.",
     createRule:
@@ -33,6 +35,8 @@ const tools = {
     precedents:
       "find_similar_transactions, with every merchant in one call: past labels and categories for the same merchant, on the same account, are the strongest evidence.",
     learned: "the learned patterns Fortuna applies by itself when staging",
+    pending:
+      "An entry flagged instruction_pending (a scoped instruction covers it, but a learned pattern, history or nothing decided) is decided with that instruction: propose the category and label it gives.",
     ask:
       "Pre-fill the row in request_transaction_review with a confidence below 0.7 and a reason that names the choices (e.g. 'Madeline's or yours?'), or ask in your reply; never save a guess.",
     createRule:
@@ -63,11 +67,11 @@ export function classificationGuide(audience: ClassificationGuideAudience = "mcp
       },
       {
         step: "judgement",
-        what: `Then you: read the instructions that apply, then the precedents, and decide. ${t.instructions} Precedents: ${t.precedents} An instruction outranks precedents; The user's words in this conversation outrank both. Give every decision a short reason, a confidence and the precedents or instruction you used.`,
+        what: `Then you: read the instructions that apply, then the precedents, and decide. ${t.instructions} Precedents: ${t.precedents} An instruction outranks precedents, learned patterns and history; the user's words in this conversation outrank all of them. Give every decision a short reason, a confidence and the precedents or instruction you used. A label an instruction names is used exactly as it is written (case, word order, spacing), never a variant of it.`,
       },
       {
         step: "fallback",
-        what: `Only when you send no decision at all, Fortuna's learned patterns and history fill in (${t.learned}); the entry stays to_review.`,
+        what: `Only when you send no decision at all, Fortuna's learned patterns and history fill in (${t.learned}); the entry stays to_review. They never outrank an instruction: when a scoped instruction covers the entry, their result is only a suggestion and the entry is flagged instruction_pending. ${t.pending}`,
       },
     ],
     askInsteadOfGuessing: {

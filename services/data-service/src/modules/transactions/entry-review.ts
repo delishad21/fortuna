@@ -36,6 +36,12 @@ export const REVIEW_REASONS = [
   "sgd_amount",
   /** A reviewed entry's message was sent again with a different amount or date; a question asks which is right. */
   "message_changed",
+  /**
+   * One of the user's scoped instructions covers the entry, but no decision
+   * following it was sent (a learned pattern, history or nothing decided):
+   * the assistant decides it with the instruction, or the user checks it.
+   */
+  "instruction_pending",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -96,6 +102,12 @@ export const AssistantDecisionSchema = z
     confidence: z.number().min(0).max(1).nullish(),
     /** Ids of the past transactions the decision was based on. */
     precedentIds: z.array(z.string().trim().min(1).max(64)).max(20).nullish(),
+    /**
+     * Ids of the user's classification instructions the decision follows.
+     * One that applies to the entry makes it decided by the instruction
+     * (classification.decidedBy "instruction", with instructionId).
+     */
+    instructionIds: z.array(z.string().trim().min(1).max(64)).max(10).nullish(),
   })
   .strict();
 export type AssistantDecision = z.infer<typeof AssistantDecisionSchema>;
@@ -127,12 +139,23 @@ export type ClassificationDecision = {
     | "structural"
     | "rule"
     | "assistant"
+    /** The assistant's decision, following one of the user's instructions (instructionId). */
+    | "instruction"
     | "learned_pattern"
     | "history"
     | "heuristic"
     | "correction"
     | "none";
   ruleId?: string;
+  /** decidedBy instruction: the instruction followed (the first of instructionIds). */
+  instructionId?: string;
+  /** decidedBy instruction: every applying instruction the decision named. */
+  instructionIds?: string[];
+  /**
+   * Scoped instructions that cover the entry but that nothing followed (a
+   * learned pattern, history or nothing decided): review reason instruction_pending.
+   */
+  instructionPending?: string[];
   ruleName?: string;
   patternId?: string;
   /** Structural detection: what kind of pair, and the other side. */
@@ -151,7 +174,7 @@ export type ClassificationDecision = {
 
 /** Why an assistant entry waits for review. The entry is queued even when the list is empty. */
 export function reviewReasonsFor(input: {
-  decision: Pick<ClassificationDecision, "decidedBy"> & { assistant?: AssistantDecision | null };
+  decision: Pick<ClassificationDecision, "decidedBy" | "instructionPending"> & { assistant?: AssistantDecision | null };
   accountAutoCreated: boolean;
   accountUnknown?: boolean;
   possibleDuplicates: number;
@@ -161,10 +184,12 @@ export function reviewReasonsFor(input: {
 }): ReviewReason[] {
   const reasons: ReviewReason[] = [];
   const { decidedBy } = input.decision;
-  if (decidedBy === "none" || decidedBy === "assistant") reasons.push("no_rule_matched");
-  if (decidedBy === "assistant") reasons.push("assistant_category");
+  const byAssistant = decidedBy === "assistant" || decidedBy === "instruction";
+  if (decidedBy === "none" || byAssistant) reasons.push("no_rule_matched");
+  if (byAssistant) reasons.push("assistant_category");
   const confidence = input.decision.assistant?.confidence;
-  if (decidedBy === "assistant" && confidence != null && confidence < LOW_CONFIDENCE) reasons.push("low_confidence");
+  if (byAssistant && confidence != null && confidence < LOW_CONFIDENCE) reasons.push("low_confidence");
+  if (input.decision.instructionPending?.length) reasons.push("instruction_pending");
   if (input.accountAutoCreated) reasons.push("new_account");
   if (input.accountUnknown) reasons.push("unknown_account");
   if (input.possibleDuplicates > 0) reasons.push("possible_duplicate");

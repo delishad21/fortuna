@@ -9,9 +9,15 @@ import type { AssistantDecision, ClassificationDecision, EntryQuestion } from ".
  *       accounts, card bill payments),
  *   (b) enabled rules,
  *   (c) the assistant's decision (from similar past entries and the user's
- *       instructions),
+ *       instructions); one that names an instruction applying to the entry
+ *       is decided by that instruction,
  *   (d) a learned pattern or history match, only when the assistant sent
  *       nothing.
+ *
+ * A learned pattern or history never outranks the user's instructions: when
+ * a scoped instruction covers the entry and no decision followed it, what (d)
+ * found is kept as a suggestion and the entry is flagged instruction_pending,
+ * so the assistant (or the user) decides it with the instruction.
  *
  * When the assistant's decision contradicts a rule's result, the rule's result
  * is kept and a question is added. A rule whose amount range the entry falls
@@ -65,6 +71,11 @@ export type DecisionSteps = {
   assistant: AssistantStep;
   /** Only looked up when the assistant sent nothing. */
   pattern: PatternResult | null;
+  /**
+   * The user's instructions for the entry: the applying ones the assistant's
+   * decision names (followed), and every scoped one that applies (scoped).
+   */
+  instructions?: { followed: string[]; scoped: string[] };
 };
 
 export type Reserved = {
@@ -128,6 +139,11 @@ export function decideEntry(
   };
   const merchant = sent?.merchant || null;
   const transactionType = sent?.transactionType || null;
+  const followed = steps.instructions?.followed ?? [];
+  const byInstruction = followed.length ? { instructionId: followed[0], instructionIds: followed } : {};
+  // A scoped instruction covers the entry and nothing followed it.
+  const pending = followed.length ? [] : (steps.instructions?.scoped ?? []);
+  const flagged = pending.length ? { instructionPending: pending } : {};
 
   // The assistant's category: the one it names, else what its type implies.
   const assistantCategory =
@@ -243,14 +259,20 @@ export function decideEntry(
       label: ruleLabel || assistantLabel,
       merchant,
       transactionType,
-      decision: { decidedBy: "assistant", ...(ruleLabel ? { labelFromRule: true, ruleId: rule!.ruleId, ruleName: rule!.ruleName } : {}), ...base },
+      decision: {
+        decidedBy: followed.length ? "instruction" : "assistant",
+        ...byInstruction,
+        ...(ruleLabel ? { labelFromRule: true, ruleId: rule!.ruleId, ruleName: rule!.ruleName } : {}),
+        ...base,
+      },
       questions,
     };
   }
 
   // (d) Learned pattern or history, only when the assistant sent nothing.
   if (pattern && !assistantSentDecision(assistant) && (pattern.internal || pattern.categoryId)) {
-    const label = ruleLabel || facts.label || pattern.label || null;
+    // A label the assistant chose by an instruction beats the pattern's.
+    const label = ruleLabel || facts.label || (followed.length ? sent?.label : null) || pattern.label || null;
     return {
       categoryId: pattern.internal ? reserved.internal.id : pattern.categoryId!,
       linkage: pattern.internal ? internalLinkage(`Auto-labelled from ${pattern.source}`) : null,
@@ -260,7 +282,9 @@ export function decideEntry(
       decision: {
         decidedBy: pattern.source,
         ...(pattern.patternId ? { patternId: pattern.patternId } : {}),
-        ...(label && label !== facts.label ? { labelFromRule: true } : {}),
+        ...(label && label !== facts.label && label === pattern.label ? { labelFromRule: true } : {}),
+        ...byInstruction,
+        ...flagged,
         ...base,
       },
       questions,
@@ -273,7 +297,7 @@ export function decideEntry(
     label: ruleLabel || assistantLabel || (pattern && !assistantSentDecision(assistant) ? pattern.label || null : null),
     merchant,
     transactionType,
-    decision: { decidedBy: "none", ...(ruleLabel ? { labelFromRule: true } : {}), ...base },
+    decision: { decidedBy: "none", ...(ruleLabel ? { labelFromRule: true } : {}), ...byInstruction, ...flagged, ...base },
     questions,
   };
 }

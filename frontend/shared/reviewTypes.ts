@@ -14,6 +14,7 @@ export const REVIEW_REASONS = [
   "rule_undone",
   "sgd_amount",
   "message_changed",
+  "instruction_pending",
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
@@ -52,12 +53,15 @@ export interface AssistantDecision {
   confidence?: number | null;
   /** The past transactions the decision was based on. */
   precedentIds?: string[] | null;
+  /** The user's classification instructions the decision followed. */
+  instructionIds?: string[] | null;
 }
 
 export type DecidedBy =
   | "structural"
   | "rule"
   | "assistant"
+  | "instruction"
   | "learned_pattern"
   | "history"
   | "heuristic"
@@ -69,6 +73,11 @@ export interface EntryClassification {
   decidedBy?: DecidedBy | string;
   ruleId?: string;
   ruleName?: string;
+  /** decidedBy instruction: the user's classification instruction the assistant followed. */
+  instructionId?: string;
+  instructionIds?: string[];
+  /** Scoped instructions that cover the entry but that nothing followed (reason instruction_pending). */
+  instructionPending?: string[];
   suggestedCategory?: string;
   /** A transfer between two of the user's own accounts, found in code. */
   structural?: { kind: "paylah_transfer" | "card_bill_payment"; counterpartId: string | null; reason: string };

@@ -232,6 +232,12 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
         reason: z.string().max(2000).nullable().optional().describe("One sentence: which precedents or instruction you followed"),
         confidence: z.number().min(0).max(1).nullable().optional(),
         precedentIds: z.array(z.string()).max(20).nullable().optional().describe("Ids of the past transactions you based it on"),
+        instructionIds: z
+          .array(z.string())
+          .max(10)
+          .nullable()
+          .optional()
+          .describe("Ids of the user's classification instructions you followed (from the entry's instructionIds). One that applies makes the entry decided by that instruction (classification.decidedBy instruction, with instructionId); send the category and label it gives too"),
       })
       .nullable()
       .optional()
@@ -311,7 +317,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     "update_transaction",
     {
       title: "Change an assistant transaction",
-      description: "Change fields of a transaction the assistant created; only the fields given change, Fortuna classifies it again unless a review corrected it, and it goes back into the review queue. amountOut (or amountIn) on a foreign entry sets its SGD amount and makes it known (say who gave it in sgdAmountSource); answer_question does the same for its 'SGD amount?' question. Statement and manual rows can't be changed here; use correct_transactions to fix a category, account, label, merchant, type or a foreign entry's SGD amount.",
+      description: "Change fields of a transaction the assistant created (including one Fortuna's code wrote, such as a SimplyGo journey: send decision with instructionIds to decide it by the user's instruction); only the fields given change, Fortuna classifies it again unless a review corrected it, and it goes back into the review queue. amountOut (or amountIn) on a foreign entry sets its SGD amount and makes it known (say who gave it in sgdAmountSource); answer_question does the same for its 'SGD amount?' question. Statement and manual rows can't be changed here; use correct_transactions to fix a category, account, label, merchant, type or a foreign entry's SGD amount.",
       inputSchema: z.object({
         ...refFields,
         date: entryFields.date.optional(),
@@ -528,11 +534,11 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     "list_review_queue",
     {
       title: "List entries waiting for review",
-      description: "Transactions waiting for review (or reviewed, or all), newest first, with reviewReasons, open questions, your decision and its precedents, a foreign purchase's originalCurrency, originalAmount and sgdAmountStatus (known, estimated or missing; reason sgd_amount, with an 'SGD amount?' question), which step decided (classification.decidedBy), reimbursable (amount owed and optional note) and, on money in that looks like a repayment, reimbursementProposal (the items it would pay back and the matching order used; with the user, confirm it with confirm_reimbursement_links, dismiss it with dismiss_repayment_suggestion or leave it for later with defer_repayment_suggestion). reasons counts entries per reason; newRules lists the rules you created by yourself since the last review, to show with Undo. Needs transactions:review.",
+      description: "Transactions waiting for review (or reviewed, or all), newest first, with reviewReasons, open questions, your decision and its precedents, a foreign purchase's originalCurrency, originalAmount and sgdAmountStatus (known, estimated or missing; reason sgd_amount, with an 'SGD amount?' question), which step decided (classification.decidedBy: instruction, with instructionId, when your decision followed one of the user's instructions), reimbursable (amount owed and optional note) and, on money in that looks like a repayment, reimbursementProposal (the items it would pay back and the matching order used; with the user, confirm it with confirm_reimbursement_links, dismiss it with dismiss_repayment_suggestion or leave it for later with defer_repayment_suggestion). Reason instruction_pending: a scoped instruction covers the entry (classification.instructionPending) but nothing followed it, a learned pattern, history or nothing decided; decide it with that instruction through update_transaction's decision (category, label, reason, instructionIds), or ask. reasons counts entries per reason; newRules lists the rules you created by yourself since the last review, to show with Undo. Needs transactions:review.",
       inputSchema: z.object({
         status: z.enum(["to_review", "reviewed", "all"]).default("to_review"),
         reasons: z
-          .array(z.enum(["no_rule_matched", "assistant_category", "new_account", "possible_duplicate", "question", "low_confidence", "unknown_account", "rule_undone", "sgd_amount", "message_changed"]))
+          .array(z.enum(["no_rule_matched", "assistant_category", "new_account", "possible_duplicate", "question", "low_confidence", "unknown_account", "rule_undone", "sgd_amount", "message_changed", "instruction_pending"]))
           .optional(),
         entrySource: z.array(z.enum(["assistant", "manual", "statement", "mobile"])).optional(),
         account: z.string().max(120).optional().describe("Account id or statement identifier"),

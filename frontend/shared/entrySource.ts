@@ -42,6 +42,7 @@ export const REVIEW_REASON_LABELS: Record<string, string> = {
   rule_undone: "Rule undone",
   sgd_amount: "SGD amount",
   message_changed: "Message changed",
+  instruction_pending: "Instruction not applied",
 };
 
 export const reviewReasonLabel = (reason: string) => REVIEW_REASON_LABELS[reason] ?? reason;
@@ -53,6 +54,7 @@ export const DECIDED_BY_LABELS: Record<string, string> = {
   structural: "Transfer between your accounts",
   rule: "Rule",
   assistant: "Assistant",
+  instruction: "Your instruction",
   learned_pattern: "Learned pattern",
   history: "History",
   heuristic: "Fortuna's guess",
@@ -79,6 +81,8 @@ export function classificationLabel(classification: unknown): string | null {
       return "Fortuna's guess";
     case "assistant":
       return "The assistant's suggestion";
+    case "instruction":
+      return "Your instruction";
     case "correction":
       return "A review correction";
     case "none":
