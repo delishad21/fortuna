@@ -117,6 +117,10 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
       use: "What to watch, grouped by kind: notification.packages is the app allowlist for twee's notification listener; email.senders (with each source's subjectPatterns) is what the mail job searches. Each source names its account or card, its identifiers (e.g. 'card ending 1234') and whether it is the main or backup channel. Only enabled sources are listed; the user manages them in Settings → Sources. Never watch an app or sender that isn't listed.",
       ...(watching ? { watching } : {}),
     },
+    emailReader: {
+      ...step("get_email_reader_status", "GET /api/agent/email/status"),
+      use: "Fortuna reads bank alert emails itself every 5 minutes (Settings › Email), parses known layouts in code and the rest with its own AI, and writes them as entries with the email:<gmail id>@gmail-id ids twee-bank-alerts used. An email it has read is already an entry: never write it again. list_email_entries (GET /api/agent/email/entries?since=…) gives the newest ones, for a live card. Classify them (update_transaction with decision) like any entry that was decided by a pattern, history or nothing.",
+    },
     context: {
       accounts: step("get_entry_accounts", "GET /api/agent/transactions/context/accounts"),
       categories: step("get_entry_categories", "GET /api/agent/transactions/context/categories"),
