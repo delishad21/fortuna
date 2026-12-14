@@ -426,6 +426,7 @@ function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account })
   const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-dark-5 dark:text-dark-6">
+      {row.imageId ? <TransactionAvatar transaction={row} size={18} /> : null}
       {account ? (
         <span className="inline-flex items-center gap-1">
           <span className="size-2 rounded-full" style={{ backgroundColor: account.color }} />

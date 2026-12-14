@@ -92,6 +92,7 @@ import {
   setAccountImage,
   setCardImage,
   setTransactionImage,
+  setMerchantLogo,
 } from "@/app/actions/accounts";
 import {
   getSources,
@@ -321,6 +322,7 @@ export const mobileOperations = {
   setAccountImage,
   setCardImage,
   setTransactionImage,
+  setMerchantLogo,
   getSources,
   getSourceSuggestions,
   createSource,

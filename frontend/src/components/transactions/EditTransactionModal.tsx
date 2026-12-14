@@ -14,6 +14,7 @@ import { Modal } from "@/components/ui/Modal";
 import { setTransactionImage } from "@/app/actions/accounts";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { MerchantLogoControl } from "./MerchantLogoControl";
 import { cardDisplay, type AccountCard } from "@/lib/accountTypes";
 import {
   SplitTransactionModal,
@@ -32,6 +33,8 @@ interface Transaction {
   balance: number | null;
   accountIdentifier?: string | null;
   imageId?: string | null;
+  /** auto: the merchant's logo, found automatically; manual: set by hand. */
+  imageSource?: string | null;
   account?: { id: string; name: string; color: string } | null;
   card?: Pick<AccountCard, "id" | "last4" | "network" | "nickname"> | null;
   category?: {
@@ -164,10 +167,12 @@ export function EditTransactionModal({
   const [showSplitWarning, setShowSplitWarning] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [imageId, setImageId] = useState(transaction.imageId ?? null);
+  const [imageSource, setImageSource] = useState(transaction.imageSource ?? null);
 
   useEffect(() => {
     setFormData(withAmounts(transaction));
     setImageId(transaction.imageId ?? null);
+    setImageSource(transaction.imageSource ?? null);
     setLinkageType(
       transaction.linkage?.type === "internal"
         ? "internal"
@@ -398,12 +403,24 @@ export function EditTransactionModal({
               onUpload={async (base64) => {
                 const result = await setTransactionImage(transaction.id, base64);
                 setImageId(result.imageId);
+                setImageSource("manual");
                 onImageChanged?.(result.imageId);
               }}
               onRemove={async () => {
                 await setTransactionImage(transaction.id, null);
                 setImageId(null);
+                setImageSource("manual");
                 onImageChanged?.(null);
+              }}
+            />
+            <MerchantLogoControl
+              transactionId={transaction.id}
+              imageSource={imageSource}
+              hasImage={Boolean(imageId)}
+              onChanged={(nextImageId, nextSource) => {
+                setImageId(nextImageId);
+                setImageSource(nextSource);
+                onImageChanged?.(nextImageId);
               }}
             />
           </div>

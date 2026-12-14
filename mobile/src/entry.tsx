@@ -3,6 +3,7 @@ import type { ReimbursableFlag } from "../../frontend/shared/reimbursables";
 import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
+import { TransactionThumb } from "./images";
 import { Button, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
 import {
@@ -43,6 +44,8 @@ export interface EntryData {
   /** Internal, a reimbursement paying back expenses, or an expense paid back ("reimbursed"). */
   linkage?: EntryLinkage;
   reimbursable?: ReimbursableFlag | null;
+  /** The merchant logo or receipt, when it has one. */
+  imageId?: string | null;
 }
 
 export const entryOfReview = (e: any): EntryData => ({
@@ -60,6 +63,7 @@ export const entryOfReview = (e: any): EntryData => ({
   sgdAmountStatus: e.sgdAmountStatus,
   linkage: e.linkage ?? null,
   reimbursable: e.reimbursable,
+  imageId: e.imageId ?? null,
 });
 
 export const entryOfItem = (i: any): EntryData => ({
@@ -75,6 +79,7 @@ export const entryOfItem = (i: any): EntryData => ({
   originalCurrency: i.originalCurrency,
   originalAmount: i.originalAmount,
   sgdAmountStatus: i.sgdAmountStatus,
+  imageId: i.imageId ?? null,
 });
 
 /** Saves what changed with the checks the import review has; resolves false when it was refused. */
@@ -213,6 +218,7 @@ export function EntryCard({
     >
       <View style={[styles.row, { alignItems: "flex-start", gap: 10 }]}>
         {selecting && <Checkbox checked={!!selected} label={`Select ${entry.label || entry.description}`} onChange={onToggle} />}
+        {!!entry.imageId && <TransactionThumb item={{ imageId: entry.imageId }} size={32} />}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={[styles.between, { alignItems: "flex-start", gap: 8 }]}>
             <Txt bold numberOfLines={2} style={{ flex: 1 }}>

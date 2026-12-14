@@ -629,6 +629,7 @@ export function TransactionScreen({ navigation, route }: any) {
   const accounts = useResource("getAccountNumbers");
   const [editing, setEditing] = useState(false);
   const [showMeta, setShowMeta] = useState(false);
+  const [logoSheet, setLogoSheet] = useState(false);
   const t = tx.data || route.params.item;
   if (!t)
     return (
@@ -687,6 +688,14 @@ export function TransactionScreen({ navigation, route }: any) {
     void pickImage()
       .then((base64) => (base64 ? setImage(base64) : undefined))
       .catch(notice);
+  // The merchant's logo, for all of its entries with an automatic logo.
+  const setMerchantLogo = async (domain: string | null) => {
+    const result = await call("setMerchantLogo", t.id, domain);
+    toast(domain ? `Logo used for ${result.transactions} ${result.transactions === 1 ? "entry" : "entries"}` : "No logo for this merchant");
+    setLogoSheet(false);
+    await tx.reload();
+  };
+  const autoLogo = t.imageSource === "auto" && !!t.imageId;
   const assistantEntry =
     t.entrySource === "assistant" &&
     !!(t.metadata?.classification?.decidedBy || t.metadata?.classification?.assistant || t.metadata?.merchant || t.metadata?.transactionType);
@@ -872,6 +881,11 @@ export function TransactionScreen({ navigation, route }: any) {
         {t.imageId ? (
           <Card style={{ gap: 12 }}>
             <RemoteImage path={`/api/images/${t.imageId}`} size={160} fallback={null} />
+            {autoLogo && (
+              <Txt muted size={12}>
+                Logo found for this merchant.
+              </Txt>
+            )}
             <View style={styles.row}>
               <Button title="Replace" compact secondary icon="image-outline" onPress={chooseImage} />
               <Button
@@ -887,6 +901,33 @@ export function TransactionScreen({ navigation, route }: any) {
         ) : (
           <Button title="Add image" compact secondary icon="image-outline" style={{ alignSelf: "flex-start" }} onPress={chooseImage} />
         )}
+        <View style={[styles.row, { flexWrap: "wrap" }]}>
+          <Button
+            title={autoLogo ? "Another website" : "Logo from website"}
+            compact
+            secondary
+            icon="globe-outline"
+            onPress={() => setLogoSheet(true)}
+          />
+          {autoLogo && (
+            <Button
+              title="No logo for this merchant"
+              compact
+              secondary
+              icon="close-circle-outline"
+              onPress={() =>
+                confirm("No logo for this merchant?", "Its entries show the category icon instead.", () => setMerchantLogo(null), "No logo")
+              }
+            />
+          )}
+        </View>
+        <Sheet visible={logoSheet} onClose={() => setLogoSheet(false)} title="Merchant logo" subtitle="Used for this merchant's entries with an automatic logo">
+          <Form
+            fields={[{ key: "domain", label: "Website", placeholder: "grab.com", required: true }]}
+            submit="Find logo"
+            onSave={(value) => setMerchantLogo(String(value.domain || "").trim())}
+          />
+        </Sheet>
       </Section>
       {!income && kind === "none" && <ReimbursableSection transaction={t} onChanged={reload} />}
       <Section title="Reconciliation"      >

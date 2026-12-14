@@ -107,3 +107,18 @@ export async function setTransactionImage(transactionId: string, base64: string 
   const user = await userId();
   return dataServiceRequest(user, `/api/agent/transactions/${id(transactionId)}/image`, base64 ? { method: "PUT", body: { base64 } } : { method: "DELETE" });
 }
+
+type MerchantLogoResult = { merchantKey: string; imageId: string | null; imageUrl: string | null; transactions: number };
+
+/**
+ * The logo of a transaction's merchant, found from its website, for every
+ * entry of that merchant with an automatic logo. Null: no logo for this merchant.
+ */
+export async function setMerchantLogo(transactionId: string, domain: string | null): Promise<MerchantLogoResult> {
+  const user = await userId();
+  return dataServiceRequest(
+    user,
+    `/api/agent/transactions/${id(transactionId)}/merchant-logo`,
+    domain ? { method: "PUT", body: { domain } } : { method: "DELETE" },
+  );
+}
