@@ -4,6 +4,7 @@ import prisma from "../../lib/prisma";
 import { CodexRuntime } from "./providers/codex-runtime";
 import { CodexProvider } from "./providers/codex";
 import { OpenRouterProvider } from "./providers/openrouter";
+import { modelChoiceSchema } from "./providers/models";
 import { ConnectionService } from "./connections.service";
 import { RunRepository } from "./run.repository";
 import { executeRun } from "./runner";
@@ -50,8 +51,14 @@ app.post("/codex/:operation", async (req, res) => {
         if (typeof req.body.loginId !== "string")
           return res.status(400).json({ error: "Login ID required" });
         return res.json(await runtime.loginStatus(userId, req.body.loginId));
-      case "test":
-        return res.json(await codex.testConnection(userId));
+      case "test": {
+        const choice = modelChoiceSchema.safeParse(req.body);
+        if (!choice.success)
+          return res.status(400).json({ error: "Model choice required" });
+        return res.json(await codex.testConnection(userId, choice.data));
+      }
+      case "models":
+        return res.json({ models: await codex.models(userId) });
       case "disconnect":
         await runtime.disconnect(userId);
         return res.json({ disconnected: true });

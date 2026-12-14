@@ -1156,6 +1156,9 @@ model ChatConnection {
   generation Int @default(1)
   loginId String? @map("login_id")
   loginExpiresAt DateTime? @map("login_expires_at")
+  /// The model and reasoning effort for this provider's next messages; null uses the default.
+  model String?
+  effort String?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   user User @relation(fields:[userId], references:[id], onDelete:Cascade)

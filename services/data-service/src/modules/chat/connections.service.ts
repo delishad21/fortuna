@@ -3,10 +3,16 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { ChatError, connectionSchema, ProviderChoice } from "./contracts";
 import { sealCredential, openCredential, EncryptedSecret } from "./credentials";
 import { OpenRouterProvider } from "./providers/openrouter";
+import {
+  CatalogModel,
+  checkModelChoice,
+  modelChoice,
+  modelChoiceSchema,
+} from "./providers/models";
 export class ConnectionService {
   constructor(private db: PrismaClient) {}
-  settings(userId: string) {
-    return this.db.chatConnection.findMany({
+  async settings(userId: string) {
+    const rows = await this.db.chatConnection.findMany({
       where: { userId },
       select: {
         provider: true,
@@ -14,8 +20,45 @@ export class ConnectionService {
         keyHint: true,
         status: true,
         generation: true,
+        model: true,
+        effort: true,
       },
     });
+    // The model and effort shown are what the next message uses, the default included.
+    return rows.map((row) => ({
+      ...row,
+      ...modelChoice(row.provider as ProviderChoice, row),
+    }));
+  }
+  private async connection(userId: string, provider: ProviderChoice) {
+    const connection = await this.db.chatConnection.findUnique({
+      where: { userId_provider: { userId, provider } },
+    });
+    if (!connection) throw new ChatError(409, "Connect this provider first");
+    return connection;
+  }
+  /** The account's live model list, for choosing a model and effort. */
+  async models(userId: string, provider: ProviderChoice) {
+    await this.connection(userId, provider);
+    const models: CatalogModel[] =
+      provider === "codex"
+        ? (await this.control(userId, "models")).models
+        : await new OpenRouterProvider((id) => this.keyForUser(id)).models();
+    return { models };
+  }
+  /**
+   * Saves the model and effort for the provider's next messages. Runs already started keep
+   * theirs. Only a model and effort the account's live list offers can be saved.
+   */
+  async setModel(userId: string, provider: ProviderChoice, raw: unknown) {
+    const choice = modelChoiceSchema.parse(raw);
+    const { models } = await this.models(userId, provider);
+    checkModelChoice(models, choice);
+    await this.db.chatConnection.update({
+      where: { userId_provider: { userId, provider } },
+      data: choice,
+    });
+    return this.settings(userId);
   }
   async keyForUser(userId: string, generation?: number) {
     const record = await this.db.chatConnection.findUnique({
@@ -131,16 +174,15 @@ export class ConnectionService {
     return result;
   }
   async test(userId: string, provider: ProviderChoice) {
-    const connection = await this.db.chatConnection.findUnique({
-      where: { userId_provider: { userId, provider } },
-    });
-    if (!connection) throw new ChatError(409, "Connect this provider first");
+    const connection = await this.connection(userId, provider);
+    // Tests the model and effort the next message would use.
+    const choice = modelChoice(provider, connection);
     const result =
       provider === "codex"
-        ? await this.control(userId, "test")
+        ? await this.control(userId, "test", choice)
         : await new OpenRouterProvider((id) =>
             this.keyForUser(id),
-          ).testConnection(userId);
+          ).testConnection(userId, choice);
     await this.db.chatConnection.updateMany({
       where: { id: connection.id, generation: connection.generation },
       data: {

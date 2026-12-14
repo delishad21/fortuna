@@ -394,6 +394,29 @@ export function createChatRouter(
       ),
     ),
   );
+  router.get(
+    "/connections/:provider/models",
+    route(async (req, res) =>
+      res.json(
+        await connections.models(
+          res.locals.userId,
+          providerSchema.parse(req.params.provider),
+        ),
+      ),
+    ),
+  );
+  router.put(
+    "/connections/:provider/model",
+    route(async (req, res) =>
+      res.json(
+        await connections.setModel(
+          res.locals.userId,
+          providerSchema.parse(req.params.provider),
+          req.body,
+        ),
+      ),
+    ),
+  );
   router.post(
     "/connections/:provider/disconnect",
     route(async (req, res) =>

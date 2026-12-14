@@ -148,3 +148,37 @@ test("tool arguments assemble across chunks and tool result feeds the next turn"
     events.some((e) => e.type === "text_delta" && e.text === "SGD 55.55"),
   );
 });
+
+test("the model list offers only models with tool calls, and runs and tests use the chosen one", async () => {
+  const models = {
+    data: [
+      { id: "openai/gpt-6-luna-pro", name: "GPT-6 Luna Pro", supported_parameters: ["tools"] },
+      { id: "fast/model", name: "Fast", supported_parameters: ["tools", "reasoning"] },
+      { id: "no/tools", name: "No tools", supported_parameters: [] },
+    ],
+  };
+  let model = "";
+  const fetcher: typeof fetch = async (url, options) => {
+    if (String(url).endsWith("/key")) return new Response("{}");
+    if (String(url).endsWith("/models")) return new Response(JSON.stringify(models));
+    model = JSON.parse(String(options?.body)).model;
+    return stream([
+      "data: " + JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n",
+    ]);
+  };
+  const provider = new OpenRouterProvider(async () => "secret", fetcher);
+  assert.deepEqual(
+    (await provider.models()).map((m) => m.id),
+    ["openai/gpt-6-luna-pro", "fast/model"],
+  );
+  assert.equal((await provider.testConnection("alice")).modelAvailable, true);
+  const missing = await provider.testConnection("alice", { model: "no/tools", effort: null });
+  assert.equal(missing.modelAvailable, false);
+  assert.match(missing.error!, /no\/tools is unavailable.*Settings → AI Connection/);
+  for await (const _ of provider.run(
+    { userId: "alice", messages: [], model: { model: "fast/model", effort: null }, tools: [], executeTool: async () => ({ blocks: [] }) },
+    new AbortController().signal,
+  )) {
+  }
+  assert.equal(model, "fast/model");
+});

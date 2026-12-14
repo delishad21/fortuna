@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { JsonRpcClient } from "./json-rpc";
-import { selectCodexModel, restrictedThreadParams } from "./codex";
+import { selectCodexModel, restrictedThreadParams, codexCatalog } from "./codex";
 import { codexUserDirectory } from "./codex-runtime";
 test("fragmented RPC frames resolve matching requests and deny unexpected server capabilities", async () => {
   const input = new PassThrough();
@@ -65,6 +65,94 @@ test("Codex refuses a missing model or reasoning effort rather than falling back
     { model: "gpt-6-luna", effort: "max" },
   );
 });
+const catalog = [
+  {
+    model: "gpt-6-luna",
+    displayName: "GPT-6-Luna",
+    supportedReasoningEfforts: ["low", "medium", "max"].map((reasoningEffort) => ({
+      reasoningEffort,
+    })),
+    defaultReasoningEffort: "medium",
+  },
+  {
+    model: "gpt-6.2-sol",
+    displayName: "GPT-6.2-Sol",
+    supportedReasoningEfforts: [{ reasoningEffort: "low" }],
+    defaultReasoningEffort: "low",
+  },
+  {
+    model: "codex-auto-review",
+    hidden: true,
+    supportedReasoningEfforts: [{ reasoningEffort: "medium" }],
+  },
+];
+test("the chosen model and effort are checked against the account's catalog, with no fallback", () => {
+  assert.deepEqual(selectCodexModel(catalog, { model: "gpt-6.2-sol", effort: "low" }), {
+    model: "gpt-6.2-sol",
+    effort: "low",
+  });
+  assert.throws(
+    () => selectCodexModel(catalog, { model: "gpt-6.2-sol", effort: "light" }),
+    /GPT-6.2-Sol light reasoning is unavailable.*Settings → AI Connection/,
+  );
+  assert.throws(
+    () => selectCodexModel(catalog, { model: "gpt-7", effort: "low" }),
+    /gpt-7 is unavailable.*Settings → AI Connection/,
+  );
+  assert.throws(
+    () => selectCodexModel(catalog, { model: "gpt-6-luna", effort: null }),
+    /Choose a reasoning effort/,
+  );
+  // The setting offers the account's visible models, each with only its own efforts.
+  assert.deepEqual(codexCatalog(catalog), [
+    { id: "gpt-6-luna", name: "GPT-6-Luna", efforts: ["low", "medium", "max"], defaultEffort: "medium" },
+    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", efforts: ["low"], defaultEffort: "low" },
+  ]);
+});
+test("a run starts its thread and turn with the run's own model and effort", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { CodexProvider } = await import("./codex");
+  const sent: Record<string, any> = {};
+  const rpc: any = Object.assign(new EventEmitter(), {
+    call: async (method: string, params: any) => {
+      sent[method] = params;
+      if (method === "account/read") return { account: { type: "chatgpt" } };
+      if (method === "model/list") return { data: catalog };
+      if (method === "thread/start") return { thread: { id: "t" } };
+      if (method === "turn/start") {
+        setTimeout(() =>
+          rpc.emit("notification", "turn/completed", {
+            threadId: "t",
+            turn: { status: "completed" },
+          }),
+        );
+        return { turn: { id: "turn" } };
+      }
+      throw new Error("Unexpected call " + method);
+    },
+  });
+  const provider = new CodexProvider({
+    getClient: async () => ({ rpc, active: 0, tools: new Map(), lastUsed: 0 }),
+    acquire: () => {},
+    release: () => {},
+  } as any);
+  const run = (model: { model: string; effort: string | null }) =>
+    (async () => {
+      for await (const _ of provider.run(
+        { userId: "u", messages: [], model, tools: [], executeTool: async () => ({ blocks: [] }) },
+        new AbortController().signal,
+      )) {
+      }
+    })();
+  await run({ model: "gpt-6.2-sol", effort: "low" });
+  assert.equal(sent["thread/start"].model, "gpt-6.2-sol");
+  assert.equal(sent["turn/start"].model, "gpt-6.2-sol");
+  assert.equal(sent["turn/start"].effort, "low");
+  // A model the account stopped offering fails the run before any turn starts.
+  delete sent["turn/start"];
+  await assert.rejects(run({ model: "gpt-6-luna", effort: "xhigh" }), /xhigh reasoning is unavailable/);
+  assert.equal(sent["turn/start"], undefined);
+});
 test("runtime paths cannot be selected by an account identifier and thread has no environments", () => {
   const a = codexUserDirectory("/tmp/chat-codex", "../../alice");
   const b = codexUserDirectory("/tmp/chat-codex", "bob");
@@ -76,6 +164,8 @@ test("runtime paths cannot be selected by an account identifier and thread has n
   assert.deepEqual(params.runtimeWorkspaceRoots, []);
   assert.equal(params.config["features.shell_tool"], false);
   assert.equal(params.config.web_search, "disabled");
+  assert.equal(params.config["features.view_image"], false);
+  assert.equal(params.config["agents.enabled"], false);
 });
 test("cancelling during thread creation never starts a model turn or reuses that session", async () => {
   const { EventEmitter } = await import("node:events");

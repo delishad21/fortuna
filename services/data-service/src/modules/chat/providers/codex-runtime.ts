@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile, rm, chmod } from "node:fs/promises";
 import path from "node:path";
 import { JsonRpcClient } from "./json-rpc";
-export const CODEX_VERSION = "0.155.0-alpha.16.3";
+export const CODEX_VERSION = "0.177.4";
 export function codexUserDirectory(root: string, userId: string) {
   return path.join(
     path.resolve(root),
@@ -105,7 +105,9 @@ export class CodexRuntime {
     await chmod(directory, 0o700);
     await writeFile(
       path.join(home, "config.toml"),
-      'cli_auth_credentials_store = "file"\nweb_search = "disabled"\n[features]\nshell_tool = false\nmulti_agent = false\nmemories = false\n[tools]\nview_image = false\n[apps._default]\nenabled = false\n',
+      // view_image is a feature flag since 0.177 ([tools] view_image is ignored there), and
+      // [agents] enabled = false is what keeps subagent tools off.
+      'cli_auth_credentials_store = "file"\nweb_search = "disabled"\n[features]\nshell_tool = false\nmulti_agent = false\nmemories = false\nview_image = false\n[agents]\nenabled = false\n[apps._default]\nenabled = false\n',
       { mode: 0o600 },
     );
     const child = spawn(this.binary, ["app-server"], {

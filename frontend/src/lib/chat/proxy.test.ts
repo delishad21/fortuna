@@ -117,3 +117,33 @@ test("proxy lists, downloads and deletes statements, passing the download's file
     globalThis.fetch = original;
   }
 });
+test("proxy forwards listing models and saving the model choice for either provider only", async () => {
+  const forwarded: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: URL, init: RequestInit) => {
+    forwarded.push(`${init.method} ${url.pathname}`);
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  try {
+    const call = (method: string, path: string[]) =>
+      forwardChatRequest(
+        new Request("https://fortuna.test/api/chat", {
+          method,
+          ...(method === "GET" ? {} : { body: '{"model":"m","effort":null}' }),
+        }),
+        "alice",
+        path,
+        { url: "http://data.test", token: "test" },
+      );
+    await call("GET", ["connections", "codex", "models"]);
+    await call("PUT", ["connections", "openrouter", "model"]);
+    await assert.rejects(call("PUT", ["connections", "other", "model"]));
+    await assert.rejects(call("POST", ["connections", "codex", "models"]));
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(forwarded, [
+    "GET /api/chat/connections/codex/models",
+    "PUT /api/chat/connections/openrouter/model",
+  ]);
+});

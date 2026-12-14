@@ -12,7 +12,33 @@ Back up Postgres and record current image tags and staged-draft statuses before 
 
 ## Connect a provider
 
-Open Settings → AI Connection on web, or the Settings header button → AI connection on mobile. Codex uses the pinned `@openai/codex@0.155.0-alpha.16.3` app-server with managed device login. Open the official sign-in link and enter the displayed code. A successful sign-in is not sufficient: Test connection must also find `gpt-6-luna` with `max` reasoning. OpenRouter uses the account's own API key; Save API key then Test connection checks `openai/gpt-6-luna-pro` and tool support. No fallback model is selected.
+Open Settings → AI Connection on web, or the Settings header button → AI connection on mobile. Codex uses the pinned `@openai/codex@0.177.4` app-server with managed device login. Open the official sign-in link and enter the displayed code. A successful sign-in is not sufficient: Test connection must also find the connection's chosen model and reasoning effort (by default `gpt-6-luna` with `max`). OpenRouter uses the account's own API key; Save API key then Test connection checks the chosen model (by default `openai/gpt-6-luna-pro`) and tool support. No fallback model is selected.
+
+### Model and reasoning effort
+
+Each connection has its own model and effort (`chat_connections.model`/`effort`; NULL means the default: Codex `gpt-6-luna` with `max`, OpenRouter `openai/gpt-6-luna-pro`). Change model lists the connected account's live catalog: for Codex, `model/list` from the app-server (visible models only, each with just the efforts in its `supportedReasoningEfforts`); for OpenRouter, `/api/v1/models` filtered to models that take tool calls, with no effort. Saving is refused for any model or effort the catalog doesn't offer. Ids are never guessed or hardcoded beyond the defaults, and the catalog depends on the Codex version: 0.155 didn't list `gpt-6.2-sol` at all.
+
+Each run copies the model and effort onto `chat_runs.model`/`effort` when it starts (a queued message takes the setting when its run starts), and the provider runs with that copy. A changed setting applies to the next run, and a run that already started keeps its own. Before every Codex turn, and on Test connection, the run's model and effort are checked against the live catalog. If the account no longer offers them, the run fails with an error naming the model or effort and pointing to Settings → AI Connection. There is no fallback.
+
+To compare models on real use, time completed runs per setting. The first text usually comes at the end of the run, after the tool calls:
+
+```sql
+SELECT r.model, r.effort, count(*) AS runs,
+  percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM f.first_text - r.created_at)) AS median_first_text_s,
+  percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM f.last_event - r.created_at)) AS median_total_s,
+  percentile_cont(0.5) WITHIN GROUP (ORDER BY f.tools) AS median_tool_calls
+FROM chat_runs r CROSS JOIN LATERAL (
+  SELECT min(e.created_at) FILTER (WHERE e.payload->>'type' = 'text_delta') AS first_text,
+         max(e.created_at) AS last_event,
+         count(*) FILTER (WHERE e.payload->>'type' = 'tool_call') AS tools
+  FROM chat_run_events e WHERE e.run_id = r.id) f
+WHERE r.status = 'completed' AND f.first_text IS NOT NULL
+GROUP BY r.model, r.effort ORDER BY r.model, r.effort;
+```
+
+### Codex version
+
+0.177.4 replaced 0.155.0-alpha.16.3 because the old version's catalog doesn't list the newer models. Since 0.177, `[tools] view_image` is ignored (it's `[features] view_image` now), and subagent tools are switched off with `[agents] enabled = false` (`[features] multi_agent` is deprecated). Both are set in the per-user `config.toml` (rewritten on every app-server start) and in each thread's config. The app-server methods Fortuna uses (`initialize`, `account/read`, `model/list`, `account/login/start` with `chatgptDeviceCode`, `account/login/cancel`, `account/logout`, `thread/start`, `turn/start`, `turn/interrupt`, `item/tool/call`, `item/agentMessage/delta`, `turn/completed`) behave the same on both versions. Before changing the pin, check that `codex app-server` with Fortuna's `config.toml` logs no "unrecognized configuration setting" or "deprecated" errors.
 
 Credentials never enter message history. OpenRouter keys are AES-256-GCM encrypted with per-user authenticated context and a key version; only the last four characters are returned to the UI. Codex credentials are stored in per-user hashed directories in the private volume, with no host home/source mounts. Do not export that volume into unencrypted backups or logs. Provider traffic necessarily includes the conversation and statement content requested by that user.
 

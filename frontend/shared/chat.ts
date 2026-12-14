@@ -229,7 +229,36 @@ export type Connection = {
   selected: boolean;
   status: string;
   keyHint: string | null;
+  /** What the provider's next messages use; the default until one is chosen. */
+  model: string;
+  effort: string | null;
 };
+/** A model the connected account offers, with the reasoning efforts it supports. */
+export type CatalogModel = {
+  id: string;
+  name: string;
+  efforts: string[];
+  defaultEffort: string | null;
+};
+const EFFORT_NAMES: Record<string, string> = { xhigh: "Extra high" };
+export const effortLabel = (effort: string) =>
+  EFFORT_NAMES[effort] || effort.charAt(0).toUpperCase() + effort.slice(1);
+/** "GPT-6-Luna · Max reasoning", using the catalog's name once it is loaded. */
+export function modelLabel(
+  choice: { model: string; effort: string | null },
+  catalog: CatalogModel[] = [],
+) {
+  const name = catalog.find((m) => m.id === choice.model)?.name || choice.model;
+  return choice.effort ? `${name} · ${effortLabel(choice.effort)} reasoning` : name;
+}
+/** The effort to keep when switching model: the current one if offered, else the model's default. */
+export function effortFor(model: CatalogModel | undefined, current: string | null) {
+  if (!model?.efforts.length) return null;
+  if (current && model.efforts.includes(current)) return current;
+  return model.defaultEffort && model.efforts.includes(model.defaultEffort)
+    ? model.defaultEffort
+    : model.efforts[0];
+}
 /** Gmail for PayLah alerts. The app password is never sent back. */
 export type MailConnection = {
   connected: boolean;

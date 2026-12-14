@@ -6,6 +6,7 @@ import {
   imageLabel,
 } from "./provider";
 import { CHAT_LIMITS, ChatError, toolResultForModel } from "../contracts";
+import { CatalogModel, checkModelChoice, DEFAULT_MODELS } from "./models";
 export async function* readSse(response: Response): AsyncIterable<any> {
   if (!response.body) throw new Error("Provider stream is missing");
   const reader = response.body.getReader(),
@@ -61,7 +62,26 @@ export class OpenRouterProvider implements ChatProvider {
     private keyForUser: (userId: string) => Promise<string>,
     private request: typeof fetch = fetch,
   ) {}
-  async testConnection(userId: string) {
+  /** Models that take tool calls; OpenRouter's list is public, so this needs no key. */
+  async models(_userId?: string): Promise<CatalogModel[]> {
+    const models = await this.request("https://openrouter.ai/api/v1/models", {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!models.ok) throw providerError(models.status);
+    const body = (await models.json()) as any;
+    return (Array.isArray(body.data) ? body.data : [])
+      .filter(
+        (m: any) =>
+          typeof m.id === "string" && m.supported_parameters?.includes("tools"),
+      )
+      .map((m: any) => ({
+        id: m.id,
+        name: typeof m.name === "string" ? m.name : m.id,
+        efforts: [],
+        defaultEffort: null,
+      }));
+  }
+  async testConnection(userId: string, choice = DEFAULT_MODELS.openrouter) {
     const key = await this.keyForUser(userId);
     const response = await this.request("https://openrouter.ai/api/v1/key", {
       headers: { Authorization: "Bearer " + key },
@@ -74,21 +94,18 @@ export class OpenRouterProvider implements ChatProvider {
         needsReconnect: response.status === 401,
         error: providerError(response.status).message,
       };
-    const models = await this.request("https://openrouter.ai/api/v1/models", {
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!models.ok) throw providerError(models.status);
-    const body = (await models.json()) as any;
-    const model = body.data?.find((m: any) => m.id === "openai/gpt-6-luna-pro");
-    const available = !!model?.supported_parameters?.includes("tools");
-    return {
-      connected: true,
-      modelAvailable: available,
-      needsReconnect: false,
-      ...(!available
-        ? { error: "GPT-6 Luna Pro with tools is unavailable" }
-        : {}),
-    };
+    try {
+      checkModelChoice(await this.models(), choice);
+      return { connected: true, modelAvailable: true, needsReconnect: false };
+    } catch (e) {
+      if (!(e instanceof ChatError) || e.status !== 409) throw e;
+      return {
+        connected: true,
+        modelAvailable: false,
+        needsReconnect: false,
+        error: e.message,
+      };
+    }
   }
   async *run(
     input: ProviderInput,
@@ -131,7 +148,7 @@ export class OpenRouterProvider implements ChatProvider {
             "X-OpenRouter-Title": "Fortuna",
           },
           body: JSON.stringify({
-            model: "openai/gpt-6-luna-pro",
+            model: (input.model || DEFAULT_MODELS.openrouter).model,
             messages,
             tools: input.tools.map((t) => ({
               type: "function",

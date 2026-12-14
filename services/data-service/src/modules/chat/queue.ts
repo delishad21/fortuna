@@ -1,5 +1,6 @@
 import { ChatQueuedMessage, Prisma, PrismaClient } from "@prisma/client";
-import { CHAT_LIMITS, SUBMITTED_REVIEW_TITLE } from "./contracts";
+import { CHAT_LIMITS, ProviderChoice, SUBMITTED_REVIEW_TITLE } from "./contracts";
+import { modelChoice } from "./providers/models";
 import { openReviewRows, ReviewRow, withLiveStagedRows } from "./reviews.service";
 import { json } from "./tools/transactions";
 /**
@@ -255,9 +256,8 @@ async function startQueued(
       conversationId: item.conversationId,
       idempotencyKey: item.idempotencyKey,
       provider: connection.provider,
-      model:
-        connection.provider === "codex" ? "gpt-6-luna" : "openai/gpt-6-luna-pro",
-      effort: connection.provider === "codex" ? "max" : null,
+      // The run keeps the model and effort it starts with, whatever the setting becomes.
+      ...modelChoice(connection.provider as ProviderChoice, connection),
       connectionGeneration: connection.generation,
     },
   });

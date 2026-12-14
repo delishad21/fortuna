@@ -317,7 +317,14 @@ export async function executeRun(
       return { ...result, budget: toolBudgetNote(toolCalls) };
     };
     for await (const event of provider.run(
-      { userId: run.userId, messages, tools: tools.definitions, executeTool },
+      {
+        userId: run.userId,
+        messages,
+        // The model and effort saved on the run when it started, not today's setting.
+        model: { model: run.model, effort: run.effort },
+        tools: tools.definitions,
+        executeTool,
+      },
       signal,
     )) {
       signal.throwIfAborted();

@@ -6,25 +6,45 @@ import {
   CHAT_INSTRUCTIONS,
   imageLabel,
 } from "./provider";
-import { CodexRuntime } from "./codex-runtime";
+import { CodexRuntime, CodexSession } from "./codex-runtime";
 import { toolResultForModel } from "../contracts";
-export function selectCodexModel(
-  models: Array<{
-    model: string;
-    supportedReasoningEfforts?: Array<{ reasoningEffort: string }>;
-  }>,
-) {
-  const model = models.find((m) => m.model === "gpt-6-luna");
-  if (!model) throw new Error("GPT-6 Luna is unavailable for this account");
-  if (
-    !model.supportedReasoningEfforts?.some((e) => e.reasoningEffort === "max")
-  )
-    throw new Error("GPT-6 Luna max reasoning is unavailable for this account");
-  return { model: "gpt-6-luna", effort: "max" };
+import {
+  CatalogModel,
+  checkModelChoice,
+  DEFAULT_MODELS,
+  ModelChoice,
+} from "./models";
+type CodexModel = {
+  model: string;
+  displayName?: string;
+  hidden?: boolean;
+  supportedReasoningEfforts?: Array<{ reasoningEffort: string }>;
+  defaultReasoningEffort?: string | null;
+};
+/** The account's models as Fortuna offers them; hidden ones only when already chosen. */
+export function codexCatalog(models: CodexModel[], keep?: string): CatalogModel[] {
+  return models
+    .filter((m) => !m.hidden || m.model === keep)
+    .map((m) => ({
+      id: m.model,
+      name: m.displayName || m.model,
+      efforts: (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort),
+      defaultEffort: m.defaultReasoningEffort ?? null,
+    }));
 }
-export function restrictedThreadParams(tools: ToolDefinition[]) {
+/** The chosen model and effort, if the account offers them; never another model instead. */
+export function selectCodexModel(
+  models: CodexModel[],
+  choice: ModelChoice = DEFAULT_MODELS.codex,
+) {
+  return checkModelChoice(codexCatalog(models, choice.model), choice);
+}
+export function restrictedThreadParams(
+  tools: ToolDefinition[],
+  model = DEFAULT_MODELS.codex.model,
+) {
   return {
-    model: "gpt-6-luna",
+    model,
     ephemeral: true,
     environments: [],
     runtimeWorkspaceRoots: [],
@@ -36,7 +56,8 @@ export function restrictedThreadParams(tools: ToolDefinition[]) {
       "features.shell_tool": false,
       "features.multi_agent": false,
       "features.memories": false,
-      "tools.view_image": false,
+      "features.view_image": false,
+      "agents.enabled": false,
       "apps._default.enabled": false,
       web_search: "disabled",
     },
@@ -44,12 +65,8 @@ export function restrictedThreadParams(tools: ToolDefinition[]) {
 }
 export class CodexProvider implements ChatProvider {
   constructor(private runtime: CodexRuntime) {}
-  async testConnection(userId: string) {
-    const { rpc } = await this.runtime.getClient(userId);
-    const account = await rpc.call("account/read", { refreshToken: true });
-    if (!account.account)
-      return { connected: false, modelAvailable: false, needsReconnect: true };
-    const models: any[] = [];
+  private async listModels(rpc: CodexSession["rpc"]) {
+    const models: CodexModel[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
       const result = await rpc.call("model/list", {
@@ -61,8 +78,22 @@ export class CodexProvider implements ChatProvider {
       cursor = result.nextCursor;
       if (!cursor) break;
     }
+    return models;
+  }
+  async models(userId: string) {
+    const { rpc } = await this.runtime.getClient(userId);
+    const account = await rpc.call("account/read", { refreshToken: true });
+    if (!account.account) throw new Error("Reconnect your Codex account");
+    return codexCatalog(await this.listModels(rpc));
+  }
+  async testConnection(userId: string, choice = DEFAULT_MODELS.codex) {
+    const { rpc } = await this.runtime.getClient(userId);
+    const account = await rpc.call("account/read", { refreshToken: true });
+    if (!account.account)
+      return { connected: false, modelAvailable: false, needsReconnect: true };
+    const models = await this.listModels(rpc);
     try {
-      selectCodexModel(models);
+      selectCodexModel(models, choice);
       return { connected: true, modelAvailable: true, needsReconnect: false };
     } catch (e) {
       return {
@@ -77,7 +108,8 @@ export class CodexProvider implements ChatProvider {
     input: ProviderInput,
     signal: AbortSignal,
   ): AsyncIterable<ProviderEvent> {
-    const status = await this.testConnection(input.userId);
+    const choice = input.model || DEFAULT_MODELS.codex;
+    const status = await this.testConnection(input.userId, choice);
     if (!status.connected || !status.modelAvailable)
       throw new Error(status.error || "Reconnect your Codex account");
     const session = await this.runtime.getClient(input.userId);
@@ -142,15 +174,15 @@ export class CodexProvider implements ChatProvider {
       signal.throwIfAborted();
       const started = await session.rpc.call(
         "thread/start",
-        restrictedThreadParams(input.tools),
+        restrictedThreadParams(input.tools, choice.model),
       );
       threadId = started.thread.id;
       session.tools.set(threadId, onToolCall);
       signal.throwIfAborted();
       const turn = await session.rpc.call("turn/start", {
         threadId,
-        model: "gpt-6-luna",
-        effort: "max",
+        model: choice.model,
+        effort: choice.effort,
         environments: [],
         runtimeWorkspaceRoots: [],
         input: [

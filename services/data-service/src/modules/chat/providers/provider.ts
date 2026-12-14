@@ -1,4 +1,5 @@
 import { ToolResult } from "../contracts";
+import { ModelChoice } from "./models";
 export type ToolDefinition = {
   name: string;
   description: string;
@@ -24,6 +25,8 @@ export const textLength = (messages: ProviderMessage[]) =>
 export type ProviderInput = {
   userId: string;
   messages: ProviderMessage[];
+  /** The run's own model and effort; a run keeps them even if the setting changes. Defaults to the provider's. */
+  model?: ModelChoice;
   tools: ToolDefinition[];
   executeTool: (
     name: string,
@@ -43,7 +46,8 @@ export type ConnectionStatus = {
   error?: string;
 };
 export interface ChatProvider {
-  testConnection(userId: string): Promise<ConnectionStatus>;
+  /** Checks the account and that it still offers the chosen (or default) model and effort. */
+  testConnection(userId: string, choice?: ModelChoice): Promise<ConnectionStatus>;
   run(input: ProviderInput, signal: AbortSignal): AsyncIterable<ProviderEvent>;
 }
 export const CHAT_INSTRUCTIONS =

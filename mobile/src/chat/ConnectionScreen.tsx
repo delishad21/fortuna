@@ -1,8 +1,137 @@
 import React, { useEffect, useState } from "react";
 import { Linking, View } from "react-native";
-import { Button, Card, Input, Screen, Txt } from "../ui";
-import { useChatApi, Connection, DeviceLogin } from "./api";
+import { Button, Card, Choice, Input, Screen, Txt } from "../ui";
+import {
+  useChatApi,
+  CatalogModel,
+  Connection,
+  DeviceLogin,
+  effortFor,
+  effortLabel,
+  modelLabel,
+} from "./api";
 import { MailCard } from "./MailCard";
+const DEFAULT_LABEL = {
+  codex: "gpt-6-luna · Max reasoning",
+  openrouter: "openai/gpt-6-luna-pro",
+};
+/** The model and effort a connected provider's next messages use, picked from its live list. */
+function ModelSetting({
+  provider,
+  connection,
+  disabled,
+  onSaved,
+}: {
+  provider: Connection["provider"];
+  connection: Connection;
+  disabled: boolean;
+  onSaved: (message: string) => Promise<unknown>;
+}) {
+  const api = useChatApi(),
+    [catalog, setCatalog] = useState<CatalogModel[] | null>(null),
+    [model, setModel] = useState(connection.model),
+    [effort, setEffort] = useState(connection.effort),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState("");
+  async function open() {
+    setLoading(true);
+    setError("");
+    try {
+      const { models } = await api<{ models: CatalogModel[] }>(
+        `/connections/${provider}/models`,
+      );
+      setCatalog(models);
+      setModel(connection.model);
+      setEffort(connection.effort);
+      if (!models.some((m) => m.id === connection.model))
+        setError(
+          `${connection.model} is no longer offered by this account. Choose another model.`,
+        );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function save() {
+    setLoading(true);
+    setError("");
+    try {
+      await api(`/connections/${provider}/model`, {
+        method: "PUT",
+        body: { model, effort },
+      });
+      setCatalog(null);
+      await onSaved(
+        `New messages use ${modelLabel({ model, effort }, catalog || [])}. Replies already running keep their model.`,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  const chosen = catalog?.find((m) => m.id === model);
+  return (
+    <View style={{ gap: 12 }}>
+      {!!error && (
+        <Txt accessibilityRole="alert" tone="red">
+          {error}
+        </Txt>
+      )}
+      {!catalog ? (
+        <Button
+          title={loading ? "Loading models…" : "Change model"}
+          secondary
+          disabled={disabled || loading}
+          onPress={() => void open()}
+        />
+      ) : (
+        <>
+          <Choice
+            label="Model"
+            value={chosen ? model : null}
+            placeholder="Choose a model…"
+            options={catalog.map((m) => ({ label: m.name, value: m.id }))}
+            onChange={(id: string) => {
+              setModel(id);
+              setEffort(effortFor(catalog.find((m) => m.id === id), effort));
+            }}
+          />
+          {!!chosen?.efforts.length && (
+            <Choice
+              label="Reasoning effort"
+              value={effort}
+              options={chosen.efforts.map((value) => ({
+                label: effortLabel(value),
+                value,
+              }))}
+              onChange={setEffort}
+            />
+          )}
+          <Txt muted>
+            Lower effort and smaller models answer sooner but may miss steps
+            in multi-step work such as matching repayments.
+          </Txt>
+          <Button
+            title="Save model"
+            disabled={loading || !chosen}
+            onPress={() => void save()}
+          />
+          <Button
+            title="Cancel"
+            ghost
+            disabled={loading}
+            onPress={() => {
+              setCatalog(null);
+              setError("");
+            }}
+          />
+        </>
+      )}
+    </View>
+  );
+}
 export function AIConnectionScreen() {
   const api = useChatApi(),
     [connections, setConnections] = useState<Connection[]>([]),
@@ -60,9 +189,7 @@ export function AIConnectionScreen() {
               {provider === "codex" ? "Codex" : "OpenRouter"}
             </Txt>
             <Txt muted>
-              {provider === "codex"
-                ? "GPT-6 Luna · Max reasoning"
-                : "GPT-6 Luna Pro"}
+              {connection ? modelLabel(connection) : DEFAULT_LABEL[provider]}
             </Txt>
             <Txt>
               {connection?.selected ? "Selected · " : ""}
@@ -164,6 +291,18 @@ export function AIConnectionScreen() {
                   }
                 />
               </>
+            )}
+            {connection && connection.status !== "disconnected" && (
+              <ModelSetting
+                key={`${connection.model}:${connection.effort}`}
+                provider={provider}
+                connection={connection}
+                disabled={busy}
+                onSaved={async (text) => {
+                  setMessage(text);
+                  await refresh();
+                }}
+              />
             )}
             {provider === "codex" && login && (
               <View style={{ gap: 12 }}>
