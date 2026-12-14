@@ -53,7 +53,7 @@ Uploading the same statement again (same bytes) returns the same id.
 | 422 | `{ "error", "code": "pdf_password_required" }` | The PDF is locked and no password was sent. Ask for it and upload again. |
 | 422 | `{ "error", "code": "pdf_password_incorrect" }` | The password doesn't open the PDF. Ask again. |
 | 401 / 403 | `{ "error", "requiredScopes": ["statements:write"] }` | No token, or a token without `statements:write`. |
-| 413 / 415 / 400 | `{ "error" }` | Over 25 MB; not a PDF or CSV; no `file` field. |
+| 413 / 415 / 400 | `{ "error" }` | Over 25 MB; not a PDF, CSV, .xlsx or .xls; no `file` field. |
 
 Nothing is stored when a password is missing or wrong. The file shows in
 Fortuna's Statements list like a web upload.
@@ -500,3 +500,77 @@ inputs less money back, carry-over out and what others still owe),
 `carryIn`, `carryOut`, `owed`, `inWallets` (SGD still in the wallets, part
 of My share until it is spent, carried over or returned), and `inputBreakdown` (My share spread over the
 inputs in proportion, for display only).
+
+### Trips from spreadsheets (trips:read, trips:write)
+
+The user can send a trip spending spreadsheet (.xlsx, .xls or CSV, as they
+keep it) and have the trip filled in and checked against the bank ledger. The
+Hermes skill `hermes-skill/TRIP_SPREADSHEET.md` gives the procedure; Fortuna's
+own chat has the same tools with an attachment instead of a `fileRef`.
+
+- `register_statement_from_inbox` registers the file from the inbox (PDF, CSV,
+  .xlsx, .xls) and returns its `fileRef`. Files up to 10 MB are read; formulas
+  show their saved results, macros are never run, and at most 20 sheets, 2,000
+  rows per sheet and 60 columns are read. Cell text is untrusted data.
+- `read_spreadsheet` (trips:read or drafts:read): every sheet's columns and
+  typed rows, 150 per call (`sheet`, `fromRow`).
+- `analyse_trip_sheet` (trips:read): how the sheet reads (spending, pre-trip,
+  funding and summary sheets; date, merchant, amount, currency, SGD amount,
+  payment, paid by and split columns; the user and the others), the trip whose
+  dates overlap it (`decision`: `use`, `ask` or `create`), category suggestions
+  and the sheet's own totals. `mapping` corrects a wrong guess.
+- `find_trip_transactions` (trips:read): ledger transactions around the trip,
+  grouped as `spending`, `inputs` (top-ups, cash bought) and `outputs` (money
+  back, refunds, repayments), each with a reason, a confidence and whether it
+  is linked to this or another trip.
+- `trip_gap_report` (trips:read): card and bank rows matched to the ledger by
+  date, amount (with FX tolerance) and merchant, and the gaps, each with its
+  rows (`Sheet!row` or a transaction) and a fix: `sheet_row_not_in_ledger`,
+  `ledger_not_in_sheet`, `funding_not_recorded`, `funding_without_bank_source`,
+  `topup_without_wallet`, `wallet_spending_without_funding`,
+  `money_back_not_linked`, `missing_split`, `split_not_applied`,
+  `missing_paid_by`, `missing_date`, `missing_sgd_amount`,
+  `suspicious_fx_rate`, `already_in_trip`, `duplicate_in_sheet`,
+  `reused_reference`, `linked_to_another_trip` and `totals_mismatch`. `totals`
+  compares the sheet's figures, its rows and the trip in Fortuna (cash left
+  against the cash wallet's balance, too). `suggestedProposals` holds ready
+  inputs for the proposal tools.
+- `stage_trip_sheet` (trips:write): the cash rows become a trip import for
+  review, one per currency, into the trip's cash wallet (or `Cash <currency>`,
+  created on commit). Each row keeps its sheet reference, SGD value, notes and
+  split. Card and bank rows are linked from the ledger instead. Safe to repeat.
+- Proposals (trips:write): `propose_create_trip`, `propose_trip_links`,
+  `propose_trip_fundings`, `propose_trip_splits` and
+  `propose_commit_trip_import` (trip imports only). Each becomes an approval
+  card in Fortuna's chat, in the conversation **Assistant proposals**; nothing
+  is written until the user approves, and a proposal whose records changed
+  meanwhile goes stale. The same `idempotencyKey` returns the same proposal.
+  `get_proposal_status` says whether it was applied, rejected, stale or
+  expired (proposals expire after 24 hours).
+
+Routes: `/api/agent/trips/spreadsheets/:fileRef`,
+`/api/agent/trips/sheets/analyse`, `/api/agent/trips/:tripId/ledger-candidates`,
+`/api/agent/trips/:tripId/gap-report`, `/api/agent/trips/:tripId/stage-sheet`,
+`/api/agent/trips/proposals` and `/api/agent/trips/proposals/:id`.
+
+### Ledger questions
+
+- `spending_summary` (analytics:read): spending by category, merchant,
+  account or month, counted like the app's analytics (excluded categories left
+  out, reimbursable spending apart unless the user counts it).
+  `GET /api/agent/analytics/spending`.
+- `find_transactions` (analytics:read or transactions:review): the ledger by
+  date range, text, currency, account, category or ids, paginated.
+  `POST /api/agent/ledger/transactions/search`.
+- `list_duplicate_pairs` and `propose_duplicate_resolution`
+  (transactions:review): saved transactions that look recorded twice, and a
+  proposal to delete the second or keep both (approved in Fortuna).
+  `/api/agent/ledger/duplicates`.
+- `check_statement_totals` (drafts:read): a staged import against the
+  statement's own balances and totals.
+  `GET /api/agent/ledger/drafts/:draftId/statement-totals`.
+- Merchant logos: `list_merchant_logos` (transactions:review),
+  `retry_merchant_logo`, `set_merchant_logo`, `clear_merchant_logo` (needs
+  `confirmed: true`) and `run_merchant_logos` (transactions:write). A logo the
+  user set or cleared is never replaced by the job or a retry, and
+  transactions with an image set by hand keep it.
