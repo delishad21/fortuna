@@ -1,3 +1,9 @@
+import {
+  executeTripTool,
+  tripProposalKinds,
+  tripReadToolNames,
+  tripToolDefinitions,
+} from "./trip-tools";
 import { ReviewService } from "../reviews.service";
 import { sanitizeToolResult } from "./sanitize";
 import { ChatActions } from "./actions";
@@ -45,6 +51,12 @@ const range = {
   categoryId: str,
   search: str,
   includeInternal: { type: "boolean" },
+  transactionIds: {
+    type: "array",
+    items: str,
+    maxItems: 200,
+    description: "Only these transactions, e.g. the ones a trip gap report names",
+  },
 };
 /** A proposal shows the user one review link; the model gets the full preview to describe it. */
 function proposalResult(proposal: {
@@ -235,6 +247,7 @@ export function createToolRegistry(
   definitions.push(...mailDefinitions);
   definitions.push(...ledgerDefinitions);
   definitions.push(...ruleDefinitions);
+  definitions.push(...tripToolDefinitions);
   async function execute(
     context: ChatContext,
     name: string,
@@ -269,6 +282,29 @@ export function createToolRegistry(
         }),
       };
     }
+    if (name in tripProposalKinds) {
+      const proposal = await approvals.proposeAction(context, {
+        ...(input as object),
+        kind: tripProposalKinds[name],
+      });
+      return proposalResult(proposal);
+    }
+    if (name === "stage_trip_sheet") {
+      const data = json(await executeTripTool(db, context, name, input)) as {
+        drafts?: Array<{ draftId: string; currency: string; rowCount: number }>;
+      };
+      return {
+        blocks: (data.drafts || []).map((draft) => ({
+          type: "link" as const,
+          kind: "draft" as const,
+          id: draft.draftId,
+          label: `Review ${draft.rowCount} staged ${draft.currency} cash rows`,
+        })),
+        model: data,
+      };
+    }
+    if (tripReadToolNames.includes(name))
+      return { blocks: [], model: json(await executeTripTool(db, context, name, input)) };
     if (name === "restage_draft" || name === "discard_draft") {
       const proposal = await approvals.proposeAction(context, {
         ...(input as object),
@@ -379,6 +415,7 @@ export function createToolRegistry(
         "check_statement_totals",
         "list_import_rules",
         "test_import_rule",
+        ...tripReadToolNames,
       ].includes(name),
   };
 }

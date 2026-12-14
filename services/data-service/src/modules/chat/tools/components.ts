@@ -81,6 +81,13 @@ export const showComponentDefinition: ToolDefinition = {
           categoryId: str,
           search: str,
           includeInternal: { type: "boolean" },
+          transactionIds: {
+            type: "array",
+            items: str,
+            maxItems: 200,
+            description:
+              "Only these transactions (e.g. the ones find_trip_transactions or trip_gap_report name); keep the date range around them",
+          },
         },
         required: ["dateFrom", "dateTo"],
         additionalProperties: false,

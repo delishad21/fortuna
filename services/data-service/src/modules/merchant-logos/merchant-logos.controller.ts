@@ -3,7 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { z } from "zod";
 import prisma from "../../lib/prisma";
 import { authenticatedUserId, requireAccountAuth } from "../auth/auth.middleware";
-import { clearMerchantLogo, listMerchantLogos, setMerchantLogo } from "./merchant-logos.service";
+import { clearMerchantLogo, listMerchantLogos, retryMerchantLogo, setMerchantLogo } from "./merchant-logos.service";
 import { runForUser } from "./scheduler";
 
 const sendError = (response: Response, next: NextFunction, error: unknown) => {
@@ -86,7 +86,21 @@ export const merchantLogosRouter = Router();
 
 merchantLogosRouter.get("/", requireAccountAuth(["transactions:review"]), async (request, response, next) => {
   try {
-    response.json({ merchants: await listMerchantLogos(prisma, authenticatedUserId(request)) });
+    const search = z.string().max(120).optional().parse(request.query.search || undefined);
+    response.json({ merchants: await listMerchantLogos(prisma, authenticatedUserId(request), search) });
+  } catch (error) {
+    sendError(response, next, error);
+  }
+});
+
+/** POST /api/agent/merchant-logos/:merchantKey/retry: look one merchant up again now (not one the user set). */
+merchantLogosRouter.post("/:merchantKey/retry", requireAccountAuth(["transactions:write"]), async (request, response, next) => {
+  try {
+    const userId = authenticatedUserId(request);
+    const retried = await retryMerchantLogo(prisma, userId, request.params.merchantKey);
+    const stats = await runForUser(userId);
+    const [merchant] = await listMerchantLogos(prisma, userId, request.params.merchantKey);
+    response.json({ ...retried, pass: stats, merchant: merchant ?? null });
   } catch (error) {
     sendError(response, next, error);
   }

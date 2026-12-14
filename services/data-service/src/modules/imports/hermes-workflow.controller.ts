@@ -19,6 +19,7 @@ const upload = multer({
       "text/plain",
       "application/csv",
       "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "application/octet-stream",
     ]);
     if (allowed.has(file.mimetype)) callback(null, true);
@@ -93,7 +94,7 @@ hermesWorkflowRouter.post(
         return response.status(413).json({ error: "Statements must be under 25 MB" });
       if (error instanceof multer.MulterError)
         return response.status(400).json({ error: `Send one statement in the "file" field (${error.message})` });
-      return response.status(415).json({ error: "Upload a PDF or CSV statement" });
+      return response.status(415).json({ error: "Upload a PDF, CSV, .xlsx or .xls file" });
     }),
   async (request, response) => {
     try {

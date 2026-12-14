@@ -12,6 +12,8 @@ export const rangeFields = {
   categoryId: z.string().max(128).optional(),
   search: z.string().max(120).optional(),
   includeInternal: z.boolean().default(false),
+  /** Only these transactions (e.g. the ones a trip gap report names). */
+  transactionIds: z.array(z.string().min(1).max(128)).min(1).max(200).optional(),
 };
 export const summarySchema = z
   .object({
@@ -88,6 +90,7 @@ export class ReadTools {
    ${filters.currency ? Prisma.sql`AND t.currency=${filters.currency}` : Prisma.empty}
    ${filters.accountIdentifier ? Prisma.sql`AND t.account_number=${filters.accountIdentifier}` : Prisma.empty}
    ${filters.categoryId ? Prisma.sql`AND t.category_id=${filters.categoryId}` : Prisma.empty}
+   ${filters.transactionIds ? Prisma.sql`AND t.id IN (${Prisma.join(filters.transactionIds)})` : Prisma.empty}
    ${filters.search ? Prisma.sql`AND (t.description ILIKE ${"%" + filters.search + "%"} OR t.label ILIKE ${"%" + filters.search + "%"})` : Prisma.empty}
    GROUP BY ${grouping},COALESCE(t.currency,'SGD') ORDER BY "group",currency`;
     return {
@@ -139,6 +142,7 @@ export class ReadTools {
         ? { accountIdentifier: filters.accountIdentifier }
         : {}),
       ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
+      ...(filters.transactionIds ? { id: { in: filters.transactionIds } } : {}),
       ...(filters.search
         ? {
             OR: [

@@ -547,7 +547,7 @@ export function ChatClient() {
   const waiting = waitingForUser(conversation);
   const unlinked = waiting.proposals.filter((p) => !linked.has(p.id));
   const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  const fileTypes = [".pdf", ".csv", ".txt", ...IMAGE_UPLOAD_TYPES].join(",");
+  const fileTypes = [".pdf", ".csv", ".txt", ".xlsx", ".xls", ...IMAGE_UPLOAD_TYPES].join(",");
   const dropProps = {
     onDragEnter: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes("Files")) return;

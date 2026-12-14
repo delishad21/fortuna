@@ -27,6 +27,8 @@ export const DEFAULT_HERMES_SCOPES: ApiTokenScope[] = [
   "drafts:write",
   "classification:write",
   "trips:read",
+  // Stages trip spreadsheets and proposes trip changes; the user approves each in Fortuna.
+  "trips:write",
   "rules:read",
   "accounts:read",
   "accounts:write",

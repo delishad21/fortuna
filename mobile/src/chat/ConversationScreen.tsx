@@ -296,6 +296,8 @@ export function ChatConversationScreen({ route, navigation }: any) {
           "application/pdf",
           "text/csv",
           "text/plain",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "application/vnd.ms-excel",
           ...IMAGE_UPLOAD_TYPES,
         ],
         copyToCacheDirectory: true,

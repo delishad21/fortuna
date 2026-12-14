@@ -46,6 +46,24 @@ export function proposalTargets(args: unknown): string[] {
       return keys("category", String(a.name || "").toLowerCase());
     case "update_import_rule":
       return keys("rule", a.ruleId || String(a.name || "").toLowerCase());
+    case "create_trip":
+      return keys("trip-name", String(a.name || "").toLowerCase());
+    case "trip_links":
+      return keys(
+        "row",
+        (Array.isArray(a.items) ? a.items : []).map((i: any) => i?.transactionId),
+      );
+    case "trip_fundings":
+      return keys(
+        "funding",
+        (Array.isArray(a.fundings) ? a.fundings : []).map(
+          (f: any) => `${a.tripId}:${f?.sheetRef || f?.bankTransactionId || ""}`,
+        ),
+      );
+    case "trip_splits":
+      return keys("trip-splits", a.tripId);
+    case "resolve_duplicate":
+      return keys("row", [a.keepId, a.otherId]);
     default:
       return [];
   }

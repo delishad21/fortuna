@@ -1,5 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import { withTransactionClient } from "../../lib/database-context";
+
+/** Runs that hold proposals made through the agent API (finance-mcp), not by Fortuna's chat. */
+export const EXTERNAL_PROPOSAL_PROVIDER = "agent-api";
 import { ChatContext, ChatError, CONVERSATION_BUSY } from "./contracts";
 import { ActionHandler, StaleAction, json } from "./tools/transactions";
 import { PROPOSAL_LIFETIME_MS, supersedeProposals } from "./pending";
@@ -267,6 +270,8 @@ export class ApprovalService {
         data: { status: "completed" },
       });
       if (!["applied", "rejected"].includes(proposal.status)) return;
+      // Proposals another assistant made through the agent API have no Fortuna reply to continue.
+      if (run.provider === EXTERNAL_PROPOSAL_PROVIDER) return;
       // The reply that picks up after the decision waits its turn behind anything already
       // queued in this conversation, like a message would, so it never races or gets lost.
       await queueContinuation(tx, run);

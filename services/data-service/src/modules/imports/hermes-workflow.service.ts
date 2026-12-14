@@ -337,9 +337,14 @@ export class HermesWorkflowService {
       sourceFilename: string;
       rows: Array<Record<string, unknown>>;
       rowsAreDistinct: boolean;
+      /** Stage trip rows for this trip instead of main-ledger rows (no import rules apply). */
+      targetTripId?: string | null;
     },
     actor: Actor,
   ) {
+    const mode = input.targetTripId ? "trip" : "main";
+    if (input.targetTripId && !(await prisma.trip.findFirst({ where: { id: input.targetTripId, userId }, select: { id: true } })))
+      throw Object.assign(new Error("Trip not found"), { status: 404 });
     const file = input.sourceFileId
       ? await prisma.statementFile.findFirst({
           where: { id: input.sourceFileId, userId, deletedAt: null },
@@ -348,31 +353,30 @@ export class HermesWorkflowService {
     if (input.sourceFileId && !file)
       throw Object.assign(new Error("Source document not found"), { status: 404 });
     const sourceSha256 = createHash("sha256")
-      .update(JSON.stringify({ file: file?.sha256 ?? null, rows: input.rows }))
+      .update(JSON.stringify({ file: file?.sha256 ?? null, rows: input.rows, ...(input.targetTripId ? { tripId: input.targetTripId } : {}) }))
       .digest("hex");
     const existing = await prisma.importDraft.findFirst({
       where: {
         userId,
         sourceSha256,
-        mode: "main",
+        mode,
         status: { notIn: ["committed", "discarded", "failed"] },
       },
       include: { rows: { orderBy: { rowIndex: "asc" } } },
     });
     if (existing) return { ...existing, duplicate: true };
-    const ruled = await enrichImportRows(
-      userId,
-      { filename: input.sourceFilename },
-      input.rows,
-    );
+    // Trip rows keep what the assistant mapped; main-ledger import rules don't apply to them.
+    const ruled = input.targetTripId
+      ? input.rows
+      : await enrichImportRows(userId, { filename: input.sourceFilename }, input.rows);
     return prisma.$transaction(async (tx) => {
       // Checked again under a lock: another conversation may have staged the same rows.
-      await lockDraftSource(tx, userId, sourceSha256, "main");
+      await lockDraftSource(tx, userId, sourceSha256, mode);
       const raced = await tx.importDraft.findFirst({
         where: {
           userId,
           sourceSha256,
-          mode: "main",
+          mode,
           status: { notIn: ["committed", "discarded", "failed"] },
         },
         include: { rows: { orderBy: { rowIndex: "asc" } } },
@@ -381,7 +385,8 @@ export class HermesWorkflowService {
       const draft = await tx.importDraft.create({
         data: {
           userId,
-          mode: "main",
+          mode,
+          targetTripId: input.targetTripId ?? null,
           parserId: ASSISTANT_ROWS_PARSER_ID,
           parserVersion: "assistant",
           sourceFilename: input.sourceFilename,

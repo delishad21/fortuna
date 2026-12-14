@@ -23,6 +23,8 @@ import { imagesRouter, transactionImagesRouter } from "./modules/images/images.c
 import { cleanupUnusedImages } from "./modules/images/image-store";
 import { merchantLogosRouter, transactionMerchantLogoRouter } from "./modules/merchant-logos/merchant-logos.controller";
 import { startMerchantLogoJob } from "./modules/merchant-logos/scheduler";
+import { createAgentTripsRouter } from "./modules/trips/agent-trips.controller";
+import { createAgentLedgerRouter } from "./modules/transactions/agent-ledger.controller";
 
 const app = express();
 const PORT = process.env.PORT || 4001;
@@ -60,6 +62,8 @@ app.use("/api/agent/analytics", agentAnalyticsRouter);
 app.use("/api/agent/transactions", createAgentTransactionsRouter(prisma));
 app.use("/api/agent/reimbursables", createReimbursablesRouter(prisma));
 app.use("/api/agent/rules", createRulesRouter());
+app.use("/api/agent/trips", createAgentTripsRouter(prisma));
+app.use("/api/agent/ledger", createAgentLedgerRouter(prisma));
 
 // Error handling
 app.use(

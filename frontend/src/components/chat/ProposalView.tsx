@@ -617,6 +617,9 @@ function DraftChange({ preview }: { preview: any }) {
   );
 }
 
+/** Trip and duplicate proposals (chat/tools/trip-actions.ts) share the figures-and-lists preview. */
+const TRIP_KINDS = ["create_trip", "trip_links", "trip_fundings", "trip_splits", "resolve_duplicate"];
+
 /** Readable body for any approval proposal; never raw JSON. */
 export function ProposalView({ proposal }: { proposal: Proposal }) {
   const preview = proposal.preview || {};
@@ -624,7 +627,7 @@ export function ProposalView({ proposal }: { proposal: Proposal }) {
     return <TransactionEdits preview={preview} />;
   if (proposal.kind === "commit_drafts")
     return <CommitDrafts preview={preview} />;
-  if (proposal.kind === "restage_draft" || proposal.kind === "discard_draft")
+  if (proposal.kind === "restage_draft" || proposal.kind === "discard_draft" || TRIP_KINDS.includes(proposal.kind))
     return <DraftChange preview={preview} />;
   if (
     ["create_account", "create_category", "update_import_rule"].includes(

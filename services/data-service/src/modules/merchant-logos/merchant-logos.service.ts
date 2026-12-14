@@ -377,9 +377,41 @@ export async function clearMerchantLogo(db: Db, userId: string, transactionId: s
   return { merchantKey: merchant.merchantKey, imageId: null, imageUrl: null, transactions };
 }
 
-/** The user's merchants and what was found, for checking the results. */
-export async function listMerchantLogos(db: Db, userId: string) {
-  const merchants = await db.merchantLogo.findMany({ where: { userId }, orderBy: [{ status: "asc" }, { merchantKey: "asc" }] });
+/**
+ * Looks one merchant up again on the next pass: its domain guess and logo, as if new.
+ * A logo the user set or cleared is theirs and stays; transactions with an image set
+ * by hand are never touched by the job either way.
+ */
+export async function retryMerchantLogo(db: Db, userId: string, merchantKey: string) {
+  const merchant = await db.merchantLogo.findUnique({ where: { userId_merchantKey: { userId, merchantKey } } });
+  if (!merchant) return fail(404, "Merchant not found");
+  if (merchant!.logoSource === "user")
+    return fail(409, "The user set or cleared this merchant's logo; set a new one with set_merchant_logo instead");
+  await db.merchantLogo.update({
+    where: { id: merchant!.id },
+    data: {
+      status: "pending",
+      attempts: 0,
+      nextAttemptAt: null,
+      note: null,
+      logoDevCheckedAt: null,
+      ...(merchant!.domainSource === "user" ? {} : { domain: null, domainSource: null, confidence: null }),
+    },
+  });
+  return { merchantKey, status: "pending" };
+}
+
+/** The user's merchants and what was found, for checking the results; search narrows by name. */
+export async function listMerchantLogos(db: Db, userId: string, search?: string) {
+  const merchants = await db.merchantLogo.findMany({
+    where: {
+      userId,
+      ...(search
+        ? { OR: [{ merchantKey: { contains: search, mode: "insensitive" } }, { sampleText: { contains: search, mode: "insensitive" } }, { domain: { contains: search, mode: "insensitive" } }] }
+        : {}),
+    },
+    orderBy: [{ status: "asc" }, { merchantKey: "asc" }],
+  });
   const counts = await db.transaction.groupBy({
     by: ["logoMerchantKey"],
     where: { userId, logoMerchantKey: { not: null } },

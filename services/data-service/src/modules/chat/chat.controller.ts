@@ -219,6 +219,7 @@ export function createChatRouter(
           "text/plain",
           "application/csv",
           "application/vnd.ms-excel",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           "application/octet-stream",
         ].includes(file.mimetype) &&
         !file.mimetype.startsWith("image/")
