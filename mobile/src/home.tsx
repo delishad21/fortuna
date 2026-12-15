@@ -9,6 +9,9 @@ import {
   Button,
   Card,
   Choice,
+  CompositionBar,
+  IconBubble,
+  toneColors,
   DateField,
   Empty,
   fmtDate,
@@ -38,6 +41,8 @@ import {
 import { ColumnChart, Donut, RankBars } from "./charts";
 import { shareCsv } from "./sharing";
 import { TransactionThumb } from "./images";
+import { categoryIonicon } from "../../frontend/shared/categoryIcons";
+import { inkOn } from "../../frontend/shared/tint";
 import { useWorkflow } from "./workflow";
 import { localToday, WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
@@ -277,11 +282,11 @@ function MonthCard({
   const net = Number(summary.totalIn || 0) - Number(summary.totalOut || 0);
   const kept = summary.totalIn > 0 ? Math.round((net / summary.totalIn) * 100) : null;
   return (
-    <Card style={{ gap: 6 }}>
-      <Txt muted bold size={13}>
+    <Card style={{ gap: 8 }}>
+      <Txt caps muted>
         {label}
       </Txt>
-      <Txt mono size={30} tone="red" numberOfLines={1} adjustsFontSizeToFit>
+      <Txt figure size={36} tone="red" numberOfLines={1} adjustsFontSizeToFit>
         {money(summary.totalOut, currency)}
       </Txt>
       {lines.map((line) => (
@@ -292,18 +297,18 @@ function MonthCard({
       <View style={{ height: 1, backgroundColor: colors.line, marginVertical: 6 }} />
       <View style={{ flexDirection: "row", gap: 12 }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Txt muted size={12}>
+          <Txt caps muted>
             Income
           </Txt>
-          <Txt mono size={16} tone="green" numberOfLines={1} adjustsFontSizeToFit>
+          <Txt figure size={18} tone="green" numberOfLines={1} adjustsFontSizeToFit>
             {money(summary.totalIn, currency)}
           </Txt>
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Txt muted size={12}>
+          <Txt caps muted>
             Net{kept != null ? ` · ${kept}% kept` : ""}
           </Txt>
-          <Txt mono size={16} tone={net >= 0 ? "green" : "red"} numberOfLines={1} adjustsFontSizeToFit>
+          <Txt figure size={18} tone={net >= 0 ? "green" : "red"} numberOfLines={1} adjustsFontSizeToFit>
             {signed(net, currency)}
           </Txt>
         </View>
@@ -376,6 +381,112 @@ function ReviewBanner({ attention, navigation }: any) {
         onPress={() => navigation.navigate("Review")}
       />
     </Group>
+  );
+}
+
+/** "↑ $136.00 (+7%)" as a small tinted badge: more spending red, less green. */
+function ChangeBadge({ value, previous, currency }: { value: number; previous?: number | null; currency: string }) {
+  const tone = changeTone(value);
+  const { colors } = useTheme();
+  const t = tone ? toneColors(colors, tone) : { fg: colors.muted, bg: colors.inset };
+  return (
+    <View style={{ backgroundColor: t.bg, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+      <Txt bold size={12} style={{ color: t.fg }}>
+        {changeText(value, previous, currency)}
+      </Txt>
+    </View>
+  );
+}
+
+/** A bar against last month's total, with a tick where last month was by this day. */
+function TickBar({ spent, total, tick, color }: { spent: number; total: number; tick: number | null; color: string }) {
+  const { colors } = useTheme();
+  const scale = Math.max(total, spent, 0.01);
+  const pct = (value: number) => `${Math.min((value / scale) * 100, 100)}%` as const;
+  return (
+    <View style={{ height: 12, justifyContent: "center" }}>
+      <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.inset, overflow: "hidden" }}>
+        <View style={{ height: 6, borderRadius: 3, width: pct(Math.max(spent, scale * 0.02)), backgroundColor: color }} />
+      </View>
+      {tick != null && tick > 0 && (
+        <View style={{ position: "absolute", left: pct(tick), top: 0, width: 2, height: 12, marginLeft: -1, borderRadius: 1, backgroundColor: colors.text }} />
+      )}
+    </View>
+  );
+}
+
+/** This month's spending per account: the account's colour as the stripe and the bar (its share of the month). */
+function AccountStrip({ accounts, currency, month }: { accounts: any[]; currency: string; month: string }) {
+  const { colors } = useTheme();
+  if (!accounts.length) return null;
+  const total = accounts.reduce((sum, a) => sum + a.spent, 0);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
+      {accounts.map((a) => (
+        <Card key={a.key} style={{ width: 156, padding: 12, gap: 6, borderLeftWidth: 4, borderLeftColor: a.color }}>
+          <View style={styles.between}>
+            <Txt bold size={13} numberOfLines={1} style={{ flex: 1 }}>
+              {a.name}
+            </Txt>
+            <Txt muted size={11}>
+              {month}
+            </Txt>
+          </View>
+          <Txt figure size={18} tone="red" numberOfLines={1}>
+            {money(a.spent, currency)}
+          </Txt>
+          <Progress value={total ? a.spent / total : 0} color={a.color} height={5} />
+        </Card>
+      ))}
+    </ScrollView>
+  );
+}
+
+/**
+ * A latest entry: the category tile (or merchant logo), label, category and
+ * date, the amount. The left stripe is the account's colour, so the row names
+ * the card, not the account; entries with no account colour keep the name.
+ */
+function LatestRow({ item, currency, onPress }: any) {
+  const { colors, isDark } = useTheme();
+  const amountIn = Number(item.originalAmountIn ?? item.amountIn) || 0;
+  const amountOut = Number(item.originalAmountOut ?? item.amountOut) || 0;
+  const stripe = item.account?.color;
+  const categoryColor = item.category?.color || colors.faint;
+  const extra = item.card ? cardDisplay(item.card) : stripe ? null : item.account?.name;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={item.label || item.description}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingVertical: 12,
+        paddingLeft: 13,
+        paddingRight: 14,
+        borderLeftWidth: 3,
+        borderLeftColor: stripe || "transparent",
+        backgroundColor: pressed ? colors.sunken : "transparent",
+      })}
+    >
+      <TransactionThumb item={item} size={36} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt bold numberOfLines={1}>
+          {item.label || item.description}
+        </Txt>
+        <Txt size={12} muted numberOfLines={1}>
+          <Txt size={12} style={{ color: inkOn(categoryColor, isDark) }}>
+            {item.category?.name || "Uncategorized"}
+          </Txt>
+          {[fmtDate(item.date, false), extra].filter(Boolean).map((part) => ` · ${part}`).join("")}
+        </Txt>
+      </View>
+      <Txt mono size={14} tone={amountIn > 0 ? "green" : undefined}>
+        {amountIn > 0 ? `+${money(amountIn, currency)}` : `-${money(amountOut, currency)}`}
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -459,37 +570,58 @@ function DailyView({ data, currency, navigation }: any) {
   ].filter(Boolean);
   return (
     <>
-      <StatGrid>
+      <Card style={{ gap: 10 }}>
+        <Txt caps muted>
+          {fmtMonth(m.month)} so far · day {m.dayOfMonth} of {m.daysInMonth}
+        </Txt>
+        <Txt figure size={36} tone="red" numberOfLines={1} adjustsFontSizeToFit>
+          {money(m.spent, currency)}
+        </Txt>
+        {previous.hasData ? (
+          <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
+            <ChangeBadge value={m.change} previous={previous.spentSameDay} currency={currency} />
+            <Txt muted size={12}>
+              {sameDayLabel} ({money(previous.spentSameDay, currency)})
+            </Txt>
+          </View>
+        ) : (
+          <Txt muted size={13}>
+            Nothing last month to compare
+          </Txt>
+        )}
+        <WaitingLine waiting={waiting} currency={currency} onPress={openReview} />
+        <CompositionBar data={categories.map((c) => ({ key: c.key, label: c.name, value: c.spent, color: c.color }))} />
+      </Card>
+      <View style={{ flexDirection: "row", gap: 8 }}>
         <Stat
           label="Today"
           tone="red"
+          size={18}
+          style={{ minWidth: 0, padding: 12 }}
           value={money(m.todaySpent, currency)}
+          empty={m.todaySpent ? null : "Nothing yet today"}
           detail={`${fmtDate(m.today, false)}${waiting?.today?.count ? `\n+${money(waiting.today.amountOut, currency)} waiting` : ""}`}
         />
         <Stat
           label="This week"
           tone="red"
+          size={18}
+          style={{ minWidth: 0, padding: 12 }}
           value={money(m.weekSpent, currency)}
+          empty={m.weekSpent ? null : "Nothing yet this week"}
           detail={`Since ${fmtDate(m.weekStart, false)}${waiting?.week?.count ? `\n+${money(waiting.week.amountOut, currency)} waiting` : ""}`}
         />
-      </StatGrid>
-      <Card style={{ gap: 6 }}>
-        <Txt muted bold size={13}>
-          {fmtMonth(m.month)} so far · day {m.dayOfMonth} of {m.daysInMonth}
-        </Txt>
-        <Txt mono size={30} tone="red" numberOfLines={1} adjustsFontSizeToFit>
-          {money(m.spent, currency)}
-        </Txt>
-        <WaitingLine waiting={waiting} currency={currency} onPress={openReview} />
-        <Txt size={13} tone={previous.hasData ? changeTone(m.change) : undefined} muted={!previous.hasData}>
-          {previous.hasData
-            ? `${changeText(m.change, previous.spentSameDay, currency)} ${sameDayLabel} (${money(previous.spentSameDay, currency)})`
-            : "Nothing last month to compare"}
-        </Txt>
-        <Txt muted size={13}>
-          Income so far {money(m.income, currency)}
-        </Txt>
-      </Card>
+        <Stat
+          label="Income"
+          tone="green"
+          size={18}
+          style={{ minWidth: 0, padding: 12 }}
+          value={money(m.income, currency)}
+          empty={m.income ? null : "No income yet"}
+          detail="So far"
+        />
+      </View>
+      <AccountStrip accounts={m.accounts || []} currency={currency} month={fmtMonth(m.month, true).split(" ")[0]} />
       {items.length > 0 && (
         <Section title="Statements">
           <Group>{items}</Group>
@@ -504,29 +636,34 @@ function DailyView({ data, currency, navigation }: any) {
         >
           <Card style={{ gap: 14 }}>
             {categories.slice(0, 8).map((c) => (
-              <View key={c.key} style={{ gap: 6 }}>
-                <View style={styles.between}>
-                  <View style={[styles.row, { gap: 8, flex: 1 }]}>
-                    <Dot color={c.color} />
+              <View key={c.key} style={[styles.row, { gap: 12, alignItems: "flex-start" }]}>
+                <IconBubble icon={categoryIonicon(c)} color={c.color} size={34} />
+                <View style={{ gap: 6, flex: 1 }}>
+                  <View style={styles.between}>
                     <Txt numberOfLines={1} style={{ flex: 1 }}>
                       {c.name}
                     </Txt>
+                    <Txt mono size={14}>
+                      {money(c.spent, currency)}
+                      {c.previousTotal ? ` / ${money(c.previousTotal, currency)}` : ""}
+                    </Txt>
                   </View>
-                  <Txt mono size={14}>
-                    {money(c.spent, currency)}
-                    {c.previousTotal ? ` / ${money(c.previousTotal, currency)}` : ""}
+                  {c.previousTotal > 0 && (
+                    <TickBar
+                      spent={c.spent}
+                      total={c.previousTotal}
+                      tick={previous.hasData ? c.previousSameDay : null}
+                      color={c.spent > c.previousTotal ? colors.red : c.color}
+                    />
+                  )}
+                  <Txt muted size={12}>
+                    {previous.hasData
+                      ? c.previousSameDay
+                        ? `${changeText(c.spent - c.previousSameDay, c.previousSameDay, currency)} ${sameDayLabel}`
+                        : `Nothing by ${fmtDate(previous.sameDay, false)}`
+                      : plural(c.transactionCount, "transaction")}
                   </Txt>
                 </View>
-                {c.previousTotal > 0 && (
-                  <Progress value={c.spent / c.previousTotal} color={c.spent > c.previousTotal ? colors.red : c.color} height={6} />
-                )}
-                <Txt muted size={12}>
-                  {previous.hasData
-                    ? c.previousSameDay
-                      ? `${changeText(c.spent - c.previousSameDay, c.previousSameDay, currency)} ${sameDayLabel}`
-                      : `Nothing by ${fmtDate(previous.sameDay, false)}`
-                    : plural(c.transactionCount, "transaction")}
-                </Txt>
               </View>
             ))}
             {categories.length > 8 && (
@@ -540,22 +677,14 @@ function DailyView({ data, currency, navigation }: any) {
       <Section title="Latest" action="See all" onAction={() => navigation.navigate("Transactions")}>
         <Group>
           {data.recent.length === 0 && <Empty title="No reviewed entries yet" />}
-          {data.recent.slice(0, 8).map((item: any) => {
-            const amountIn = Number(item.originalAmountIn ?? item.amountIn) || 0;
-            const amountOut = Number(item.originalAmountOut ?? item.amountOut) || 0;
-            return (
-              <ListItem
-                key={item.id}
-                title={item.label || item.description}
-                subtitle={[fmtDate(item.date, false), item.category?.name || "Uncategorized", item.card ? cardDisplay(item.card) : item.account?.name]
-                  .filter(Boolean)
-                  .join(" · ")}
-                value={amountIn > 0 ? `+${money(amountIn, currency)}` : `-${money(amountOut, currency)}`}
-                valueTone={amountIn > 0 ? "green" : undefined}
-                onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
-              />
-            );
-          })}
+          {data.recent.slice(0, 8).map((item: any) => (
+            <LatestRow
+              key={item.id}
+              item={item}
+              currency={currency}
+              onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
+            />
+          ))}
         </Group>
       </Section>
     </>

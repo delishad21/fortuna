@@ -19,6 +19,7 @@ import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { DMSans_400Regular } from "@expo-google-fonts/dm-sans/400Regular";
 import { DMSans_600SemiBold } from "@expo-google-fonts/dm-sans/600SemiBold";
+import { Montserrat_600SemiBold } from "@expo-google-fonts/montserrat/600SemiBold";
 import { Montserrat_700Bold } from "@expo-google-fonts/montserrat/700Bold";
 import { Montserrat_800ExtraBold } from "@expo-google-fonts/montserrat/800ExtraBold";
 import { DMMono_400Regular } from "@expo-google-fonts/dm-mono/400Regular";
@@ -364,6 +365,7 @@ export default function App() {
   const [loaded, error] = useFonts({
     DMSans_400Regular,
     DMSans_600SemiBold,
+    Montserrat_600SemiBold,
     Montserrat_700Bold,
     Montserrat_800ExtraBold,
     DMMono_400Regular,

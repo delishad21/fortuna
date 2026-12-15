@@ -34,6 +34,7 @@ import {
 } from "react-native-safe-area-context";
 import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
+import { inkOn, tintHex } from "../../frontend/shared/tint";
 
 const light = {
   bg: "#F3F4F6",
@@ -43,6 +44,10 @@ const light = {
   muted: "#6B7280",
   faint: "#9CA3AF",
   line: "#E6EBF1",
+  /** Inset areas: tab tracks, bar tracks. */
+  inset: "#E5E7EB",
+  /** Top edge of a card (dark mode's 1px highlight; the line colour in light). */
+  highlight: "#E6EBF1",
   purple: "#5750F1",
   tint: "#EEEDFF",
   green: "#22AD5C",
@@ -63,6 +68,8 @@ const dark: typeof light = {
   muted: "#A9B4C4",
   faint: "#6B7686",
   line: "#1A2432",
+  inset: "#1C2A3C",
+  highlight: "rgba(255,255,255,0.07)",
   purple: "#9A91FF",
   tint: "#201C43",
   green: "#34D399",
@@ -144,15 +151,10 @@ export const styles = StyleSheet.create({
   stack: { gap: 16 },
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   card: {
-    borderRadius: 8,
+    borderRadius: 12,
     padding: 16,
     gap: 12,
     borderWidth: 1,
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
   },
   title: {
     fontFamily: "DMSans_600SemiBold",
@@ -178,11 +180,16 @@ export function Txt({
   size = 15,
   bold = false,
   mono = false,
+  figure = false,
+  caps = false,
   tone,
   style,
   ...props
 }: any) {
   const { colors } = useTheme();
+  // figure: Montserrat 600 with tabular digits, for the big numbers.
+  // caps: the 11px uppercase label over a figure.
+  const font = figure ? "Montserrat_600SemiBold" : mono || bold || caps ? "DMSans_600SemiBold" : "DMSans_400Regular";
   return (
     <Text
       {...props}
@@ -194,10 +201,11 @@ export function Txt({
             : muted
               ? colors.muted
               : colors.text,
-          fontSize: size,
-          lineHeight: Math.round(size * 1.4),
-          fontFamily: mono || bold ? "DMSans_600SemiBold" : "DMSans_400Regular",
-          ...(mono ? { fontVariant: ["tabular-nums" as const] } : {}),
+          fontSize: caps ? 11 : size,
+          lineHeight: figure ? Math.round(size * 1.15) : caps ? 16 : Math.round(size * 1.4),
+          fontFamily: font,
+          ...(mono || figure ? { fontVariant: ["tabular-nums" as const] } : {}),
+          ...(caps ? { textTransform: "uppercase" as const, letterSpacing: 0.88 } : {}),
         },
         style,
       ]}
@@ -206,11 +214,25 @@ export function Txt({
     </Text>
   );
 }
+/**
+ * Card depth: a soft two-layer shadow in light mode (approximated by one, as
+ * native shadows have one layer), a 1px top highlight and a deeper shadow in
+ * dark mode.
+ */
+export const cardDepth = (colors: Colors, isDark: boolean) => ({
+  borderColor: colors.line,
+  borderTopColor: colors.highlight,
+  shadowColor: isDark ? "#000" : "#111928",
+  shadowOpacity: isDark ? 0.35 : 0.07,
+  shadowRadius: isDark ? 24 : 12,
+  shadowOffset: { width: 0, height: isDark ? 8 : 4 },
+  elevation: isDark ? 4 : 2,
+});
 export function Card({ children, style, onPress, accessibilityLabel }: any) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const base = [
     styles.card,
-    { backgroundColor: colors.card, borderColor: colors.line },
+    { backgroundColor: colors.card, ...cardDepth(colors, isDark) },
     style,
   ];
   if (onPress)
@@ -262,7 +284,8 @@ export function Button({
         ? colors.red
         : colors.text
       : "#FFFFFF";
-  const bg = ghost ? "transparent" : secondary ? colors.card : danger ? colors.red : BRAND;
+  // One button system: primary filled, secondary outlined, ghost.
+  const bg = ghost || secondary ? "transparent" : danger ? colors.red : BRAND;
   return (
     <Pressable
       accessibilityRole="button"
@@ -1058,54 +1081,54 @@ export function Segmented({
   return (
     <View
       accessibilityRole="tablist"
-      style={{
-        flexDirection: "row",
-        backgroundColor: colors.line,
-        borderRadius: 8,
-        padding: 3,
-      }}
+      style={segmentedTrack(colors)}
     >
-      {values.map((v) => {
-        const on = v === value;
-        return (
-          <Pressable
-            key={v}
-            accessibilityRole="button"
-            accessibilityLabel={labels?.[v] || v}
-            accessibilityState={{ selected: on }}
-            onPress={() => {
-              tap();
-              onChange(v);
-            }}
-            style={{
-              flex: 1,
-              paddingVertical: 7,
-              borderRadius: 6,
-              alignItems: "center",
-              backgroundColor: on ? colors.card : "transparent",
-              ...(on
-                ? {
-                    shadowColor: "#000",
-                    shadowOpacity: 0.08,
-                    shadowRadius: 4,
-                    shadowOffset: { width: 0, height: 1 },
-                    elevation: 1,
-                  }
-                : {}),
-            }}
-          >
-            <Txt
-              bold
-              size={13}
-              numberOfLines={1}
-              style={{ color: on ? colors.text : colors.muted }}
-            >
-              {labels?.[v] || v}
-            </Txt>
-          </Pressable>
-        );
-      })}
+      {values.map((v) => (
+        <SegmentedItem
+          key={v}
+          label={labels?.[v] || v}
+          on={v === value}
+          onPress={() => onChange(v)}
+          style={{ flex: 1 }}
+        />
+      ))}
     </View>
+  );
+}
+/** The one segmented style (Tabs and Segmented): an inset track, the active item filled in primary. */
+const segmentedTrack = (colors: Colors) => ({
+  flexDirection: "row" as const,
+  backgroundColor: colors.inset,
+  borderRadius: 10,
+  padding: 3,
+  gap: 3,
+});
+function SegmentedItem({ label, on, onPress, style }: { label: string; on: boolean; onPress: () => void; style?: any }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: on }}
+      onPress={() => {
+        tap();
+        onPress();
+      }}
+      style={[
+        {
+          paddingVertical: 7,
+          paddingHorizontal: 12,
+          borderRadius: 7,
+          alignItems: "center",
+          backgroundColor: on ? BRAND : "transparent",
+        },
+        style,
+      ]}
+    >
+      <Txt bold size={13} numberOfLines={1} style={{ color: on ? "#FFFFFF" : colors.muted }}>
+        {label}
+      </Txt>
+    </Pressable>
   );
 }
 export function Screen({
@@ -1185,32 +1208,10 @@ export function Tabs({
 }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderColor: colors.line, gap: 20 }}>
-      {values.map((v) => {
-        const on = v === value;
-        return (
-          <Pressable
-            key={v}
-            accessibilityRole="button"
-            accessibilityLabel={labels?.[v] || v}
-            accessibilityState={{ selected: on }}
-            onPress={() => {
-              tap();
-              onChange(v);
-            }}
-            style={{
-              paddingVertical: 10,
-              marginBottom: -1,
-              borderBottomWidth: 2,
-              borderColor: on ? colors.purple : "transparent",
-            }}
-          >
-            <Txt bold size={14} style={{ color: on ? colors.purple : colors.muted }}>
-              {labels?.[v] || v}
-            </Txt>
-          </Pressable>
-        );
-      })}
+    <View style={[segmentedTrack(colors), { alignSelf: "flex-start", maxWidth: "100%" }]}>
+      {values.map((v) => (
+        <SegmentedItem key={v} label={labels?.[v] || v} on={v === value} onPress={() => onChange(v)} />
+      ))}
     </View>
   );
 }
@@ -1274,16 +1275,16 @@ export function Section({
 }
 /** Card holding stacked rows separated by hairlines. */
 export function Group({ children, style }: any) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const items = React.Children.toArray(children).filter(Boolean);
   if (!items.length) return null;
   return (
     <View
       style={[
         {
-          borderRadius: 8,
+          borderRadius: 12,
           borderWidth: 1,
-          borderColor: colors.line,
+          ...cardDepth(colors, isDark),
           backgroundColor: colors.card,
           overflow: "hidden",
         },
@@ -1318,16 +1319,17 @@ export function IconBubble({
   size?: number;
   text?: string;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const t = toneColors(colors, tone);
-  const fg = color || t.fg;
+  // A colour tile: the colour at 16%, the icon deeper in light mode for light colours.
+  const fg = color ? inkOn(color, isDark) : t.fg;
   return (
     <View
       style={{
         width: size,
         height: size,
-        borderRadius: 8,
-        backgroundColor: color ? `${color}22` : t.bg,
+        borderRadius: Math.round(size * 0.25),
+        backgroundColor: color ? tintHex(color) : t.bg,
         alignItems: "center",
         justifyContent: "center",
       }}
@@ -1530,28 +1532,41 @@ export function Stat({
   tone,
   detail,
   onPress,
+  empty,
+  size = 20,
+  style,
 }: {
   label: string;
   value: string;
   tone?: Tone;
   detail?: string;
   onPress?: () => void;
+  /** Shown instead of the figure when there's nothing yet ("Nothing yet today"). */
+  empty?: string | null;
+  size?: number;
+  style?: any;
 }) {
   const { colors } = useTheme();
   return (
-    <Card onPress={onPress} accessibilityLabel={label} style={{ flex: 1, minWidth: "45%", gap: 6 }}>
-      <Txt muted size={13} bold numberOfLines={1}>
+    <Card onPress={onPress} accessibilityLabel={label} style={[{ flex: 1, minWidth: "45%", gap: 6 }, style]}>
+      <Txt caps muted numberOfLines={1}>
         {label}
       </Txt>
-      <Txt
-        mono
-        size={20}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        style={{ color: tone && tone !== "purple" ? toneColors(colors, tone).fg : colors.text }}
-      >
-        {value}
-      </Txt>
+      {empty ? (
+        <Txt muted bold size={13} style={{ minHeight: Math.round(size * 1.15) }}>
+          {empty}
+        </Txt>
+      ) : (
+        <Txt
+          figure
+          size={size}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ color: tone && tone !== "purple" ? toneColors(colors, tone).fg : colors.text }}
+        >
+          {value}
+        </Txt>
+      )}
       {!!detail && (
         <Txt muted size={12} numberOfLines={2}>
           {detail}
@@ -1625,6 +1640,44 @@ export function Progress({
           backgroundColor: color || colors.purple,
         }}
       />
+    </View>
+  );
+}
+/** One bar split by share (a month's categories in their colours), with a legend of the largest few. */
+export function CompositionBar({
+  data,
+  legend = 4,
+}: {
+  data: Array<{ key: string; label: string; value: number; color?: string | null }>;
+  legend?: number;
+}) {
+  const { colors } = useTheme();
+  const shown = data.filter((d) => d.value > 0);
+  const total = shown.reduce((sum, d) => sum + d.value, 0);
+  if (!total) return null;
+  const share = (value: number) => Math.round((value / total) * 100);
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", height: 10, gap: 2, borderRadius: 5, overflow: "hidden", backgroundColor: colors.inset }}>
+        {shown.map((d) => (
+          <View key={d.key} style={{ flexGrow: d.value, flexBasis: 0, minWidth: 3, backgroundColor: d.color || colors.faint }} />
+        ))}
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 }}>
+        {shown.slice(0, legend).map((d) => (
+          <View key={d.key} style={[styles.row, { gap: 5 }]}>
+            <Dot color={d.color || colors.faint} size={7} />
+            <Txt muted size={12}>
+              {d.label} {share(d.value)}%
+            </Txt>
+          </View>
+        ))}
+        {shown.length > legend && (
+          <Txt muted size={12}>
+            {shown.length - legend} more
+          </Txt>
+        )}
+      </View>
     </View>
   );
 }

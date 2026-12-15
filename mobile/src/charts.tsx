@@ -111,7 +111,7 @@ export function ColumnChart({
                 y1={height * f}
                 y2={height * f}
                 stroke={colors.line}
-                strokeDasharray="3 5"
+                strokeWidth={1}
               />
             ))}
             {data.map((d, i) => {
