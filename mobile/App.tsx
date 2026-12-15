@@ -27,7 +27,6 @@ import { ReviewScreen } from "./src/review";
 import { BRAND, Button, Form, styles, ThemeProvider, Txt, useTheme } from "./src/ui";
 import { HomeScreen, AnalyticsScreen } from "./src/home";
 import { AccountsScreen, AccountScreen } from "./src/accounts";
-import { SourcesScreen } from "./src/sources";
 import { EmailScreen } from "./src/email";
 import { SimplyGoScreen } from "./src/simplygo";
 import { InstructionsScreen } from "./src/instructions";
@@ -74,7 +73,6 @@ import {
 } from "./src/settings";
 import {
   SettingsScreen,
-  AccountsSettingsScreen,
   CategoriesSettingsScreen,
   RulesSettingsScreen,
   ConnectionsSettingsScreen,
@@ -261,7 +259,7 @@ function Login() {
 }
 const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Settings: [SettingsScreen, "Settings"],
-  SettingsAccounts: [AccountsSettingsScreen, sectionTitle("accounts")],
+  SettingsAccounts: [AccountsScreen, sectionTitle("accounts")],
   SettingsCategories: [CategoriesSettingsScreen, sectionTitle("categories")],
   SettingsRules: [RulesSettingsScreen, sectionTitle("rules")],
   SettingsConnections: [ConnectionsSettingsScreen, sectionTitle("connections")],
@@ -302,9 +300,7 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Password: [PasswordScreen, "Password"],
   Workflow: [WorkflowScreen, "How you use Fortuna"],
   SpendingTotals: [SpendingTotalsScreen, "Spending totals"],
-  Accounts: [AccountsScreen, "Accounts"],
   Account: [AccountScreen, "Account"],
-  Sources: [SourcesScreen, "Sources"],
   Email: [EmailScreen, "Email"],
   SimplyGo: [SimplyGoScreen, "SimplyGo"],
   Instructions: [InstructionsScreen, "Instructions"],

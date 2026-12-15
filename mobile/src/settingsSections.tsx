@@ -50,23 +50,6 @@ export function SettingsScreen({ navigation }: any) {
   );
 }
 
-/** Settings › Accounts & cards. */
-export function AccountsSettingsScreen({ navigation }: any) {
-  return (
-    <Screen>
-      <Group>
-        <ListItem icon="card-outline" title="Accounts" subtitle="Accounts, cards and statement identifiers" onPress={() => navigation.navigate("Accounts")} />
-        <ListItem
-          icon="notifications-outline"
-          title="Sources"
-          subtitle="Bank app notifications and alert emails the assistant watches"
-          onPress={() => navigation.navigate("Sources")}
-        />
-      </Group>
-    </Screen>
-  );
-}
-
 /** Settings › Categories. */
 export function CategoriesSettingsScreen({ navigation }: any) {
   return (
