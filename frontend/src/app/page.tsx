@@ -57,7 +57,7 @@ function ProductPreview() {
             </div>
           </div>
           <div className="space-y-2.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-dark-5 dark:text-dark-6">
+            <p className="text-[11px] font-semibold text-dark-5 dark:text-dark-6">
               Recent transactions
             </p>
             {previewRows.map((row) => (

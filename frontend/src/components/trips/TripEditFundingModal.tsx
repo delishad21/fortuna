@@ -77,12 +77,12 @@ export function TripEditFundingModal({
       >
         <div className="px-6 py-4 border-b border-stroke dark:border-dark-3">
           <h3 className="text-lg font-semibold text-dark dark:text-white">
-            Edit Funding
+            Edit funding
           </h3>
         </div>
         <div className="p-6 space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Destination wallet
             </label>
             <Select
@@ -109,7 +109,7 @@ export function TripEditFundingModal({
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Source currency
               </label>
               <TextInput
@@ -125,7 +125,7 @@ export function TripEditFundingModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Source amount
               </label>
               <NumberInput
@@ -143,7 +143,7 @@ export function TripEditFundingModal({
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Destination currency
               </label>
               <TextInput
@@ -159,7 +159,7 @@ export function TripEditFundingModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Destination amount
               </label>
               <NumberInput
@@ -197,7 +197,7 @@ export function TripEditFundingModal({
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 FX rate
               </label>
               <NumberInput
@@ -213,7 +213,7 @@ export function TripEditFundingModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Fee amount
               </label>
               <NumberInput
@@ -228,7 +228,7 @@ export function TripEditFundingModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Fee currency
               </label>
               <Select
@@ -263,7 +263,7 @@ export function TripEditFundingModal({
           </div>
           {showBaseAmount && (
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Base amount ({base})
               </label>
               <NumberInput
@@ -287,7 +287,7 @@ export function TripEditFundingModal({
             Cancel
           </Button>
           <Button variant="primary" onClick={onSave} disabled={isBusy}>
-            {isBusy ? "Saving..." : "Save Changes"}
+            {isBusy ? "Saving..." : "Save changes"}
           </Button>
         </div>
       </div>

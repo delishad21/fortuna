@@ -46,7 +46,7 @@ export function AddCategoryModal({
             </div>
             <div>
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                {tripOnly ? "Add trip-only category" : "Add New Category"}
+                {tripOnly ? "Add trip-only category" : "Add new category"}
               </h3>
               <p className="text-sm text-dark-5 dark:text-dark-6">
                 Create a new category with a custom color.
@@ -57,7 +57,7 @@ export function AddCategoryModal({
 
         <div className="px-6 py-4 space-y-4">
           <div className="flex flex-col gap-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
               Category
             </label>
             <div className="flex items-center gap-3">
@@ -83,7 +83,7 @@ export function AddCategoryModal({
             Cancel
           </Button>
           <Button variant="primary" onClick={handleSubmit} disabled={!name.trim()}>
-            Add Category
+            Add category
           </Button>
         </div>
       </div>

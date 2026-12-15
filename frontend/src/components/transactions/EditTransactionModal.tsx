@@ -338,7 +338,7 @@ export function EditTransactionModal({
         {/* Header */}
         <div className="sticky top-0 bg-white dark:bg-dark-2 border-b border-stroke dark:border-dark-3 px-6 py-4 flex items-center justify-between z-10">
           <h2 className="text-xl font-semibold text-dark dark:text-white">
-            Edit Transaction
+            Edit transaction
           </h2>
           <button
             onClick={onClose}
@@ -535,7 +535,7 @@ export function EditTransactionModal({
           {/* Account Identifier */}
           <div>
             <label className="block text-sm font-medium text-dark dark:text-white mb-2">
-              Account Identifier
+              Account identifier
             </label>
             <AccountIdentifierSelect
               value={formData.accountIdentifier || ""}
@@ -641,7 +641,7 @@ export function EditTransactionModal({
           {additionalMetadata.length > 0 && (
             <div>
               <label className="block text-sm font-medium text-dark dark:text-white mb-2">
-                Additional Details
+                Additional details
               </label>
               <div className="px-4 py-3 bg-gray-2 dark:bg-dark-3 rounded-lg">
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
@@ -677,7 +677,7 @@ export function EditTransactionModal({
                 Saving...
               </>
             ) : (
-              "Save Changes"
+              "Save changes"
             )}
           </Button>
         </div>
@@ -711,7 +711,7 @@ export function EditTransactionModal({
         isOpen={showSplitWarning}
         onClose={() => setShowSplitWarning(false)}
         type="warning"
-        title="Cannot Split Reimbursement"
+        title="Cannot split a reimbursement"
         message="Reimbursement transactions cannot be split. To split this transaction, first remove the reimbursements, then redo the reimbursements on the split transactions."
       />
     </div>

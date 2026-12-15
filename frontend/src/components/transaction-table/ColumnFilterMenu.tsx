@@ -244,7 +244,7 @@ export function ColumnFilterMenu({
           >
             <div className="flex items-center justify-between border-b border-stroke px-3 py-2 dark:border-dark-3">
               <p
-                className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6"
+                className="text-xs font-semibold text-dark-5 dark:text-dark-6"
               >
                 {columnLabel}
               </p>
@@ -260,7 +260,7 @@ export function ColumnFilterMenu({
 
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="p-2">
-                <p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <p className="px-1 pb-1 text-[11px] font-semibold text-dark-5 dark:text-dark-6">
                   Sort
                 </p>
                 <div className="space-y-0.5">
@@ -341,7 +341,7 @@ export function ColumnFilterMenu({
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+    <p className="px-1 pb-1.5 text-[11px] font-semibold text-dark-5 dark:text-dark-6">
       {children}
     </p>
   );
@@ -475,7 +475,7 @@ export function CategoryChecklistFilter({
   return (
     <div>
       <div className="flex items-center justify-between px-1 pb-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+        <p className="text-[11px] font-semibold text-dark-5 dark:text-dark-6">
           Show categories
         </p>
         <div className="flex items-center gap-2 text-xs">

@@ -105,7 +105,7 @@ function MetricCard({
           {icon}
         </div>
         <div>
-          <p className="text-xs font-semibold uppercase text-dark-5 dark:text-dark-6">{label}</p>
+          <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">{label}</p>
           <p className={`mt-1 text-2xl font-bold ${toneClass}`}>{value}</p>
         </div>
       </CardContent>

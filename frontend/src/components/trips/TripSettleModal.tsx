@@ -196,7 +196,7 @@ export function TripSettleModal({
           {!isLoading && settlements.length > 0 && (
             <>
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Settlement
                 </label>
                 <Select
@@ -219,7 +219,7 @@ export function TripSettleModal({
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <div className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                   What it pays off
                 </div>
                 {ious.length === 0 && (

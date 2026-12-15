@@ -170,7 +170,7 @@ export function TripWalletCashCard({
 
         <div className="grid gap-3 md:grid-cols-[minmax(0,220px)_auto] md:items-end">
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Counted ({summary.currency})
             </label>
             <NumberInput
@@ -231,7 +231,7 @@ export function TripWalletCashCard({
             {picked && (
               <div className="grid gap-3 md:grid-cols-[minmax(0,220px)_auto] md:items-end">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     {summary.currency} out of the wallet
                   </label>
                   <NumberInput

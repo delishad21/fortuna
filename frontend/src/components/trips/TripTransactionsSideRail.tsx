@@ -59,7 +59,7 @@ export function TripTransactionsSideRail({
                       </span>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dark-5 dark:border-dark-3 dark:text-dark-6">
+                  <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold text-dark-5 dark:border-dark-3 dark:text-dark-6">
                     {wallet.currency}
                   </span>
                 </div>

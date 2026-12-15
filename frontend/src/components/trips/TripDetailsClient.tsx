@@ -72,15 +72,15 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
 
   const handleSave = async () => {
     if (!form.name.trim()) {
-      showModal("warning", "Name Required", "Trip name cannot be empty.");
+      showModal("warning", "Name required", "Trip name cannot be empty.");
       return;
     }
     if (!form.startDate) {
-      showModal("warning", "Start Date Required", "Start date is required.");
+      showModal("warning", "Start date required", "Start date is required.");
       return;
     }
     if (form.endDate && form.endDate < form.startDate) {
-      showModal("warning", "Check Dates", "End date can't be before the start date.");
+      showModal("warning", "Check dates", "End date can't be before the start date.");
       return;
     }
 
@@ -105,7 +105,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
     } catch (error) {
       showModal(
         "error",
-        "Save Failed",
+        "Save failed",
         error instanceof Error ? error.message : "Could not update trip.",
       );
     } finally {
@@ -123,7 +123,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error ? error.message : "Could not delete trip.",
       );
       setIsDeleting(false);
@@ -140,7 +140,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
       <div className="rounded-lg border border-stroke bg-white p-5 dark:border-dark-3 dark:bg-dark-2">
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Trip name
             </label>
             <TextInput
@@ -151,7 +151,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Start date
             </label>
             <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -166,7 +166,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               End date
             </label>
             <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -181,7 +181,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Status
             </label>
             <Select
@@ -194,7 +194,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Cover photo
             </label>
             <div className={`flex items-center gap-2 ${sharedLocked ? "pointer-events-none opacity-50" : ""}`}>
@@ -226,7 +226,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Notes
             </label>
             <textarea
@@ -247,12 +247,12 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
             onClick={() => setShowDeleteConfirm(true)}
             disabled={isSaving || isDeleting}
           >
-            Delete Trip
+            Delete trip
           </Button>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="primary" onClick={handleSave} disabled={isSaving || isDeleting}>
-            {isSaving ? "Saving..." : "Save Changes"}
+            {isSaving ? "Saving..." : "Save changes"}
           </Button>
         </div>
       </div>
@@ -263,7 +263,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
         type="warning"
         title="Delete Trip?"
         message="This will remove the trip and all linked trip wallets, fundings, and trip transactions. This action cannot be undone."
-        confirmText={isDeleting ? "Deleting..." : "Delete Trip"}
+        confirmText={isDeleting ? "Deleting..." : "Delete trip"}
         cancelText="Cancel"
         onConfirm={() => {
           void handleDelete();

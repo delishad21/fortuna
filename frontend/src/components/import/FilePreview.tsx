@@ -46,8 +46,8 @@ export function FilePreview({ file }: FilePreviewProps) {
       <div className="flex flex-col h-full">
         <div className="flex items-center gap-2 mb-4">
           <FileText className="h-4 w-4 text-primary" />
-          <h4 className="font-sans text-sm font-semibold text-dark dark:text-white uppercase tracking-wide">
-            File Preview
+          <h4 className="font-sans text-sm font-semibold text-dark dark:text-white">
+            File preview
           </h4>
         </div>
         <div className="flex-1 flex items-center justify-center rounded-lg border-2 border-dashed border-stroke dark:border-dark-3 min-h-[500px]">
@@ -73,8 +73,8 @@ export function FilePreview({ file }: FilePreviewProps) {
         ) : (
           <Table className="h-4 w-4 text-primary" />
         )}
-        <h4 className="font-sans text-sm font-semibold text-dark dark:text-white uppercase tracking-wide">
-          File Preview
+        <h4 className="font-sans text-sm font-semibold text-dark dark:text-white">
+          File preview
         </h4>
       </div>
 

@@ -281,7 +281,7 @@ function TransactionTableComponent({
               ]),
           {
             id: "__funding_in__",
-            name: "Funding In",
+            name: "Funding in",
             color: "#22c55e",
           },
         ],
@@ -965,8 +965,8 @@ function TransactionTableComponent({
                 suggestedValue?: string,
               ) => (
                 <div className="space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-primary">
-                    Applied Rule
+                  <div className="text-[11px] font-semibold text-primary">
+                    Applied rule
                   </div>
                   {hasSuggestionMetadata && (
                     <>

@@ -337,7 +337,7 @@ export function TripWalletsManagementClient({
     router.refresh();
     showModal(
       "success",
-      "Money Carried Over",
+      "Money carried over",
       `Carried over ${createdCount} ${createdCount === 1 ? "wallet" : "wallets"}.`,
     );
   };
@@ -359,7 +359,7 @@ export function TripWalletsManagementClient({
     } catch (error) {
       showModal(
         "error",
-        "Search Failed",
+        "Search failed",
         error instanceof Error ? error.message : "Failed to fetch bank transactions.",
       );
     } finally {
@@ -395,12 +395,12 @@ export function TripWalletsManagementClient({
   const handleAddFundingFromBank = async () => {
     if (!selectedWallet) return;
     if (!selectedSource) {
-      showModal("warning", "Select Transaction", "Please select one bank transaction.");
+      showModal("warning", "Select transaction", "Please select one bank transaction.");
       return;
     }
     const sourceAmount = Number(topupForm.sourceAmount || 0);
     if (!(sourceAmount > 0)) {
-      showModal("warning", "Invalid Source Amount", "Source amount must be > 0.");
+      showModal("warning", "Invalid source amount", "Source amount must be > 0.");
       return;
     }
     let destinationAmount = Number(topupForm.destinationAmount || 0);
@@ -409,7 +409,7 @@ export function TripWalletsManagementClient({
       if (!(destinationAmount > 0)) {
         showModal(
           "warning",
-          "Invalid Destination Amount",
+          "Invalid destination amount",
           "Destination amount must be > 0 in amount mode.",
         );
         return;
@@ -421,14 +421,14 @@ export function TripWalletsManagementClient({
           : sourceAmount / destinationAmount;
     } else {
       if (!(fxRate > 0)) {
-        showModal("warning", "Invalid FX Rate", "FX rate must be > 0 in FX mode.");
+        showModal("warning", "Invalid FX rate", "FX rate must be > 0 in FX mode.");
         return;
       }
       destinationAmount = sourceAmount / fxRate;
     }
     const feeAmount = topupForm.feeAmount ? Number(topupForm.feeAmount) : null;
     if (feeAmount !== null && !(feeAmount >= 0)) {
-      showModal("warning", "Invalid Fee", "Fee must be zero or positive.");
+      showModal("warning", "Invalid fee", "Fee must be zero or positive.");
       return;
     }
 
@@ -465,13 +465,13 @@ export function TripWalletsManagementClient({
       setSelectedSourceIds(new Set());
       showModal(
         "success",
-        "Funding Added",
+        "Funding added",
         "Wallet funding added and wallet entries recalculated with weighted FX.",
       );
     } catch (error) {
       showModal(
         "error",
-        "Add Funding Failed",
+        "Add funding failed",
         error instanceof Error ? error.message : "Failed to add wallet funding.",
       );
     } finally {
@@ -495,13 +495,13 @@ export function TripWalletsManagementClient({
       await refreshWalletData(selectedWallet.id);
       showModal(
         "success",
-        "Wallet Recalculated",
+        "Wallet recalculated",
         `Updated ${result.updatedCount} wallet outflow entries at FX ${result.fxRate.toFixed(6)}.`,
       );
     } catch (error) {
       showModal(
         "error",
-        "Recalculation Failed",
+        "Recalculation failed",
         error instanceof Error
           ? error.message
           : "Failed to recalculate wallet entries.",
@@ -587,7 +587,7 @@ export function TripWalletsManagementClient({
       if (baseAmount !== null && !(baseAmount > 0)) {
         showModal(
           "warning",
-          "Invalid Base Amount",
+          "Invalid base amount",
           `Base amount (${baseCurrency}) must be > 0.`,
         );
         return;
@@ -626,11 +626,11 @@ export function TripWalletsManagementClient({
       );
       setIsEditFundingModalOpen(false);
       setEditingFundingId("");
-      showModal("success", "Funding Updated", "Funding details updated.");
+      showModal("success", "Funding updated", "Funding details updated.");
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Failed to update funding.",
       );
     } finally {
@@ -688,7 +688,7 @@ export function TripWalletsManagementClient({
                       {wallet.name}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dark-5 dark:border-dark-3 dark:text-dark-6">
+                  <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold text-dark-5 dark:border-dark-3 dark:text-dark-6">
                     {wallet.currency}
                   </span>
                 </div>
@@ -771,14 +771,14 @@ export function TripWalletsManagementClient({
                     variant="secondary"
                     onClick={() => setIsAddFromBankOpen(true)}
                   >
-                    Add Funding From Bank
+                    Add funding from bank
                   </Button>
                 </div>
 
                 <div className="grid gap-3 md:grid-cols-3">
                   <div className="rounded-lg border border-stroke px-3 py-2 dark:border-dark-3">
                     <div className="text-xs text-dark-5 dark:text-dark-6">
-                      Current Wallet Balance
+                      Current wallet balance
                     </div>
                     <div className="mt-1 text-sm font-semibold text-dark dark:text-white">
                       {selectedWalletSummary?.balances
@@ -803,7 +803,7 @@ export function TripWalletsManagementClient({
                   </div>
                   <div className="rounded-lg border border-stroke px-3 py-2 dark:border-dark-3">
                     <div className="text-xs text-dark-5 dark:text-dark-6">
-                      Intrinsic Base Value
+                      Intrinsic base value
                     </div>
                     <div className="mt-1 text-sm font-semibold text-dark dark:text-white">
                       {selectedWalletSummary?.intrinsicBaseValue !== null &&
@@ -840,7 +840,7 @@ export function TripWalletsManagementClient({
                     onClick={() => void handleRecalculateWallet()}
                     disabled={isBusy}
                   >
-                    Recalculate Wallet Outflows
+                    Recalculate wallet outflows
                   </Button>
                 </div>
               </CardContent>
@@ -879,7 +879,7 @@ export function TripWalletsManagementClient({
             <Card className="min-h-0">
               <CardContent className="p-4">
                 <h4 className="mb-3 text-sm font-semibold text-dark dark:text-white">
-                  Funding Rows Linked To Wallet
+                  Funding rows linked to wallet
                 </h4>
                 <div className="space-y-2 overflow-y-auto max-h-[calc(100vh-27rem)] pr-1">
                   {walletFundings.length === 0 && (
@@ -930,7 +930,7 @@ export function TripWalletsManagementClient({
             <Card className="min-h-0">
               <CardContent className="p-4">
                 <h4 className="mb-3 text-sm font-semibold text-dark dark:text-white">
-                  Wallet-linked Funding Out
+                  Wallet-linked Funding out
                 </h4>
                 <div className="space-y-2 overflow-y-auto max-h-[calc(100vh-27rem)] pr-1">
                   {walletOutflows.length === 0 && (
@@ -996,14 +996,14 @@ export function TripWalletsManagementClient({
           >
             <div className="border-b border-stroke px-6 py-4 dark:border-dark-3">
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                Add Wallet Funding From Bank
+                Add wallet funding from bank
               </h3>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
               <div className="h-[360px] overflow-hidden">
                 <ExistingTransactionsSelector
                   className="h-full"
-                  title="Bank Transactions (Outgoing only)"
+                  title="Bank transactions (outgoing only)"
                   searchPlaceholder="Search bank transactions..."
                   searchValue={sourceSearch}
                   onSearchValueChange={setSourceSearch}
@@ -1035,7 +1035,7 @@ export function TripWalletsManagementClient({
 
               <div className="grid gap-3 md:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Source amount ({trip.baseCurrency})
                   </label>
                   <NumberInput
@@ -1050,7 +1050,7 @@ export function TripWalletsManagementClient({
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Mode
                   </label>
                   <div className="flex items-center gap-4 h-11 rounded-lg border border-stroke bg-white px-3 dark:border-dark-3 dark:bg-dark-2">
@@ -1071,13 +1071,13 @@ export function TripWalletsManagementClient({
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Wallet currency
                   </label>
                   <TextInput value={selectedWallet?.currency || ""} disabled />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Destination amount
                   </label>
                   <NumberInput
@@ -1093,7 +1093,7 @@ export function TripWalletsManagementClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     FX rate
                   </label>
                   <NumberInput
@@ -1109,7 +1109,7 @@ export function TripWalletsManagementClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Fee amount
                   </label>
                   <NumberInput
@@ -1124,7 +1124,7 @@ export function TripWalletsManagementClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Fee currency
                   </label>
                   <Select

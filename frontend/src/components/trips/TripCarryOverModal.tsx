@@ -18,7 +18,7 @@ import { NumberInput } from "@/components/ui/NumberInput";
 import { Select } from "@/components/ui/Select";
 
 const labelClass =
-  "mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6";
+  "mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6";
 
 /** "¥12,340" or "SGD 113.20"; falls back to "12,340.00 XYZ" for unknown codes. */
 export function formatMoney(amount: number, currency: string) {

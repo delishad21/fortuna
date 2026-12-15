@@ -111,7 +111,7 @@ export function TransactionTableToolbar({
                 disabled={isImporting}
                 leftIcon={<CheckCircle className="h-4 w-4" />}
               >
-                {isImporting ? "Importing..." : "Import All"}
+                {isImporting ? "Importing..." : "Import all"}
               </Button>
             </div>
           ) : (

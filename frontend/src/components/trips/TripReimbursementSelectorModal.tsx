@@ -909,7 +909,7 @@ export function TripReimbursementSelectorModal({
             <Receipt className="h-6 w-6 text-green" />
             <div>
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                Trip Reimbursement Allocation
+                Trip reimbursement allocation
               </h3>
               <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">
                 Select reimbursed trip transactions and allocate amounts in base currency.
@@ -938,7 +938,7 @@ export function TripReimbursementSelectorModal({
                         : "text-dark-5 hover:bg-gray-1 dark:text-dark-6 dark:hover:bg-dark-3"
                     }`}
                   >
-                    Current Import
+                    Current import
                   </button>
                   <button
                     type="button"
@@ -949,7 +949,7 @@ export function TripReimbursementSelectorModal({
                         : "text-dark-5 hover:bg-gray-1 dark:text-dark-6 dark:hover:bg-dark-3"
                     }`}
                   >
-                    Existing Transactions
+                    Existing transactions
                   </button>
                 </div>
               </div>
@@ -1198,7 +1198,7 @@ export function TripReimbursementSelectorModal({
           <div className="flex min-h-0 flex-col rounded-lg border border-stroke dark:border-dark-3">
             <div className="border-b border-stroke p-3 dark:border-dark-3">
               <div className="text-sm font-semibold text-dark dark:text-white">
-                Reimbursement Summary
+                Reimbursement summary
               </div>
 
               <div className="mt-2 rounded-lg border border-stroke bg-gray-1/60 p-2 text-xs text-dark-5 dark:border-dark-3 dark:bg-dark-3/40 dark:text-dark-6">
@@ -1262,7 +1262,7 @@ export function TripReimbursementSelectorModal({
 
             <div className="border-b border-stroke p-3 dark:border-dark-3">
               <label className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">
-                Leftover Category (optional)
+                Leftover category (optional)
               </label>
               <CategorySelect
                 value={leftoverCategoryId}

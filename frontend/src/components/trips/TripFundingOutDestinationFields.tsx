@@ -26,7 +26,7 @@ interface TripFundingOutDestinationFieldsProps {
 }
 
 const labelClassName =
-  "mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6";
+  "mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6";
 
 export function TripFundingOutDestinationFields({
   value,

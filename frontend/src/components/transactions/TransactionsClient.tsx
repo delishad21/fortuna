@@ -426,14 +426,14 @@ export function TransactionsClient({
       setModalState({
         isOpen: true,
         type: "success",
-        title: "Transaction Split",
+        title: "Transaction split",
         message: "Transaction split successfully",
       });
     } catch (error) {
       setModalState({
         isOpen: true,
         type: "error",
-        title: "Split Failed",
+        title: "Split failed",
         message:
           error instanceof Error
             ? error.message
@@ -463,7 +463,7 @@ export function TransactionsClient({
     setModalState({
       isOpen: true,
       type: "info",
-      title: "Add Account",
+      title: "Add account",
       message: "Account creation feature coming soon!",
     });
   };
@@ -486,7 +486,7 @@ export function TransactionsClient({
     setModalState({
       isOpen: true,
       type: "warning",
-      title: "Delete Transaction",
+      title: "Delete transaction",
       message:
         "Are you sure you want to delete this transaction? This action cannot be undone.",
       onConfirm: async () => {
@@ -524,7 +524,7 @@ export function TransactionsClient({
     setModalState({
       isOpen: true,
       type: "warning",
-      title: "Delete Transactions",
+      title: "Delete transactions",
       message: `Are you sure you want to delete ${selectedCount} transaction${
         selectedCount === 1 ? "" : "s"
       }? This action cannot be undone.`,
@@ -697,7 +697,7 @@ export function TransactionsClient({
           <AlertCircle className="w-5 h-5 text-red dark:text-red-light-1 shrink-0 mt-0.5" />
           <div>
             <h3 className="font-semibold text-red-dark dark:text-red-light-2">
-              Error Loading Transactions
+              Error loading transactions
             </h3>
             <p className="mt-1 text-sm text-red-dark dark:text-red-light-1">
               {error}
@@ -786,8 +786,8 @@ export function TransactionsClient({
 
                 {showBulkMenu && (
                   <div className="absolute right-0 z-20 mt-2 w-72 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 shadow-dropdown p-3">
-                    <div className="text-xs font-semibold text-dark-5 dark:text-dark-6 uppercase tracking-wide mb-2">
-                      Bulk Actions
+                    <div className="text-xs font-semibold text-dark-5 dark:text-dark-6 mb-2">
+                      Bulk actions
                     </div>
 
                     <div className="space-y-3">
@@ -816,7 +816,7 @@ export function TransactionsClient({
                           }
                           className="w-full"
                         >
-                          Apply Category
+                          Apply category
                         </Button>
                       </div>
 
@@ -853,7 +853,7 @@ export function TransactionsClient({
                           }
                           className="w-full"
                         >
-                          Apply Date
+                          Apply date
                         </Button>
                       </div>
                     </div>

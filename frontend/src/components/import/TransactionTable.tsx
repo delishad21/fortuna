@@ -250,7 +250,7 @@ export function TransactionTable({
                   disabled={isImporting}
                   leftIcon={<CheckCircle className="h-4 w-4" />}
                 >
-                  {isImporting ? "Importing..." : "Import All"}
+                  {isImporting ? "Importing..." : "Import all"}
                 </Button>
               </div>
             ) : (
@@ -291,7 +291,7 @@ export function TransactionTable({
             </div>
             <div className="flex-1">
               <h3 className="text-sm font-semibold text-orange-dark-2 dark:text-orange-light-3 mb-1">
-                Potential Duplicates Detected
+                Potential duplicates detected
               </h3>
               <p className="text-sm text-orange-dark-1 dark:text-orange-light-2">
                 These transactions may already exist in your account. Review
@@ -578,7 +578,7 @@ export function TransactionTable({
                         <td colSpan={8} className="py-3 px-4">
                           <div className="text-sm space-y-1 pl-8">
                             <div className="font-medium text-dark dark:text-white mb-2">
-                              Raw Data
+                              Raw data
                             </div>
                             {Object.entries(transaction.metadata).map(
                               ([key, value]) => (

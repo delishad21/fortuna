@@ -184,7 +184,7 @@ export function TripTransactionsFundingModal({
       >
         <div className="px-6 py-4 border-b border-stroke dark:border-dark-3">
           <h3 className="text-lg font-semibold text-dark dark:text-white">
-            Link Funding Sources
+            Link funding sources
           </h3>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
@@ -198,7 +198,7 @@ export function TripTransactionsFundingModal({
               }}
               disabled={pendingAutoMatchedFundings.length === 0}
             >
-              Review Matches
+              Review matches
             </Button>
             <Button
               variant={fundingModalTab === "fromTrip" ? "primary" : "secondary"}
@@ -208,7 +208,7 @@ export function TripTransactionsFundingModal({
                 setManualFunding(false);
               }}
             >
-              From Other Trips
+              From other trips
             </Button>
             <Button
               variant={fundingModalTab === "bank" ? "primary" : "secondary"}
@@ -218,7 +218,7 @@ export function TripTransactionsFundingModal({
                 setManualFunding(false);
               }}
             >
-              Link From Bank
+              Link from bank
             </Button>
             <Button
               variant={fundingModalTab === "manual" ? "primary" : "secondary"}
@@ -228,7 +228,7 @@ export function TripTransactionsFundingModal({
                 setManualFunding(true);
               }}
             >
-              Manual Funding
+              Manual funding
             </Button>
           </div>
 
@@ -241,7 +241,7 @@ export function TripTransactionsFundingModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Imported funding row
                 </label>
                 <Select
@@ -267,7 +267,7 @@ export function TripTransactionsFundingModal({
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="rounded-lg border border-stroke dark:border-dark-3 p-3 space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Left: Selected imported funding
                   </p>
                   <p className="text-sm font-medium text-dark dark:text-white">
@@ -282,7 +282,7 @@ export function TripTransactionsFundingModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-primary/40 dark:border-primary p-3 space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Right: Suggested bank transaction
                   </p>
                   <p className="text-sm font-medium text-dark dark:text-white">
@@ -315,13 +315,13 @@ export function TripTransactionsFundingModal({
                   onClick={() => void onReviewMatch("accept")}
                   disabled={isBusy || !selectedReviewFundingId}
                 >
-                  Accept Suggestion
+                  Accept suggestion
                 </Button>
               </div>
 
               <div className="grid gap-3 md:grid-cols-[1fr_auto]">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Merge into existing funding
                   </label>
                   <Select
@@ -358,7 +358,7 @@ export function TripTransactionsFundingModal({
               <div className="h-[320px] min-h-[240px] overflow-hidden">
                 <ExistingTransactionsSelector
                   className="h-full"
-                  title="Replace With Another Bank Transaction"
+                  title="Replace with another bank transaction"
                   searchPlaceholder="Search bank transactions..."
                   searchValue={reviewSearch}
                   onSearchValueChange={setReviewSearch}
@@ -395,7 +395,7 @@ export function TripTransactionsFundingModal({
                     selectedReviewReplacementIds.size === 0
                   }
                 >
-                  Replace Match
+                  Replace match
                 </Button>
               </div>
             </div>
@@ -405,7 +405,7 @@ export function TripTransactionsFundingModal({
             <div className="space-y-3">
               <div className="grid gap-3 md:grid-cols-[minmax(220px,320px)_1fr]">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Source trip
                   </label>
                   <Select
@@ -431,7 +431,7 @@ export function TripTransactionsFundingModal({
               <div className="h-[420px] min-h-[320px] overflow-hidden">
                 <ExistingTransactionsSelector
                   className="h-full"
-                  title="Outgoing Funding Entries"
+                  title="Outgoing funding entries"
                   searchPlaceholder="Search outgoing entries..."
                   searchValue={outgoingSearch}
                   onSearchValueChange={setOutgoingSearch}
@@ -469,7 +469,7 @@ export function TripTransactionsFundingModal({
               </div>
               <ExistingTransactionsSelector
                 className="h-full"
-                title="Bank Ledger Transactions"
+                title="Bank ledger transactions"
                 searchPlaceholder="Search bank transactions..."
                 searchValue={fundingSearch}
                 onSearchValueChange={setFundingSearch}
@@ -498,7 +498,7 @@ export function TripTransactionsFundingModal({
           {fundingModalTab === "manual" && (
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Source currency
                 </label>
                 <TextInput
@@ -513,7 +513,7 @@ export function TripTransactionsFundingModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Source amount
                 </label>
                 <NumberInput
@@ -534,7 +534,7 @@ export function TripTransactionsFundingModal({
             <>
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Destination wallet
                   </label>
                   <Select
@@ -554,7 +554,7 @@ export function TripTransactionsFundingModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Destination currency
                   </label>
                   <TextInput
@@ -567,7 +567,7 @@ export function TripTransactionsFundingModal({
 
               {showBaseAmount && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Base amount ({base})
                   </label>
                   <NumberInput
@@ -588,7 +588,7 @@ export function TripTransactionsFundingModal({
 
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="md:col-span-3">
-                  <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-2 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Conversion input mode
                   </label>
                   <div className="flex flex-wrap items-center gap-4">
@@ -609,7 +609,7 @@ export function TripTransactionsFundingModal({
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Destination amount
                   </label>
                   <NumberInput
@@ -629,7 +629,7 @@ export function TripTransactionsFundingModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     FX rate
                   </label>
                   <NumberInput
@@ -649,7 +649,7 @@ export function TripTransactionsFundingModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Fee type
                   </label>
                   <Select
@@ -675,7 +675,7 @@ export function TripTransactionsFundingModal({
               {fundingForm.feeMode !== "none" && (
                 <div className="grid gap-3 md:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Fee value
                     </label>
                     <NumberInput
@@ -692,7 +692,7 @@ export function TripTransactionsFundingModal({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Fee currency
                     </label>
                     <TextInput
@@ -728,7 +728,7 @@ export function TripTransactionsFundingModal({
                 onClick={() => void onImportFromOutgoingEntries()}
                 disabled={isBusy}
               >
-                {isBusy ? "Importing..." : "Import Selected"}
+                {isBusy ? "Importing..." : "Import selected"}
               </Button>
             ) : (
               <Button
@@ -739,8 +739,8 @@ export function TripTransactionsFundingModal({
                 {isBusy
                   ? "Linking..."
                   : selectedImportedFundingForAttach
-                    ? "Link To Selected Funding"
-                    : "Link Funding"}
+                    ? "Link to selected funding"
+                    : "Link funding"}
               </Button>
             )}
           </div>

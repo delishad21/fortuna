@@ -126,8 +126,8 @@ const formatCurrencyValue = (value: number) =>
   }).format(value);
 
 const TRIP_SPECIAL_FILTER_CATEGORIES = [
-  { id: "__funding_in__", name: "Funding In", color: "#3b82f6" },
-  { id: "__funding_out__", name: "Funding Out", color: "#f59e0b" },
+  { id: "__funding_in__", name: "Funding in", color: "#3b82f6" },
+  { id: "__funding_out__", name: "Funding out", color: "#f59e0b" },
   { id: "__reimbursement__", name: "Reimbursement", color: "#22c55e" },
 ] as const;
 
@@ -720,14 +720,14 @@ export function TripTransactionsClient({
                 value: entry.localAmount,
                 currency: entry.localCurrency,
                 direction: isInflow ? "in" : "out",
-                label: "Wallet Amount",
+                label: "Wallet amount",
               }
             : hasMerchantSecondaryAmount
               ? {
                   value: merchantForeignAmount,
                   currency: merchantForeignCurrency,
                   direction: isInflow ? "in" : "out",
-                  label: "Merchant Amount",
+                  label: "Merchant amount",
                 }
             : undefined,
           accentColor,
@@ -1270,7 +1270,7 @@ export function TripTransactionsClient({
     if (selectedOutgoingIds.size === 0) {
       showModal(
         "warning",
-        "No Transactions Selected",
+        "No transactions selected",
         "Select at least one outgoing funding transaction.",
       );
       return;
@@ -1292,7 +1292,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Import Failed",
+        "Import failed",
         error instanceof Error
           ? error.message
           : "Unable to import selected outgoing entries.",
@@ -1308,7 +1308,7 @@ export function TripTransactionsClient({
     if (!selectedReviewFundingId) {
       showModal(
         "warning",
-        "No Funding Selected",
+        "No funding selected",
         "Select a suggested funding to review.",
       );
       return;
@@ -1322,7 +1322,7 @@ export function TripTransactionsClient({
     if (action === "replace" && !replacementId) {
       showModal(
         "warning",
-        "Replacement Required",
+        "Replacement required",
         "Select a bank transaction to replace the suggested match.",
       );
       return;
@@ -1336,11 +1336,11 @@ export function TripTransactionsClient({
       });
       await refreshFundingsAndWallets();
       await loadReviewCandidates(1, reviewSearch);
-      showModal("success", "Match Reviewed", "Funding match review saved.");
+      showModal("success", "Match reviewed", "Funding match review saved.");
     } catch (error) {
       showModal(
         "error",
-        "Review Failed",
+        "Review failed",
         error instanceof Error
           ? error.message
           : "Unable to review funding match.",
@@ -1354,7 +1354,7 @@ export function TripTransactionsClient({
     if (!selectedReviewFundingId) {
       showModal(
         "warning",
-        "No Funding Selected",
+        "No funding selected",
         "Select an imported topup to merge.",
       );
       return;
@@ -1362,7 +1362,7 @@ export function TripTransactionsClient({
     if (!mergeTargetFundingId) {
       showModal(
         "warning",
-        "No Merge Target",
+        "No merge target",
         "Select an existing funding row to merge into.",
       );
       return;
@@ -1386,7 +1386,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Merge Failed",
+        "Merge failed",
         error instanceof Error
           ? error.message
           : "Unable to merge funding rows.",
@@ -1515,7 +1515,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Wallet Creation Failed",
+        "Wallet creation failed",
         error instanceof Error ? error.message : "Failed to create wallet.",
       );
     } finally {
@@ -1702,7 +1702,7 @@ export function TripTransactionsClient({
       await refreshFundingsAndWallets();
       showModal(
         "success",
-        "Funding Linked",
+        "Funding linked",
         selectedImportedFundingForAttach
           ? "Selected imported funding was linked to a bank transaction."
           : "Trip funding was linked successfully.",
@@ -1711,7 +1711,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Funding Link Failed",
+        "Funding link failed",
         error instanceof Error ? error.message : "Failed to link funding.",
       );
     } finally {
@@ -1786,7 +1786,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "warning",
-        "Invalid Funding",
+        "Invalid funding",
         error instanceof Error ? error.message : "Invalid funding values.",
       );
       return;
@@ -1801,7 +1801,7 @@ export function TripTransactionsClient({
     if (needsBaseAmount && !(baseAmount > 0)) {
       showModal(
         "warning",
-        "Base Amount Needed",
+        "Base amount needed",
         `Enter the ${trip.baseCurrency} amount for this funding.`,
       );
       return;
@@ -1824,13 +1824,13 @@ export function TripTransactionsClient({
       setIsEditFundingModalOpen(false);
       showModal(
         "success",
-        "Funding Updated",
+        "Funding updated",
         "Funding was updated successfully.",
       );
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Unable to update funding.",
       );
     } finally {
@@ -1843,11 +1843,11 @@ export function TripTransactionsClient({
     try {
       await deleteTripFunding(trip.id, fundingId);
       await refreshFundingsAndWallets();
-      showModal("success", "Funding Deleted", "Funding source removed.");
+      showModal("success", "Funding deleted", "Funding source removed.");
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error ? error.message : "Unable to delete funding.",
       );
     } finally {
@@ -1869,13 +1869,13 @@ export function TripTransactionsClient({
       await refreshFundingsAndWallets();
       showModal(
         "success",
-        "Fundings Deleted",
+        "Fundings deleted",
         "Selected funding sources were removed.",
       );
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error
           ? error.message
           : "Unable to delete selected funding rows.",
@@ -1903,7 +1903,7 @@ export function TripTransactionsClient({
     if (!activeFunding) {
       showModal(
         "warning",
-        "No Funding Selected",
+        "No funding selected",
         "Select a funding row on the left first.",
       );
       return;
@@ -1914,7 +1914,7 @@ export function TripTransactionsClient({
     if (!activeIsImportedTopup) {
       showModal(
         "warning",
-        "Funding Already Linked",
+        "Funding already linked",
         "Only imported topup fundings without a linked bank transaction can be attached here.",
       );
       return;
@@ -1926,7 +1926,7 @@ export function TripTransactionsClient({
     if (selected.length !== 1) {
       showModal(
         "warning",
-        "Select One Transaction",
+        "Select one transaction",
         "Select exactly one bank transaction to link.",
       );
       return;
@@ -1948,7 +1948,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Link Failed",
+        "Link failed",
         error instanceof Error ? error.message : "Unable to link funding.",
       );
     } finally {
@@ -1976,7 +1976,7 @@ export function TripTransactionsClient({
   const handleCreateManualEntry = async () => {
     const description = manualEntryForm.description.trim();
     if (!description) {
-      showModal("warning", "Missing Description", "Description is required.");
+      showModal("warning", "Missing description", "Description is required.");
       return;
     }
     const amountWarning = validateEntryAmounts(manualEntryForm);
@@ -2065,7 +2065,7 @@ export function TripTransactionsClient({
       resetManualEntryForm();
       showModal(
         "success",
-        "Transaction Added",
+        "Transaction added",
         "Manual trip transaction created.",
       );
     } catch (error) {
@@ -2104,7 +2104,7 @@ export function TripTransactionsClient({
     if (!entry) {
       showModal(
         "error",
-        "Transaction Not Found",
+        "Transaction not found",
         "Unable to open the editor for this row.",
       );
       return;
@@ -2138,7 +2138,7 @@ export function TripTransactionsClient({
     const initial = entryEditInitial;
     const description = form.description.trim();
     if (!description) {
-      showModal("warning", "Missing Description", "Description is required.");
+      showModal("warning", "Missing description", "Description is required.");
       return;
     }
     const amountWarning = validateEntryAmounts(form);
@@ -2194,11 +2194,11 @@ export function TripTransactionsClient({
         refreshSharedOverview(),
       ]);
       closeEntryEditor();
-      showModal("success", "Entry Updated", "Trip entry saved.");
+      showModal("success", "Entry updated", "Trip entry saved.");
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Could not update the entry.",
       );
     } finally {
@@ -2233,7 +2233,7 @@ export function TripTransactionsClient({
     if (allocations.length === 0) {
       showModal(
         "warning",
-        "No Transactions Selected",
+        "No transactions selected",
         "Select at least one spending transaction to reimburse.",
       );
       return;
@@ -2260,7 +2260,7 @@ export function TripTransactionsClient({
       setActiveReimbursementEntryId(null);
       showModal(
         "success",
-        "Reimbursement Linked",
+        "Reimbursement linked",
         "Reimbursement allocations were updated.",
       );
     } catch (error) {
@@ -2342,7 +2342,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error
           ? error.message
           : "Unable to delete trip transactions.",
@@ -2377,7 +2377,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Unable to update categories.",
       );
     } finally {
@@ -2410,7 +2410,7 @@ export function TripTransactionsClient({
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Unable to update dates.",
       );
     } finally {
@@ -2430,7 +2430,7 @@ export function TripTransactionsClient({
           <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                Trip Transactions
+                Trip transactions
               </h2>
               <p className="text-xs text-dark-5 dark:text-dark-6">
                 Imported, linked, and manual entries recorded for this trip.
@@ -2485,7 +2485,7 @@ export function TripTransactionsClient({
 
           <div className="grid gap-3 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Search
               </label>
               <SearchBar
@@ -2497,7 +2497,7 @@ export function TripTransactionsClient({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Wallet
               </label>
               <Select
@@ -2517,7 +2517,7 @@ export function TripTransactionsClient({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Category
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -2537,7 +2537,7 @@ export function TripTransactionsClient({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Start date
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -2551,7 +2551,7 @@ export function TripTransactionsClient({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 End date
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -2642,8 +2642,8 @@ export function TripTransactionsClient({
 
                       {showBulkMenu && (
                         <div className="absolute right-0 z-20 mt-2 w-72 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 shadow-dropdown p-3">
-                          <div className="text-xs font-semibold text-dark-5 dark:text-dark-6 uppercase tracking-wide mb-2">
-                            Bulk Actions
+                          <div className="text-xs font-semibold text-dark-5 dark:text-dark-6 mb-2">
+                            Bulk actions
                           </div>
 
                           <div className="space-y-3">
@@ -2668,7 +2668,7 @@ export function TripTransactionsClient({
                                 }
                                 className="w-full"
                               >
-                                Apply Category
+                                Apply category
                               </Button>
                             </div>
 
@@ -2689,7 +2689,7 @@ export function TripTransactionsClient({
                                 }
                                 className="w-full"
                               >
-                                Apply Date
+                                Apply date
                               </Button>
                             </div>
                           </div>
@@ -2840,7 +2840,7 @@ export function TripTransactionsClient({
           setPage(1);
           showModal(
             "success",
-            "Transactions Added",
+            "Transactions added",
             `${created} transaction${created === 1 ? "" : "s"} added to this trip.`,
           );
         }}
@@ -2926,7 +2926,7 @@ export function TripTransactionsClient({
         settlementEntryId={settlingEntryId}
         onSaved={() => {
           void refreshEntries(page, filters);
-          showModal("success", "Settlement Updated", "Saved what this settlement pays off.");
+          showModal("success", "Settlement updated", "Saved what this settlement pays off.");
         }}
       />
 
@@ -2948,7 +2948,7 @@ export function TripTransactionsClient({
           onSaved={(overview) => {
             setSharedOverview(overview);
             void refreshEntries(page, filters);
-            showModal("success", "Cost Shared", "Shares saved. They show up as IOUs for the others.");
+            showModal("success", "Cost shared", "Shares saved. They show up as IOUs for the others.");
           }}
         />
       )}

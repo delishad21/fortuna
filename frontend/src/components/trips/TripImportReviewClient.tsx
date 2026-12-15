@@ -773,7 +773,7 @@ export function TripImportReviewClient({
     if (mode === "link_existing" && !linkedFundingId) {
       showModal(
         "warning",
-        "Match Required",
+        "Match required",
         "Pick an existing conversion to link for this row.",
       );
       return;
@@ -785,7 +785,7 @@ export function TripImportReviewClient({
     if (activeFundingOutIndex === null) return;
     const error = validateFundingOutDraft(fundingOutDraft);
     if (error) {
-      showModal("warning", "Funding Out Details Missing", error);
+      showModal("warning", "Funding out details missing", error);
       return;
     }
 
@@ -833,16 +833,16 @@ export function TripImportReviewClient({
     if (isAutoFundingInTransaction(transaction)) {
       showModal(
         "warning",
-        "Funding In Locked",
-        "Funding In rows cannot be marked as Funding Out.",
+        "Funding in locked",
+        "Funding in rows cannot be marked as funding out.",
       );
       return;
     }
     if (!(Number(transaction.amountOut || 0) > 0)) {
       showModal(
         "warning",
-        "Invalid Funding Out",
-        "Only negative (outflow) transactions can be marked as Funding Out.",
+        "Invalid funding out",
+        "Only negative (outflow) transactions can be marked as funding out.",
       );
       return;
     }
@@ -880,8 +880,8 @@ export function TripImportReviewClient({
     if (isAutoFundingInTransaction(transaction)) {
       showModal(
         "warning",
-        "Funding In Locked",
-        "Funding In rows cannot be marked as reimbursement.",
+        "Funding in locked",
+        "Funding in rows cannot be marked as reimbursement.",
       );
       return;
     }
@@ -973,8 +973,8 @@ export function TripImportReviewClient({
       if (isAutoFundingInTransaction(current)) {
         showModal(
           "warning",
-          "Funding In Locked",
-          "Funding In rows cannot be marked as internal.",
+          "Funding in locked",
+          "Funding in rows cannot be marked as internal.",
         );
         return;
       }
@@ -1033,7 +1033,7 @@ export function TripImportReviewClient({
       const nextCategory = await createCategory(name, color, undefined, true);
       categoryTarget?.(nextCategory.id);
       setLocalCategories((prev) => [...prev, nextCategory]);
-      showModal("success", "Category Added", "Trip category created.");
+      showModal("success", "Category added", "Trip category created.");
     } catch (error) {
       showModal(
         "error",
@@ -1086,7 +1086,7 @@ export function TripImportReviewClient({
       if (parsedResults.length === 0) {
         showModal(
           "error",
-          "Parse Failed",
+          "Parse failed",
           "All files failed to parse. Please check the file formats.",
         );
         return;
@@ -1176,7 +1176,7 @@ export function TripImportReviewClient({
     } catch (error) {
       showModal(
         "error",
-        "Parse Failed",
+        "Parse failed",
         error instanceof Error ? error.message : "Failed to parse statement.",
       );
     } finally {
@@ -1249,7 +1249,7 @@ export function TripImportReviewClient({
     if (tripImportSelectedIndices.size === 0) {
       showModal(
         "warning",
-        "No Transactions Selected",
+        "No transactions selected",
         "Select at least one row to import.",
       );
       return;
@@ -1259,7 +1259,7 @@ export function TripImportReviewClient({
       setConversionReviewOpen(true);
       showModal(
         "info",
-        "Review Conversions",
+        "Review conversions",
         `Please review ${unresolvedConversionIndices.length} conversion row(s) before importing.`,
       );
       return;
@@ -1286,7 +1286,7 @@ export function TripImportReviewClient({
       if (invalidFundingOutRows.length > 0) {
         showModal(
           "warning",
-          "Funding Out Details Missing",
+          "Funding out details missing",
           `Please complete funding out details for ${invalidFundingOutRows.length} selected transaction(s) before importing.`,
         );
         return;
@@ -1315,7 +1315,7 @@ export function TripImportReviewClient({
       if (invalidReimbursementRows.length > 0) {
         showModal(
           "warning",
-          "Reimbursement Details Missing",
+          "Reimbursement details missing",
           `Please link reimbursed transactions for ${invalidReimbursementRows.length} reimbursement row(s) before importing.`,
         );
         return;
@@ -1340,7 +1340,7 @@ export function TripImportReviewClient({
         setRedirectAfterModal(reviewHref);
         showModal(
           "success",
-          "Statement Imported",
+          "Statement imported",
           skippedDuplicates === 1
             ? "1 row was already in this trip and was skipped."
             : `${skippedDuplicates} rows were already in this trip and were skipped.`,
@@ -1351,7 +1351,7 @@ export function TripImportReviewClient({
     } catch (error) {
       showModal(
         "error",
-        "Import Failed",
+        "Import failed",
         error instanceof Error ? error.message : "Failed to import statement.",
       );
     } finally {
@@ -1366,7 +1366,7 @@ export function TripImportReviewClient({
           <div className="w-96 flex flex-col">
             <div className="flex items-center gap-2 mb-4">
               <Upload className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold text-dark dark:text-white uppercase tracking-wide">
+              <h3 className="text-sm font-semibold text-dark dark:text-white">
                 Import statement
               </h3>
             </div>
@@ -1381,7 +1381,7 @@ export function TripImportReviewClient({
 
               <div className="mt-4 flex-1 flex flex-col gap-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Parser
                   </label>
                   <Select
@@ -1401,7 +1401,7 @@ export function TripImportReviewClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Target wallet
                   </label>
                   {isStatementWalletRouted && (
@@ -1436,10 +1436,10 @@ export function TripImportReviewClient({
                 >
                   <div className="min-h-0 min-w-0 flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Statement file{mainFiles.length > 1 ? `s (${mainFiles.length})` : ""}
                       </label>
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                         Required
                       </span>
                     </div>
@@ -1486,10 +1486,10 @@ export function TripImportReviewClient({
                   {isRevolutParser && (
                     <div className="min-h-0 min-w-0 flex flex-col gap-3">
                       <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                        <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                           Revolut CSV merge file
                         </label>
-                        <span className="rounded-full bg-dark-4/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                        <span className="rounded-full bg-dark-4/10 px-2 py-0.5 text-[10px] font-semibold text-dark-5 dark:text-dark-6">
                           Optional
                         </span>
                       </div>
@@ -1516,7 +1516,7 @@ export function TripImportReviewClient({
                   onClick={handleStartTripImportReview}
                   disabled={isBusy || mainFiles.length === 0 || !importForm.parserId}
                 >
-                  {isBusy ? "Parsing..." : "Review Import"}
+                  {isBusy ? "Parsing..." : "Review import"}
                 </Button>
               </div>
             </div>
@@ -1705,13 +1705,13 @@ export function TripImportReviewClient({
                       {isFundingIn && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-green/10 px-2 py-0.5 text-xs font-medium text-green dark:text-green-light">
                           <ArrowDownToLine className="h-3.5 w-3.5" />
-                          Funding In
+                          Funding in
                         </span>
                       )}
                       {isFundingOut && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                           <ArrowUpFromLine className="h-3.5 w-3.5" />
-                          Funding Out Override
+                          Funding out override
                         </span>
                       )}
                       {isConversion && (
@@ -1724,15 +1724,15 @@ export function TripImportReviewClient({
                         >
                           <ArrowRightLeft className="h-3.5 w-3.5" />
                           {conversionReview.mode === "link_existing"
-                            ? "Conversion Linked"
+                            ? "Conversion linked"
                             : conversionReview.mode === "skip_duplicate"
-                              ? "Conversion Skipped"
+                              ? "Conversion skipped"
                               : conversionReview.mode === "internal"
-                                ? "Internal Conversion"
+                                ? "Internal conversion"
                                 : conversionReview.mode === "funding_out" ||
                                     isFundingOut
-                                  ? "Conversion as Funding Out"
-                                  : "Conversion Unreviewed"}
+                                  ? "Conversion as funding out"
+                                  : "Conversion unreviewed"}
                         </span>
                       )}
                       {isReimbursement && (
@@ -1751,7 +1751,7 @@ export function TripImportReviewClient({
                         leftIcon={<ArrowDownToLine className="h-4 w-4" />}
                         disabled={!isFundingIn && Number(transaction.amountIn || 0) <= 0}
                       >
-                        {isFundingIn ? "Unmark Funding In" : "Mark as Funding In"}
+                        {isFundingIn ? "Unmark funding in" : "Mark as funding in"}
                       </Button>
                       <Button
                         variant={isFundingOut ? "secondary" : "primary"}
@@ -1761,8 +1761,8 @@ export function TripImportReviewClient({
                         disabled={isFundingIn || Number(transaction.amountOut || 0) <= 0}
                       >
                         {isFundingOut
-                          ? "Unmark Funding Out"
-                          : "Mark as Funding Out"}
+                          ? "Unmark funding out"
+                          : "Mark as funding out"}
                       </Button>
                       {isFundingOut && (
                         <Button
@@ -1771,7 +1771,7 @@ export function TripImportReviewClient({
                           onClick={() => openFundingOutModal(index)}
                           leftIcon={<Pencil className="h-4 w-4" />}
                         >
-                          Edit Funding Out Details
+                          Edit funding out details
                         </Button>
                       )}
                       {isConversion && (
@@ -1781,7 +1781,7 @@ export function TripImportReviewClient({
                           onClick={() => setConversionReviewOpen(true)}
                           leftIcon={<ArrowRightLeft className="h-4 w-4" />}
                         >
-                          Review Conversion
+                          Review conversion
                         </Button>
                       )}
                       <Button
@@ -1821,14 +1821,14 @@ export function TripImportReviewClient({
                       <div className="rounded-md border border-stroke/70 bg-gray-1/40 p-3 dark:border-dark-3 dark:bg-dark-3/30">
                         <div className="mb-2 flex items-center gap-2">
                           <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
-                          <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                             FX / Amount Details
                           </p>
                         </div>
                         <div className="grid gap-3 md:grid-cols-2">
                           <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                              Valuation Mode
+                            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                              Valuation mode
                             </label>
                             <Select
                               value={valuationMode}
@@ -1848,14 +1848,14 @@ export function TripImportReviewClient({
                                 { value: "manual_fx", label: "Manual FX to base" },
                                 {
                                   value: "manual_base",
-                                  label: "Manual Base Equivalent",
+                                  label: "Manual base equivalent",
                                 },
                               ]}
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                              Local Amount
+                            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                              Local amount
                             </label>
                             <div className="flex h-10 items-center rounded-lg border border-stroke px-3 text-sm text-dark dark:border-dark-3 dark:text-white">
                               {localAmount > 0
@@ -1864,8 +1864,8 @@ export function TripImportReviewClient({
                             </div>
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                              Base Equivalent ({trip.baseCurrency})
+                            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                              Base equivalent ({trip.baseCurrency})
                             </label>
                             <NumberInput
                               value={
@@ -1892,7 +1892,7 @@ export function TripImportReviewClient({
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                               FX to Base ({trip.baseCurrency}/{localCurrency})
                             </label>
                             <NumberInput
@@ -1917,8 +1917,8 @@ export function TripImportReviewClient({
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                              Fee Amount
+                            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                              Fee amount
                             </label>
                             <NumberInput
                               value={String(metadata.feeAmount || "")}
@@ -1936,8 +1936,8 @@ export function TripImportReviewClient({
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                              Fee Currency
+                            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                              Fee currency
                             </label>
                             <Select
                               value={String(metadata.feeCurrency || localCurrency)}
@@ -1956,8 +1956,8 @@ export function TripImportReviewClient({
                         {isConversion && (
                           <div className="mt-3 grid gap-3 md:grid-cols-2">
                             <div>
-                              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                                From Amount
+                              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                                From amount
                               </label>
                               <NumberInput
                                 value={String(metadata.fromAmount || "")}
@@ -1975,8 +1975,8 @@ export function TripImportReviewClient({
                               />
                             </div>
                             <div>
-                              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                                From Currency
+                              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                                From currency
                               </label>
                               <Select
                                 value={String(metadata.fromCurrency || localCurrency)}
@@ -1991,8 +1991,8 @@ export function TripImportReviewClient({
                               />
                             </div>
                             <div>
-                              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                                To Amount
+                              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                                To amount
                               </label>
                               <NumberInput
                                 value={String(metadata.toAmount || "")}
@@ -2010,8 +2010,8 @@ export function TripImportReviewClient({
                               />
                             </div>
                             <div>
-                              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                                To Currency
+                              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                                To currency
                               </label>
                               <Select
                                 value={String(metadata.toCurrency || localCurrency)}
@@ -2037,7 +2037,7 @@ export function TripImportReviewClient({
                             Destination:
                           </span>{" "}
                           {fundingOutConfig.destinationType === "trip"
-                            ? "Another Trip"
+                            ? "Another trip"
                             : fundingOutConfig.destinationType === "bank"
                               ? "Back to Bank"
                               : "External"}
@@ -2075,7 +2075,7 @@ export function TripImportReviewClient({
               reviewActionLeft={
                 <div className="flex min-w-[420px] items-center gap-3">
                   <div className="relative min-w-[320px]">
-                    <label className="pointer-events-none absolute -top-4 left-0 text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <label className="pointer-events-none absolute -top-4 left-0 text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Target wallet
                     </label>
                     <Select
@@ -2106,7 +2106,7 @@ export function TripImportReviewClient({
                   >
                     {unresolvedConversionIndices.length > 0
                       ? `Review Conversions (${unresolvedConversionIndices.length})`
-                      : "Review Conversions"}
+                      : "Review conversions"}
                   </Button>
                 </div>
               }
@@ -2126,7 +2126,7 @@ export function TripImportReviewClient({
           >
             <div className="border-b border-stroke px-6 py-4 dark:border-dark-3">
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                Conversion Review
+                Conversion review
               </h3>
               <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
                 Review each conversion row as internal transfer, funding out, or
@@ -2199,7 +2199,7 @@ export function TripImportReviewClient({
 
                       <div className="mt-3 grid gap-3 md:grid-cols-[260px_1fr]">
                         <div>
-                          <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                             Decision
                           </label>
                           <Select
@@ -2223,7 +2223,7 @@ export function TripImportReviewClient({
                                 if (!hasCandidates) {
                                   showModal(
                                     "warning",
-                                    "No Match Candidates",
+                                    "No match candidates",
                                     "No compatible conversion candidates were found to link.",
                                   );
                                   return;
@@ -2245,11 +2245,11 @@ export function TripImportReviewClient({
                             options={[
                               { value: "", label: "Select decision" },
                               { value: "internal", label: "Internal Conversion" },
-                              { value: "funding_out", label: "Funding Out" },
+                              { value: "funding_out", label: "Funding out" },
                               { value: "skip_duplicate", label: "Skip Duplicate Row" },
                               {
                                 value: "link_existing",
-                                label: "Link Existing Conversion",
+                                label: "Link existing conversion",
                               },
                             ]}
                           />
@@ -2267,7 +2267,7 @@ export function TripImportReviewClient({
                               mirrored row as
                               <span className="font-medium text-dark dark:text-white">
                                 {" "}
-                                Skip Duplicate Row
+                                Skip duplicate row
                               </span>
                               .
                             </div>
@@ -2276,7 +2276,7 @@ export function TripImportReviewClient({
                             <>
                               <div className="flex flex-wrap items-end gap-2">
                                 <div className="min-w-0 flex-1">
-                                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                                     Suggested existing conversion
                                   </label>
                                   <Select
@@ -2312,7 +2312,7 @@ export function TripImportReviewClient({
                                   }
                                   leftIcon={<Link2 className="h-4 w-4" />}
                                 >
-                                  Link Recommended
+                                  Link recommended
                                 </Button>
                               </div>
                               <p className="text-xs text-dark-5 dark:text-dark-6">
@@ -2372,7 +2372,7 @@ export function TripImportReviewClient({
           >
             <div className="border-b border-stroke px-6 py-4 dark:border-dark-3">
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                Configure Funding Out
+                Configure funding out
               </h3>
               <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
                 {tripImportEditedTransactions[activeFundingOutIndex]?.description ||
@@ -2383,7 +2383,7 @@ export function TripImportReviewClient({
             <div className="space-y-4 p-6">
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Destination
                   </label>
                   <Select
@@ -2409,8 +2409,8 @@ export function TripImportReviewClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    Destination Currency
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                    Destination currency
                   </label>
                   <Select
                     value={fundingOutDraft.destinationCurrency}
@@ -2440,8 +2440,8 @@ export function TripImportReviewClient({
 
               {fundingOutDraft.destinationType === "trip" && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    Destination Trip
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                    Destination trip
                   </label>
                   <Select
                     value={fundingOutDraft.destinationTripId}
@@ -2468,8 +2468,8 @@ export function TripImportReviewClient({
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                  Destination Value Input
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                  Destination value input
                 </label>
                 <div className="flex flex-wrap items-center gap-4">
                   <label className="inline-flex items-center gap-2 text-xs text-dark dark:text-white">
@@ -2501,8 +2501,8 @@ export function TripImportReviewClient({
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    Destination Amount
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                    Destination amount
                   </label>
                   <NumberInput
                     value={fundingOutDraft.destinationAmount}
@@ -2517,7 +2517,7 @@ export function TripImportReviewClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     FX Rate
                   </label>
                   <NumberInput
@@ -2536,8 +2536,8 @@ export function TripImportReviewClient({
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    Fee Amount
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                    Fee amount
                   </label>
                   <NumberInput
                     value={fundingOutDraft.feeAmount}
@@ -2551,8 +2551,8 @@ export function TripImportReviewClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
-                    Fee Currency
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
+                    Fee currency
                   </label>
                   <Select
                     value={fundingOutDraft.feeCurrency}
@@ -2576,7 +2576,7 @@ export function TripImportReviewClient({
                 Cancel
               </Button>
               <Button variant="primary" onClick={handleSaveFundingOutDraft}>
-                Save Funding Out
+                Save funding out
               </Button>
             </div>
           </div>

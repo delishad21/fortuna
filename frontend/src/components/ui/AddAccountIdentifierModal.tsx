@@ -45,7 +45,7 @@ export function AddAccountIdentifierModal({
             </div>
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                Add Account Identifier
+                Add account identifier
               </h2>
               <p className="text-sm text-dark-5 dark:text-dark-6 mt-0.5">
                 Add an account identifier and choose its color
@@ -57,7 +57,7 @@ export function AddAccountIdentifierModal({
         <div className="p-6 space-y-4">
           <div>
             <label className="block text-sm font-medium text-dark dark:text-white mb-2">
-              Account Identifier
+              Account identifier
             </label>
             <div className="flex items-center gap-3">
               <ColorSelect value={selectedColor} onChange={setSelectedColor} />
@@ -81,7 +81,7 @@ export function AddAccountIdentifierModal({
             onClick={() => onConfirm(identifier.trim(), selectedColor)}
             disabled={!isValid}
           >
-            Save Account
+            Save account
           </Button>
         </div>
       </div>

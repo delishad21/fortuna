@@ -656,7 +656,7 @@ export function HomeScreen({ navigation }: any) {
           ) : (
             <Empty title="No transactions yet" message="Import a statement, or let the assistant log spending as it happens." />
           )}
-          <Button title="Import Statement" icon="cloud-upload-outline" secondary onPress={() => navigation.navigate("Import")} />
+          <Button title="Import statement" icon="cloud-upload-outline" secondary onPress={() => navigation.navigate("Import")} />
         </Card>
       )}
       {tab === "month" && d?.hasTransactions && (
@@ -665,7 +665,7 @@ export function HomeScreen({ navigation }: any) {
       {tab === "statement" && o && !o.hasTransactions && (
         <Card>
           <Empty title="No transactions yet" message="Import a statement to see your month." />
-          <Button title="Import Statement" icon="cloud-upload-outline" onPress={() => navigation.navigate("Import")} />
+          <Button title="Import statement" icon="cloud-upload-outline" onPress={() => navigation.navigate("Import")} />
         </Card>
       )}
       {tab === "statement" && o?.hasTransactions && showUpload && (

@@ -32,7 +32,7 @@ const sectionTitleClass =
   "inline-flex items-center gap-2 text-sm font-semibold text-dark dark:text-white";
 const sectionIconClass = "h-4 w-4 shrink-0 text-primary";
 const headCellClass =
-  "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6";
+  "px-3 py-2 text-left text-xs font-semibold text-dark-5 dark:text-dark-6";
 const cellClass = "px-3 py-2 text-sm text-dark dark:text-white";
 
 /** What everyone on a shared trip sees: combined totals, who owes whom, and all entries. */
@@ -77,7 +77,7 @@ export function TripSharedOverviewClient({
             className="rounded-xl border border-stroke dark:border-dark-3"
           >
             <CardContent className="flex items-center justify-between gap-4 px-4 py-3.5">
-              <p className="truncate text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <p className="truncate text-xs font-semibold text-dark-5 dark:text-dark-6">
                 {card.title}
               </p>
               <div className={`text-right text-[1.35rem] font-semibold leading-none ${card.valueClass}`}>

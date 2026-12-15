@@ -171,7 +171,7 @@ function DiffRows({
           key={diff.key}
           className="grid grid-cols-1 gap-1.5 py-2.5 text-sm sm:grid-cols-[7rem_1fr_auto_1fr] sm:items-start sm:gap-3"
         >
-          <dt className="text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6 sm:pt-0.5">
+          <dt className="text-xs font-medium text-dark-5 dark:text-dark-6 sm:pt-0.5">
             {FIELD_LABELS[diff.key] || diff.key}
           </dt>
           <dd className="text-dark-5 dark:text-dark-6">
@@ -256,7 +256,7 @@ function LinkChanges({ changes }: { changes: LinkChange[] }) {
           return (
             <li key={index} className="space-y-2 px-4 py-3 text-sm">
               <p className="flex items-baseline justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-dark-5 dark:text-dark-6">
                   <Receipt className="h-3.5 w-3.5" aria-hidden />
                   {view.heading}
                 </span>
@@ -454,13 +454,13 @@ function CommitDrafts({ preview }: { preview: any }) {
                 className="grid grid-cols-1 gap-3 rounded-md bg-gray-1 p-3 text-sm dark:bg-dark-2 sm:grid-cols-2"
               >
                 <div>
-                  <p className="mb-1 text-xs uppercase tracking-wide text-dark-5">
+                  <p className="mb-1 text-xs text-dark-5">
                     Importing
                   </p>
                   <MiniTransaction t={d.row || {}} />
                 </div>
                 <div>
-                  <p className="mb-1 text-xs uppercase tracking-wide text-dark-5">
+                  <p className="mb-1 text-xs text-dark-5">
                     Matches
                     {d.score != null
                       ? ` · ${Math.round(Number(d.score) * (Number(d.score) <= 1 ? 100 : 1))}%`
@@ -485,7 +485,7 @@ function RuleCard({ rule, label }: { rule: any; label?: string }) {
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">
           {label && (
-            <span className="mr-2 text-xs font-medium uppercase tracking-wide text-dark-5">
+            <span className="mr-2 text-xs font-medium text-dark-5">
               {label}
             </span>
           )}
@@ -497,7 +497,7 @@ function RuleCard({ rule, label }: { rule: any; label?: string }) {
       </div>
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
-          <p className="mb-1 text-xs uppercase tracking-wide text-dark-5">
+          <p className="mb-1 text-xs text-dark-5">
             When
           </p>
           <ul className="space-y-1">
@@ -507,7 +507,7 @@ function RuleCard({ rule, label }: { rule: any; label?: string }) {
           </ul>
         </div>
         <div>
-          <p className="mb-1 text-xs uppercase tracking-wide text-dark-5">
+          <p className="mb-1 text-xs text-dark-5">
             Then
           </p>
           <ul className="space-y-1 font-medium">
@@ -529,7 +529,7 @@ function SettingsChange({ kind, preview }: { kind: string; preview: any }) {
   if (kind === "create_account")
     return (
       <section className="rounded-lg border border-stroke p-4 dark:border-stroke-dark">
-        <p className="mb-2 text-xs uppercase tracking-wide text-dark-5">
+        <p className="mb-2 text-xs text-dark-5">
           New account
         </p>
         <CategoryBadge
@@ -540,7 +540,7 @@ function SettingsChange({ kind, preview }: { kind: string; preview: any }) {
   if (kind === "create_category")
     return (
       <section className="rounded-lg border border-stroke p-4 dark:border-stroke-dark">
-        <p className="mb-2 text-xs uppercase tracking-wide text-dark-5">
+        <p className="mb-2 text-xs text-dark-5">
           New category
         </p>
         <CategoryBadge value={{ name: after.name, color: after.color }} />
@@ -583,7 +583,7 @@ function ParserChange({ kind, preview }: { kind: string; preview: any }) {
       />
       {details.testReport && (
         <div>
-          <p className="mb-2 text-xs uppercase tracking-wide text-dark-5">
+          <p className="mb-2 text-xs text-dark-5">
             Test results
           </p>
           <SummaryList value={details.testReport} />
@@ -600,7 +600,7 @@ function DraftChange({ preview }: { preview: any }) {
       <SummaryList value={preview.facts || {}} />
       {(preview.lists || []).map((list: { heading: string; items: string[] }) => (
         <section key={list.heading}>
-          <p className="mb-2 text-xs uppercase tracking-wide text-dark-5">
+          <p className="mb-2 text-xs text-dark-5">
             {list.heading}
           </p>
           <ul className="space-y-1 text-sm">

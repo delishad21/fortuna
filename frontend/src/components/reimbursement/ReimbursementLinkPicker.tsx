@@ -327,14 +327,14 @@ export function ReimbursementLinkPicker({
   const roleProblem =
     onConfirm && /not marked as a reimbursement$/.test(data?.subject.roleProblem || "") ? null : data?.subject.roleProblem;
   const tabs: Array<{ id: Tab; label: string; count: number; show: boolean }> = [
-    { id: "current", label: "Current Import", count: stagedInImport.length, show: !!currentDraftId },
+    { id: "current", label: "Current import", count: stagedInImport.length, show: !!currentDraftId },
     {
       id: "staged",
-      label: currentDraftId ? "Other Staged Imports" : "Staged Transactions",
+      label: currentDraftId ? "Other staged imports" : "Staged transactions",
       count: stagedElsewhere.length,
       show: true,
     },
-    { id: "existing", label: "Existing Transactions", count: savedTotal, show: true },
+    { id: "existing", label: "Existing transactions", count: savedTotal, show: true },
   ];
   const sameAmountLabel = `Same ${mode === "expenses" ? "outflow" : "inflow"} amount (${formatAmount(subjectAmount)})`;
   const hasFilters =

@@ -65,7 +65,7 @@ export function TripsScreen({ navigation }: any) {
       }
     >
       <View style={{ alignItems: "flex-start" }}>
-        <Button title="New Trip" icon="add" compact onPress={() => navigation.navigate("TripEditor", {})} />
+        <Button title="New trip" icon="add" compact onPress={() => navigation.navigate("TripEditor", {})} />
       </View>
       {(invitations.data || []).length > 0 && (
         <Section title="Invitations">

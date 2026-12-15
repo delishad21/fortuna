@@ -165,7 +165,7 @@ export function AccountIdentifierSelect({
           </>
         ) : (
           <span className="flex-1 text-dark-5 dark:text-dark-6">
-            No Account
+            No account
           </span>
         )}
         <ChevronDown
@@ -199,7 +199,7 @@ export function AccountIdentifierSelect({
             >
               <div className="w-2.5 h-2.5 rounded-full mr-2 shrink-0 bg-dark-5 dark:bg-dark-6" />
               <span className="flex-1 text-dark dark:text-white">
-                No Account
+                No account
               </span>
               {!value && <Check className="h-4 w-4 text-primary ml-2" />}
             </button>

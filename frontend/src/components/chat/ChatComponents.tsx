@@ -127,7 +127,7 @@ function SummaryTiles({
       {block.currencies.map((c) => (
         <div key={c.currency} className="space-y-2">
           {block.currencies.length > 1 && (
-            <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
               {c.currency}
             </p>
           )}
@@ -269,7 +269,7 @@ function Trend({
         return (
           <div key={s.currency} className="space-y-2">
             {block.series.length > 1 && (
-              <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                 {s.currency}
               </p>
             )}

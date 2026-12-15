@@ -44,7 +44,7 @@ export function TripPropagationTraceCard({
           <div className="min-w-0">
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
               <Route className="h-4 w-4 text-primary" />
-              Propagation Trace
+              Propagation trace
             </div>
             <div className="mt-1 text-xs text-dark-5 dark:text-dark-6">
               Wallet recalculations: {totalWalletRecalculations} • Linked funding updates:{" "}
@@ -58,7 +58,7 @@ export function TripPropagationTraceCard({
             onClick={() => setExpanded((prev) => !prev)}
             leftIcon={expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           >
-            {expanded ? "Hide Steps" : "Show Steps"}
+            {expanded ? "Hide steps" : "Show steps"}
           </Button>
         </div>
 
@@ -81,8 +81,8 @@ export function TripPropagationTraceCard({
                     >
                       <div className="font-medium text-dark dark:text-white">
                         {step.phase === "recalculate_wallet"
-                          ? "Recalculate Wallet"
-                          : "Sync Linked Fundings"}
+                          ? "Recalculate wallet"
+                          : "Sync linked fundings"}
                       </div>
                       <div className="mt-1 text-dark-5 dark:text-dark-6">
                         Trip/Wallet: {formatWalletRef(step)}

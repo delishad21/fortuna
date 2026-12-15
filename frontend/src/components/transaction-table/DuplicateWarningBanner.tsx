@@ -25,7 +25,7 @@ export function DuplicateWarningBanner({
         </div>
         <div className="flex-1">
           <h3 className="text-sm font-semibold text-orange-dark-2 dark:text-orange-light-3 mb-1">
-            Potential Duplicates Detected
+            Potential duplicates detected
           </h3>
           <p className="text-sm text-orange-dark-1 dark:text-orange-light-2">
             These transactions may already exist in your account. Review each

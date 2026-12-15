@@ -52,7 +52,7 @@ import { clearTransactionsReimbursable, setTransactionsReimbursable } from "@/ap
 type Category = { id: string; name: string; color: string; icon?: string | null };
 
 const PAGE = 50;
-const fieldLabel = "text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6";
+const fieldLabel = "text-xs font-semibold text-dark-5 dark:text-dark-6";
 
 /**
  * To review: what the assistant logged and Fortuna classified, waiting for a

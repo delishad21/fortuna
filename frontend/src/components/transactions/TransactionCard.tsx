@@ -329,7 +329,7 @@ export function TransactionCard({
           {/* Left: Description */}
           <div className="flex-1 min-w-0">
             {showDate && (
-              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-primary">
+              <div className="mb-1 text-xs font-semibold text-primary">
                 {formatDate(transaction.date)}
               </div>
             )}
@@ -735,7 +735,7 @@ export function TransactionCard({
             {extraDetails.length > 0 && (
                 <div className="col-span-2">
                   <div className="text-dark-5 dark:text-dark-6 mb-2">
-                    Additional Details
+                    Additional details
                   </div>
                   <div className="bg-white dark:bg-dark-2 rounded border border-stroke dark:border-dark-3 p-3">
                     <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
@@ -766,7 +766,7 @@ export function TransactionCard({
                     hasAmount(transaction.amountOut) && (
                       <div className="mb-3 grid grid-cols-1 gap-2 rounded border border-stroke bg-white p-3 dark:border-dark-3 dark:bg-dark-2 md:grid-cols-3">
                         <div>
-                          <div className="text-[11px] uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <div className="text-[11px] text-dark-5 dark:text-dark-6">
                             Original Out
                           </div>
                           <div className="text-sm font-semibold text-red dark:text-red-light">
@@ -774,7 +774,7 @@ export function TransactionCard({
                           </div>
                         </div>
                         <div>
-                          <div className="text-[11px] uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <div className="text-[11px] text-dark-5 dark:text-dark-6">
                             Reimbursed
                           </div>
                           <div className="text-sm font-semibold text-green dark:text-green-light">
@@ -782,7 +782,7 @@ export function TransactionCard({
                           </div>
                         </div>
                         <div>
-                          <div className="text-[11px] uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <div className="text-[11px] text-dark-5 dark:text-dark-6">
                             Remaining
                           </div>
                           <div className="text-sm font-semibold text-primary">
@@ -879,7 +879,7 @@ function LinkedTransactionPreview({
       <div className="min-w-0 flex-1 pl-2">
         <div className="flex items-center gap-2.5 text-xs text-dark-5 dark:text-dark-6">
           <span>{formatDate(transaction.date)}</span>
-          <span className="rounded bg-gray-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-dark-5 dark:bg-dark-3 dark:text-dark-6">
+          <span className="rounded bg-gray-1 px-1.5 py-0.5 text-[10px] text-dark-5 dark:bg-dark-3 dark:text-dark-6">
             {mode === "pays" ? "Paid by reimbursement" : "Reimbursed by"}
           </span>
         </div>
@@ -891,7 +891,7 @@ function LinkedTransactionPreview({
         </div>
       </div>
       <div className="text-right pl-3">
-        <div className="text-[11px] uppercase tracking-wide text-dark-5 dark:text-dark-6">
+        <div className="text-[11px] text-dark-5 dark:text-dark-6">
           {mode === "pays" ? "Allocated" : "Received"}
         </div>
         <div className="text-sm font-semibold text-primary">

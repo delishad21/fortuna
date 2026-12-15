@@ -119,8 +119,8 @@ export function UploadSection({
       <div className="w-96 flex flex-col h-full overflow-hidden">
         <div className="flex items-center gap-2 mb-4 flex-shrink-0">
           <Upload className="h-4 w-4 text-primary" />
-          <h3 className="font-sans text-sm font-semibold text-dark dark:text-white uppercase tracking-wide">
-            Upload Statement
+          <h3 className="font-sans text-sm font-semibold text-dark dark:text-white">
+            Upload statement
           </h3>
         </div>
 
@@ -148,7 +148,7 @@ export function UploadSection({
           {files.length > 0 && (
             <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
               <div className="flex items-center justify-between flex-shrink-0">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <h4 className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Files ({files.length})
                 </h4>
                 {files.some((f) => f.status === "error") && (
@@ -233,7 +233,7 @@ export function UploadSection({
                 <AlertCircle className="h-4 w-4 text-warning flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
                   <p className="text-warning text-sm font-medium">
-                    Account Mismatch
+                    Account mismatch
                   </p>
                   <p className="text-warning/80 text-xs mt-1">
                     {accountMismatchError}

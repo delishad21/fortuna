@@ -126,7 +126,7 @@ export function TripsClient({ trips }: TripsClientProps) {
           leftIcon={<Plus className="h-4 w-4" />}
           onClick={() => setShowCreate(true)}
         >
-          New Trip
+          New trip
         </Button>
       </div>
 
@@ -202,7 +202,7 @@ export function TripsClient({ trips }: TripsClientProps) {
             </div>
             <div className="p-6 space-y-4">
               <div className="flex flex-col gap-2">
-                <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Trip name
                 </label>
                 <TextInput
@@ -214,7 +214,7 @@ export function TripsClient({ trips }: TripsClientProps) {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Status
                   </label>
                   <Select
@@ -229,7 +229,7 @@ export function TripsClient({ trips }: TripsClientProps) {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Start date
                   </label>
                   <DatePicker
@@ -242,7 +242,7 @@ export function TripsClient({ trips }: TripsClientProps) {
                   />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     End date (optional)
                   </label>
                   <DatePicker
@@ -261,7 +261,7 @@ export function TripsClient({ trips }: TripsClientProps) {
 
               <div className="grid gap-4 md:grid-cols-[1fr_220px]">
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Notes
                   </label>
                   <TextInput
@@ -271,7 +271,7 @@ export function TripsClient({ trips }: TripsClientProps) {
                   />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Cover photo
                   </label>
                   <TripCoverUploadButton
@@ -302,7 +302,7 @@ export function TripsClient({ trips }: TripsClientProps) {
                   isCreating || !form.name.trim() || !form.startDate || endBeforeStart
                 }
               >
-                {isCreating ? "Creating..." : "Create Trip"}
+                {isCreating ? "Creating..." : "Create trip"}
               </Button>
             </div>
           </div>
@@ -319,7 +319,7 @@ export function TripsClient({ trips }: TripsClientProps) {
         isOpen={Boolean(error)}
         onClose={() => setError(null)}
         type="error"
-        title="Create Failed"
+        title="Create failed"
         message={error || ""}
       />
     </div>

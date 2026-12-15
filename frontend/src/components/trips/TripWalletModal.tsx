@@ -51,7 +51,7 @@ export function TripWalletModal({
       >
         <div className="px-6 py-4 border-b border-stroke dark:border-dark-3">
           <h3 className="text-lg font-semibold text-dark dark:text-white">
-            Manage Wallets
+            Manage wallets
           </h3>
         </div>
         <div className="p-6 space-y-4">
@@ -72,7 +72,7 @@ export function TripWalletModal({
                       {wallet.name}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dark-5 dark:border-dark-3 dark:text-dark-6">
+                  <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold text-dark-5 dark:border-dark-3 dark:text-dark-6">
                     {wallet.currency}
                   </span>
                 </div>

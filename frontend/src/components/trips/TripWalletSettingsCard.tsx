@@ -20,7 +20,7 @@ const NO_ACCOUNT = "__none__";
 const NEW_ACCOUNT = "__new__";
 
 const labelClass =
-  "mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6";
+  "mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6";
 
 interface TripWalletSettingsCardProps {
   tripId: string;
@@ -130,7 +130,7 @@ export function TripWalletSettingsCard({
       await onChanged(wallet.id);
     } catch (error) {
       onError(
-        "Save Failed",
+        "Save failed",
         error instanceof Error ? error.message : "Could not update the wallet.",
       );
     } finally {
@@ -147,7 +147,7 @@ export function TripWalletSettingsCard({
       onSuccess("Wallets Merged", `${wallet.name} was merged into ${mergeTarget.name}.`);
     } catch (error) {
       onError(
-        "Merge Failed",
+        "Merge failed",
         error instanceof Error ? error.message : "Could not merge the wallets.",
       );
     } finally {
@@ -163,7 +163,7 @@ export function TripWalletSettingsCard({
       onSuccess("Wallet Deleted", `${wallet.name} was deleted.`);
     } catch (error) {
       onError(
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error ? error.message : "Could not delete the wallet.",
       );
     } finally {

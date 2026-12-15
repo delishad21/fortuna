@@ -162,7 +162,7 @@ export function TransactionRowDetails({
                     disabled={disabled}
                     leftIcon={<Scissors className="w-4 h-4" />}
                   >
-                    Split Transaction
+                    Split transaction
                   </Button>
                 )}
 
@@ -269,7 +269,7 @@ export function TransactionRowDetails({
           {rawData.length > 0 && (
           <div className="space-y-1">
             <div className="font-medium text-dark dark:text-white mb-2">
-              Raw Data
+              Raw data
             </div>
             {rawData.map(([key, value]) => (
               <div key={key} className="flex gap-2 text-dark-5 dark:text-dark-6">

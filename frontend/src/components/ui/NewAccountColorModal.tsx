@@ -65,7 +65,7 @@ export function NewAccountColorModal({
             </div>
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                New Accounts Detected
+                New accounts detected
               </h2>
               <p className="text-sm text-dark-5 dark:text-dark-6 mt-0.5">
                 Name each new account and pick a colour
@@ -95,8 +95,8 @@ export function NewAccountColorModal({
                   style={{ backgroundColor: selectedColor }}
                 />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium text-dark-5 dark:text-dark-6 uppercase tracking-wide">
-                    Account Identifier
+                  <p className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    Account identifier
                   </p>
                   <p className="text-sm font-semibold text-dark dark:text-white truncate mt-0.5">
                     {account.accountIdentifier}
@@ -167,7 +167,7 @@ export function NewAccountColorModal({
             variant="primary"
             onClick={() => onConfirm(selectedColors, labels, accountIds)}
           >
-            Save Accounts
+            Save accounts
           </Button>
         </div>
       </div>

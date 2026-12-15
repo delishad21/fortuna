@@ -434,9 +434,9 @@ export function TripFundingMatchReviewClient({
       description: originalDescription,
       label:
         currentFunding.sourceType === "opening_balance"
-          ? "Opening Balance"
+          ? "Opening balance"
           : currentFunding.sourceType === "imported_topup"
-            ? "Imported Topup"
+            ? "Imported topup"
             : "Funding",
       amountIn: destinationAmount,
       amountOut: sourceAmount,
@@ -536,7 +536,7 @@ export function TripFundingMatchReviewClient({
       const nextPending = next.filter(isPendingReviewFunding);
 
       if (nextPending.length === 0) {
-        showModal("success", "Review Complete", "All pending funding matches were resolved.");
+        showModal("success", "Review complete", "All pending funding matches were resolved.");
       } else if (index > nextPending.length - 1) {
         setIndex(nextPending.length - 1);
       }
@@ -601,12 +601,12 @@ export function TripFundingMatchReviewClient({
               <Card className="rounded-lg min-h-0">
                 <CardContent className="p-4 h-full min-h-0 flex flex-col gap-3">
                   <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                       {currentFunding.sourceType === "opening_balance"
-                        ? "Opening Balance Suggestion"
+                        ? "Opening balance suggestion"
                         : currentFunding.sourceType === "imported_topup"
-                          ? "Current Topup"
-                          : "Current Funding"}
+                          ? "Current topup"
+                          : "Current funding"}
                     </p>
                     {currentFundingCard ? (
                       <TransactionCard
@@ -627,7 +627,7 @@ export function TripFundingMatchReviewClient({
                       <>
                         <div className="pt-1">
                           <div className="mb-2 flex items-center justify-between gap-2">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                            <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                               {selectedCandidate
                                 ? "Selected candidate"
                                 : "Recommended candidate"}
@@ -697,7 +697,7 @@ export function TripFundingMatchReviewClient({
                           )
                         }
                       >
-                        Add Opening Balance Funding
+                        Add opening balance funding
                       </Button>
                     ) : (
                       <Button
@@ -708,7 +708,7 @@ export function TripFundingMatchReviewClient({
                           if (!candidateId) {
                             showModal(
                               "warning",
-                              "No Candidate Selected",
+                              "No candidate selected",
                               "No recommended match is available, and no candidate is selected.",
                             );
                             return;
@@ -734,8 +734,8 @@ export function TripFundingMatchReviewClient({
                         }
                       >
                         {selectedCandidateId
-                          ? "Link Selected Candidate"
-                          : "Accept Recommended"}
+                          ? "Link selected candidate"
+                          : "Accept recommended"}
                       </Button>
                     )}
                     <Button
@@ -746,7 +746,7 @@ export function TripFundingMatchReviewClient({
                       leftIcon={<SkipForward className="h-4 w-4" />}
                     >
                       {currentFunding.sourceType === "opening_balance"
-                        ? "Skip Opening Balance"
+                        ? "Skip opening balance"
                         : currentFunding.sourceType === "imported_topup"
                           ? "Skip the link (keep the top-up as funding)"
                           : "Skip the link (keep the funding)"}
@@ -786,7 +786,7 @@ export function TripFundingMatchReviewClient({
 
                     <ExistingTransactionsSelector
                       className="h-full"
-                      title="Identified Outside Funding List"
+                      title="Identified outside funding list"
                       searchPlaceholder="Filter identified..."
                       searchValue=""
                       onSearchValueChange={() => {}}
@@ -844,7 +844,7 @@ export function TripFundingMatchReviewClient({
             <div className="min-h-0 flex-1 p-4">
               <ExistingTransactionsSelector
                 className="h-full"
-                title="Bank Transactions"
+                title="Bank transactions"
                 searchPlaceholder="Search bank transactions..."
                 searchValue={search}
                 onSearchValueChange={setSearch}
@@ -878,7 +878,7 @@ export function TripFundingMatchReviewClient({
                   variant="primary"
                   onClick={handleConfirmLedgerSelection}
                 >
-                  Confirm Selection
+                  Confirm selection
                 </Button>
               </div>
             </div>

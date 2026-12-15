@@ -156,7 +156,7 @@ export function TripManualEntryModal({
         <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Entry type
               </label>
               <Select
@@ -179,13 +179,13 @@ export function TripManualEntryModal({
                 options={[
                   { value: "spending", label: "Spending" },
                   { value: "reimbursement", label: "Reimbursement" },
-                  { value: "funding_out", label: "Funding Out" },
+                  { value: "funding_out", label: "Funding out" },
                   { value: "settlement", label: "Settle up" },
                 ]}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Wallet
               </label>
               <Select
@@ -214,7 +214,7 @@ export function TripManualEntryModal({
           {form.type === "spending" && (
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Paid by
                 </label>
                 <TripPeoplePicker
@@ -243,7 +243,7 @@ export function TripManualEntryModal({
           {form.type === "settlement" && (
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Paid to
                 </label>
                 <TripPeoplePicker
@@ -266,7 +266,7 @@ export function TripManualEntryModal({
 
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Date
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -280,7 +280,7 @@ export function TripManualEntryModal({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Label (optional)
               </label>
               <TextInput
@@ -297,7 +297,7 @@ export function TripManualEntryModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
               Description
             </label>
             <TextInput
@@ -314,7 +314,7 @@ export function TripManualEntryModal({
 
           {form.type === "spending" && (
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Trip category
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -449,7 +449,7 @@ export function TripManualEntryModal({
 
               <div className="grid gap-3 md:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Destination amount
                   </label>
                   <NumberInput
@@ -465,7 +465,7 @@ export function TripManualEntryModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     FX rate
                   </label>
                   <NumberInput
@@ -481,7 +481,7 @@ export function TripManualEntryModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Fee amount
                   </label>
                   <NumberInput
@@ -496,7 +496,7 @@ export function TripManualEntryModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Fee currency
                   </label>
                   <Select
@@ -519,7 +519,7 @@ export function TripManualEntryModal({
 
           <div className="grid gap-3 md:grid-cols-4">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 {localCurrencyLabel}
               </label>
               <Select
@@ -538,7 +538,7 @@ export function TripManualEntryModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 {localAmountLabel}
               </label>
               <NumberInput
@@ -554,7 +554,7 @@ export function TripManualEntryModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 {baseCurrency} amount (optional)
               </label>
               <NumberInput
@@ -570,7 +570,7 @@ export function TripManualEntryModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 FX rate (optional)
               </label>
               <NumberInput

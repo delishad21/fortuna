@@ -56,7 +56,7 @@ export function ImportSummaryCard({ item }: { item: ImportSummaryCardItem }) {
         <div className="flex items-center justify-end gap-4 sm:gap-6">
           <div className="grid min-w-[150px] grid-cols-2 gap-4 text-right sm:min-w-[220px] sm:gap-6">
             <div>
-              <p className="text-[11px] font-medium uppercase text-dark-5 dark:text-dark-6">
+              <p className="text-[11px] font-medium text-dark-5 dark:text-dark-6">
                 Income
               </p>
               <p className="mt-1 font-semibold text-green dark:text-green-light">
@@ -64,7 +64,7 @@ export function ImportSummaryCard({ item }: { item: ImportSummaryCardItem }) {
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-medium uppercase text-dark-5 dark:text-dark-6">
+              <p className="text-[11px] font-medium text-dark-5 dark:text-dark-6">
                 Spending
               </p>
               <p className="mt-1 font-semibold text-red dark:text-red-light">

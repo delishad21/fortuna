@@ -243,7 +243,7 @@ export function TransactionFilters({
                 </div>
               ) : (
                 <span className="flex-1 text-left text-dark-5 dark:text-dark-6">
-                  All Categories
+                  All categories
                 </span>
               )}
               <ChevronDown className="h-4 w-4 text-dark-5 dark:text-dark-6" />
@@ -256,7 +256,7 @@ export function TransactionFilters({
                   onClick={() => updateFilter("categoryIds", [])}
                   className="w-full px-4 py-2 text-sm text-left hover:bg-gray-2 dark:hover:bg-dark-3 transition-colors text-dark dark:text-white"
                 >
-                  All Categories
+                  All categories
                 </button>
                     {filteredCategories.map((category) => {
                       const isChecked = filters.categoryIds.includes(category.id);
@@ -351,7 +351,7 @@ export function TransactionFilters({
                   </div>
                   <div>
                     <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
-                      Date Order
+                      Date order
                     </label>
                     <Select
                       value={filters.dateOrder}
@@ -427,7 +427,7 @@ export function TransactionFilters({
 
                 <div>
                   <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
-                    Account Identifier
+                    Account identifier
                   </label>
                   <Select
                     value={filters.accountIdentifier}
@@ -449,7 +449,7 @@ export function TransactionFilters({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
-                      From Date
+                      From date
                     </label>
                     <div className="mt-1 w-full h-11 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3">
                       <DatePicker
@@ -461,7 +461,7 @@ export function TransactionFilters({
                   </div>
                   <div>
                     <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
-                      To Date
+                      To date
                     </label>
                     <div className="mt-1 w-full h-11 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3">
                       <DatePicker
@@ -476,7 +476,7 @@ export function TransactionFilters({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
-                      Min Amount
+                      Min amount
                     </label>
                     <NumberInput
                       step="0.01"
@@ -491,7 +491,7 @@ export function TransactionFilters({
                   </div>
                   <div>
                     <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
-                      Max Amount
+                      Max amount
                     </label>
                     <NumberInput
                       step="0.01"
@@ -515,7 +515,7 @@ export function TransactionFilters({
                       leftIcon={<X className="w-4 h-4" />}
                       className="w-full"
                     >
-                      Clear Filters
+                      Clear filters
                     </Button>
                   </div>
                 )}

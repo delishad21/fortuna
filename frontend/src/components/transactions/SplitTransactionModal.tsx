@@ -156,7 +156,7 @@ export function SplitTransactionModal({
             <Scissors className="h-5 w-5 text-primary" />
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                Split Transaction
+                Split transaction
               </h2>
               <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">
                 Create two transactions whose net total matches the original.
@@ -278,7 +278,7 @@ export function SplitTransactionModal({
             Cancel
           </Button>
           <Button onClick={handleConfirm} disabled={!isValid || isSaving}>
-            {isSaving ? "Splitting..." : "Split Transaction"}
+            {isSaving ? "Splitting..." : "Split transaction"}
           </Button>
         </div>
       </div>

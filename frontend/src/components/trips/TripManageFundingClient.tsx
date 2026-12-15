@@ -455,14 +455,14 @@ export function TripManageFundingClient({
                 value: entry.localAmount,
                 currency: entry.localCurrency,
                 direction: isReimbursement ? "in" : "out",
-                label: "Wallet Amount",
+                label: "Wallet amount",
               }
             : hasMerchantSecondaryAmount
               ? {
                   value: merchantForeignAmount,
                   currency: merchantForeignCurrency,
                   direction: isReimbursement ? "in" : "out",
-                  label: "Merchant Amount",
+                  label: "Merchant amount",
                 }
             : undefined,
           accentColor,
@@ -854,7 +854,7 @@ export function TripManageFundingClient({
     if (!selectedReviewFundingId) {
       showModal(
         "warning",
-        "No Funding Selected",
+        "No funding selected",
         "Select a suggested funding to review.",
       );
       return;
@@ -868,7 +868,7 @@ export function TripManageFundingClient({
     if (action === "replace" && !replacementId) {
       showModal(
         "warning",
-        "Replacement Required",
+        "Replacement required",
         "Select a bank transaction to replace the suggested match.",
       );
       return;
@@ -882,11 +882,11 @@ export function TripManageFundingClient({
       });
       await refreshFundingsAndWallets();
       await loadReviewCandidates(1, reviewSearch);
-      showModal("success", "Match Reviewed", "Funding match review saved.");
+      showModal("success", "Match reviewed", "Funding match review saved.");
     } catch (error) {
       showModal(
         "error",
-        "Review Failed",
+        "Review failed",
         error instanceof Error
           ? error.message
           : "Unable to review funding match.",
@@ -900,7 +900,7 @@ export function TripManageFundingClient({
     if (!selectedReviewFundingId) {
       showModal(
         "warning",
-        "No Funding Selected",
+        "No funding selected",
         "Select an imported topup to merge.",
       );
       return;
@@ -908,7 +908,7 @@ export function TripManageFundingClient({
     if (!mergeTargetFundingId) {
       showModal(
         "warning",
-        "No Merge Target",
+        "No merge target",
         "Select an existing funding row to merge into.",
       );
       return;
@@ -932,7 +932,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Merge Failed",
+        "Merge failed",
         error instanceof Error
           ? error.message
           : "Unable to merge funding rows.",
@@ -1131,7 +1131,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Wallet Creation Failed",
+        "Wallet creation failed",
         error instanceof Error ? error.message : "Failed to create wallet.",
       );
     } finally {
@@ -1336,7 +1336,7 @@ export function TripManageFundingClient({
       await refreshFundingsAndWallets();
       showModal(
         "success",
-        "Funding Linked",
+        "Funding linked",
         selectedImportedFundingForAttach
           ? "Selected imported funding was linked to a bank transaction."
           : "Trip funding was linked successfully.",
@@ -1345,7 +1345,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Funding Link Failed",
+        "Funding link failed",
         error instanceof Error ? error.message : "Failed to link funding.",
       );
     } finally {
@@ -1420,7 +1420,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "warning",
-        "Invalid Funding",
+        "Invalid funding",
         error instanceof Error ? error.message : "Invalid funding values.",
       );
       return;
@@ -1436,7 +1436,7 @@ export function TripManageFundingClient({
     if (baseAmount !== null && !(baseAmount > 0)) {
       showModal(
         "warning",
-        "Invalid Funding",
+        "Invalid funding",
         `Base amount (${trip.baseCurrency}) must be greater than 0.`,
       );
       return;
@@ -1460,13 +1460,13 @@ export function TripManageFundingClient({
       setIsEditFundingModalOpen(false);
       showModal(
         "success",
-        "Funding Updated",
+        "Funding updated",
         "Funding was updated successfully.",
       );
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Unable to update funding.",
       );
     } finally {
@@ -1480,11 +1480,11 @@ export function TripManageFundingClient({
       const result = await deleteTripFunding(trip.id, fundingId);
       setPropagationTrace(result.propagationTrace || null);
       await refreshFundingsAndWallets();
-      showModal("success", "Funding Deleted", "Funding source removed.");
+      showModal("success", "Funding deleted", "Funding source removed.");
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error ? error.message : "Unable to delete funding.",
       );
     } finally {
@@ -1512,13 +1512,13 @@ export function TripManageFundingClient({
       await refreshFundingsAndWallets();
       showModal(
         "success",
-        "Fundings Deleted",
+        "Fundings deleted",
         "Selected funding sources were removed.",
       );
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error
           ? error.message
           : "Unable to delete selected funding rows.",
@@ -1549,7 +1549,7 @@ export function TripManageFundingClient({
     if (!activeFunding) {
       showModal(
         "warning",
-        "No Funding Selected",
+        "No funding selected",
         "Select a funding row on the left first.",
       );
       return;
@@ -1557,7 +1557,7 @@ export function TripManageFundingClient({
     if (!canAttachBankTransaction(activeFunding)) {
       showModal(
         "warning",
-        "Funding Already Linked",
+        "Funding already linked",
         "Only imported topups and fundings that lost their bank transaction can be linked here.",
       );
       return;
@@ -1569,7 +1569,7 @@ export function TripManageFundingClient({
     if (selected.length !== 1) {
       showModal(
         "warning",
-        "Select One Transaction",
+        "Select one transaction",
         "Select exactly one bank transaction to link.",
       );
       return;
@@ -1591,7 +1591,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Link Failed",
+        "Link failed",
         error instanceof Error ? error.message : "Unable to link funding.",
       );
     } finally {
@@ -1616,7 +1616,7 @@ export function TripManageFundingClient({
     try {
       const nextCategory = await createCategory(name, color, undefined, true);
       setLocalCategories((prev) => [...prev, nextCategory]);
-      showModal("success", "Category Added", "Trip category created.");
+      showModal("success", "Category added", "Trip category created.");
     } catch (error) {
       showModal(
         "error",
@@ -1630,7 +1630,7 @@ export function TripManageFundingClient({
     if (selectedSourceIds.size === 0) {
       showModal(
         "warning",
-        "No Transactions Selected",
+        "No transactions selected",
         "Select at least one transaction to add into this trip.",
       );
       return;
@@ -1653,7 +1653,7 @@ export function TripManageFundingClient({
       setIsAddFromMainModalOpen(false);
       showModal(
         "success",
-        "Transactions Added",
+        "Transactions added",
         `${result.created} transaction${result.created === 1 ? "" : "s"} added to this trip.`,
       );
     } catch (error) {
@@ -1687,7 +1687,7 @@ export function TripManageFundingClient({
   const handleCreateManualEntry = async () => {
     const description = manualEntryForm.description.trim();
     if (!description) {
-      showModal("warning", "Missing Description", "Description is required.");
+      showModal("warning", "Missing description", "Description is required.");
       return;
     }
 
@@ -1695,7 +1695,7 @@ export function TripManageFundingClient({
     if (!(localAmount > 0)) {
       showModal(
         "warning",
-        "Invalid Spent Amount",
+        "Invalid spent amount",
         "Enter a spent amount greater than 0.",
       );
       return;
@@ -1705,7 +1705,7 @@ export function TripManageFundingClient({
       .trim()
       .toUpperCase();
     if (!normalizedLocalCurrency) {
-      showModal("warning", "Missing Currency", "Spent currency is required.");
+      showModal("warning", "Missing currency", "Spent currency is required.");
       return;
     }
 
@@ -1715,7 +1715,7 @@ export function TripManageFundingClient({
     if (fxRateValue !== null && !(fxRateValue > 0)) {
       showModal(
         "warning",
-        "Invalid FX Rate",
+        "Invalid FX rate",
         "FX rate must be greater than 0.",
       );
       return;
@@ -1732,7 +1732,7 @@ export function TripManageFundingClient({
     if (!(baseAmount > 0)) {
       showModal(
         "warning",
-        "Invalid Base Amount",
+        "Invalid base amount",
         `Enter a base amount greater than 0 (${trip.baseCurrency}).`,
       );
       return;
@@ -1773,7 +1773,7 @@ export function TripManageFundingClient({
       resetManualEntryForm();
       showModal(
         "success",
-        "Transaction Added",
+        "Transaction added",
         "Manual trip transaction created.",
       );
     } catch (error) {
@@ -1855,7 +1855,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Delete Failed",
+        "Delete failed",
         error instanceof Error
           ? error.message
           : "Unable to delete trip transactions.",
@@ -1890,7 +1890,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Unable to update categories.",
       );
     } finally {
@@ -1923,7 +1923,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Update Failed",
+        "Update failed",
         error instanceof Error ? error.message : "Unable to update dates.",
       );
     } finally {
@@ -1988,7 +1988,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Parse Failed",
+        "Parse failed",
         error instanceof Error ? error.message : "Failed to parse statement.",
       );
     } finally {
@@ -2054,7 +2054,7 @@ export function TripManageFundingClient({
     if (tripImportSelectedIndices.size === 0) {
       showModal(
         "warning",
-        "No Transactions Selected",
+        "No transactions selected",
         "Select at least one row to import.",
       );
       return;
@@ -2113,7 +2113,7 @@ export function TripManageFundingClient({
       if (pendingReviewCount > 0) {
         showModal(
           "info",
-          "Import Complete",
+          "Import complete",
           `Imported successfully. ${pendingReviewCount} funding match${
             pendingReviewCount > 1 ? "es" : ""
           } require review.`,
@@ -2122,7 +2122,7 @@ export function TripManageFundingClient({
       } else {
         showModal(
           "success",
-          "Import Complete",
+          "Import complete",
           "Trip statement imported successfully.",
         );
       }
@@ -2130,7 +2130,7 @@ export function TripManageFundingClient({
     } catch (error) {
       showModal(
         "error",
-        "Import Failed",
+        "Import failed",
         error instanceof Error ? error.message : "Failed to import statement.",
       );
     } finally {
@@ -2152,7 +2152,7 @@ export function TripManageFundingClient({
             <div className="min-h-0 min-w-0 w-full max-w-full flex flex-col gap-2">
               <div className="flex min-w-0 w-full max-w-full items-center justify-between gap-2 px-1">
                 <h3 className="truncate text-sm font-semibold text-dark dark:text-white">
-                  Funding Sources
+                  Funding sources
                 </h3>
                 <Link
                 href={`/trips/${trip.id}/manage/funding`}
@@ -2261,7 +2261,7 @@ export function TripManageFundingClient({
           <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                Trip Transactions
+                Trip transactions
               </h2>
               <p className="text-xs text-dark-5 dark:text-dark-6">
                 Imported, linked, and manual entries recorded for this trip.
@@ -2322,7 +2322,7 @@ export function TripManageFundingClient({
 
           <div className="grid gap-3 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Search
               </label>
               <SearchBar
@@ -2334,7 +2334,7 @@ export function TripManageFundingClient({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Wallet
               </label>
               <Select
@@ -2354,7 +2354,7 @@ export function TripManageFundingClient({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Category
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -2374,7 +2374,7 @@ export function TripManageFundingClient({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 Start date
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -2388,7 +2388,7 @@ export function TripManageFundingClient({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                 End date
               </label>
               <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -2476,8 +2476,8 @@ export function TripManageFundingClient({
 
                     {showBulkMenu && (
                       <div className="absolute right-0 z-20 mt-2 w-72 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 shadow-dropdown p-3">
-                        <div className="text-xs font-semibold text-dark-5 dark:text-dark-6 uppercase tracking-wide mb-2">
-                          Bulk Actions
+                        <div className="text-xs font-semibold text-dark-5 dark:text-dark-6 mb-2">
+                          Bulk actions
                         </div>
 
                         <div className="space-y-3">
@@ -2508,7 +2508,7 @@ export function TripManageFundingClient({
                               }
                               className="w-full"
                             >
-                              Apply Category
+                              Apply category
                             </Button>
                           </div>
 
@@ -2529,7 +2529,7 @@ export function TripManageFundingClient({
                               }
                               className="w-full"
                             >
-                              Apply Date
+                              Apply date
                             </Button>
                           </div>
                         </div>
@@ -2576,7 +2576,7 @@ export function TripManageFundingClient({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                Funding Management
+                Funding management
               </h2>
               <p className="text-xs text-dark-5 dark:text-dark-6">
                 Select a funding row, then manage details and linkage.
@@ -2593,7 +2593,7 @@ export function TripManageFundingClient({
                   setIsFundingModalOpen(true);
                 }}
               >
-                Import From Bank
+                Import from bank
               </Button>
               <Button
                 variant="primary"
@@ -2605,7 +2605,7 @@ export function TripManageFundingClient({
                   setIsFundingModalOpen(true);
                 }}
               >
-                Add Manual Funding
+                Add manual funding
               </Button>
             </div>
           </div>
@@ -2663,7 +2663,7 @@ export function TripManageFundingClient({
                             <div className="min-w-0">
                               <p className="truncate text-sm font-semibold text-dark dark:text-white">
                                 {item.sourceType === "manual"
-                                  ? "Manual Funding"
+                                  ? "Manual funding"
                                   : "Funding"}
                               </p>
                               <p className="mt-0.5 truncate text-xs text-dark-5 dark:text-dark-6">
@@ -2735,7 +2735,7 @@ export function TripManageFundingClient({
                 selectedFundingManageItem ? (
                 <div className="space-y-3">
                   <div className="rounded-lg border border-stroke dark:border-dark-3 px-3 py-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Funding
                     </p>
                     <p className="mt-1 text-sm font-medium text-dark dark:text-white">
@@ -2764,7 +2764,7 @@ export function TripManageFundingClient({
                     </p>
                   </div>
                   <div className="rounded-lg border border-stroke dark:border-dark-3 px-3 py-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Linked bank transaction
                     </p>
                     {selectedFundingManageItem.bankTransaction ? (
@@ -2799,7 +2799,7 @@ export function TripManageFundingClient({
                         handleOpenEditFunding(selectedFundingManageItem.id)
                       }
                     >
-                      Edit Details
+                      Edit details
                     </Button>
                     <Button
                       variant="danger"
@@ -2823,7 +2823,7 @@ export function TripManageFundingClient({
                   <div className="h-[360px] min-h-[260px] overflow-hidden">
                     <ExistingTransactionsSelector
                       className="h-full"
-                      title="Bank Ledger Transactions"
+                      title="Bank ledger transactions"
                       searchPlaceholder="Search bank transactions..."
                       searchValue={fundingSearch}
                       onSearchValueChange={setFundingSearch}
@@ -2862,7 +2862,7 @@ export function TripManageFundingClient({
                     }
                     className="w-full"
                   >
-                    Link Selected Bank Transaction
+                    Link selected bank transaction
                   </Button>
                 </div>
               )}
@@ -2884,9 +2884,9 @@ export function TripManageFundingClient({
               <h3 className="text-lg font-semibold text-dark dark:text-white">
                 {viewMode === "funding"
                   ? fundingModalTab === "manual"
-                    ? "Add Manual Funding"
-                    : "Import Funding From Bank"
-                  : "Link Funding Sources"}
+                    ? "Add manual funding"
+                    : "Import funding from bank"
+                  : "Link funding sources"}
               </h3>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
@@ -2903,7 +2903,7 @@ export function TripManageFundingClient({
                     }}
                     disabled={pendingAutoMatchedFundings.length === 0}
                   >
-                    Review Matches
+                    Review matches
                   </Button>
                   <Button
                     variant={
@@ -2915,7 +2915,7 @@ export function TripManageFundingClient({
                       setManualFunding(false);
                     }}
                   >
-                    Link From Bank
+                    Link from bank
                   </Button>
                   <Button
                     variant={
@@ -2927,7 +2927,7 @@ export function TripManageFundingClient({
                       setManualFunding(true);
                     }}
                   >
-                    Manual Funding
+                    Manual funding
                   </Button>
                 </div>
               )}
@@ -2943,7 +2943,7 @@ export function TripManageFundingClient({
 
                   <div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Imported funding row
                       </label>
                       <Select
@@ -2970,7 +2970,7 @@ export function TripManageFundingClient({
 
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className="rounded-lg border border-stroke dark:border-dark-3 p-3 space-y-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Left: Selected imported funding
                       </p>
                       <p className="text-sm font-medium text-dark dark:text-white">
@@ -2988,7 +2988,7 @@ export function TripManageFundingClient({
                       </p>
                     </div>
                     <div className="rounded-lg border border-primary/40 dark:border-primary p-3 space-y-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Right: Suggested bank transaction
                       </p>
                       <p className="text-sm font-medium text-dark dark:text-white">
@@ -3024,13 +3024,13 @@ export function TripManageFundingClient({
                       onClick={() => void handleReviewFundingMatch("accept")}
                       disabled={isBusy || !selectedReviewFundingId}
                     >
-                      Accept Suggestion
+                      Accept suggestion
                     </Button>
                   </div>
 
                   <div className="grid gap-3 md:grid-cols-[1fr_auto]">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Merge into existing funding
                       </label>
                       <Select
@@ -3075,7 +3075,7 @@ export function TripManageFundingClient({
                   <div className="h-[320px] min-h-[240px] overflow-hidden">
                     <ExistingTransactionsSelector
                       className="h-full"
-                      title="Replace With Another Bank Transaction"
+                      title="Replace with another bank transaction"
                       searchPlaceholder="Search bank transactions..."
                       searchValue={reviewSearch}
                       onSearchValueChange={setReviewSearch}
@@ -3115,7 +3115,7 @@ export function TripManageFundingClient({
                         selectedReviewReplacementIds.size === 0
                       }
                     >
-                      Replace Match
+                      Replace match
                     </Button>
                   </div>
                 </div>
@@ -3130,7 +3130,7 @@ export function TripManageFundingClient({
                   </div>
                   <ExistingTransactionsSelector
                     className="h-full"
-                    title="Bank Ledger Transactions"
+                    title="Bank ledger transactions"
                     searchPlaceholder="Search bank transactions..."
                     searchValue={fundingSearch}
                     onSearchValueChange={setFundingSearch}
@@ -3173,7 +3173,7 @@ export function TripManageFundingClient({
               {fundingModalTab === "manual" && (
                 <div className="grid gap-3 md:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Source currency
                     </label>
                     <TextInput
@@ -3188,7 +3188,7 @@ export function TripManageFundingClient({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                    <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                       Source amount
                     </label>
                     <NumberInput
@@ -3209,7 +3209,7 @@ export function TripManageFundingClient({
                 <>
                   <div className="grid gap-3 md:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Destination wallet
                       </label>
                       <Select
@@ -3229,7 +3229,7 @@ export function TripManageFundingClient({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Destination currency
                       </label>
                       <TextInput
@@ -3247,7 +3247,7 @@ export function TripManageFundingClient({
                       trip.baseCurrency,
                     ) && (
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                        <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                           Base amount ({trip.baseCurrency})
                         </label>
                         <NumberInput
@@ -3268,7 +3268,7 @@ export function TripManageFundingClient({
 
                   <div className="grid gap-3 md:grid-cols-3">
                     <div className="md:col-span-3">
-                      <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-2 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Conversion input mode
                       </label>
                       <div className="flex flex-wrap items-center gap-4">
@@ -3289,7 +3289,7 @@ export function TripManageFundingClient({
                       </div>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Destination amount
                       </label>
                       <NumberInput
@@ -3309,7 +3309,7 @@ export function TripManageFundingClient({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         FX rate
                       </label>
                       <NumberInput
@@ -3329,7 +3329,7 @@ export function TripManageFundingClient({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Fee type
                       </label>
                       <Select
@@ -3355,7 +3355,7 @@ export function TripManageFundingClient({
                   {fundingForm.feeMode !== "none" && (
                     <div className="grid gap-3 md:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                        <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                           Fee value
                         </label>
                         <NumberInput
@@ -3374,7 +3374,7 @@ export function TripManageFundingClient({
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                        <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                           Fee currency
                         </label>
                         <TextInput
@@ -3418,8 +3418,8 @@ export function TripManageFundingClient({
                   {isBusy
                     ? "Linking..."
                     : selectedImportedFundingForAttach
-                      ? "Link To Selected Funding"
-                      : "Link Funding"}
+                      ? "Link to selected funding"
+                      : "Link funding"}
                 </Button>
               </div>
             )}
@@ -3450,7 +3450,7 @@ export function TripManageFundingClient({
               <div className="h-[420px] min-h-[320px] overflow-hidden">
                 <ExistingTransactionsSelector
                   className="h-full"
-                  title="Main Ledger Transactions"
+                  title="Main ledger transactions"
                   searchPlaceholder="Search transactions..."
                   searchValue={sourceSearch}
                   onSearchValueChange={setSourceSearch}
@@ -3484,7 +3484,7 @@ export function TripManageFundingClient({
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Trip entry type
                   </label>
                   <Select
@@ -3502,7 +3502,7 @@ export function TripManageFundingClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Trip category
                   </label>
                   <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -3534,7 +3534,7 @@ export function TripManageFundingClient({
                 onClick={handleAddFromBankLedger}
                 disabled={isBusy}
               >
-                {isBusy ? "Adding..." : "Add To Trip"}
+                {isBusy ? "Adding..." : "Add to trip"}
               </Button>
             </div>
           </div>
@@ -3563,7 +3563,7 @@ export function TripManageFundingClient({
             <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Entry type
                   </label>
                   <Select
@@ -3586,7 +3586,7 @@ export function TripManageFundingClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Wallet
                   </label>
                   <Select
@@ -3613,7 +3613,7 @@ export function TripManageFundingClient({
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Date
                   </label>
                   <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -3627,7 +3627,7 @@ export function TripManageFundingClient({
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Label (optional)
                   </label>
                   <TextInput
@@ -3644,7 +3644,7 @@ export function TripManageFundingClient({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                   Description
                 </label>
                 <TextInput
@@ -3661,7 +3661,7 @@ export function TripManageFundingClient({
 
               {manualEntryForm.type === "spending" && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Trip category
                   </label>
                   <div className="h-11 rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-dark-2">
@@ -3687,7 +3687,7 @@ export function TripManageFundingClient({
 
               <div className="grid gap-3 md:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Spent currency
                   </label>
                   <Select
@@ -3705,7 +3705,7 @@ export function TripManageFundingClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Spent amount
                   </label>
                   <NumberInput
@@ -3720,7 +3720,7 @@ export function TripManageFundingClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     Base amount ({trip.baseCurrency})
                   </label>
                   <NumberInput
@@ -3738,7 +3738,7 @@ export function TripManageFundingClient({
 
               <div className="grid gap-3 md:grid-cols-1">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                  <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                     FX rate (optional)
                   </label>
                   <NumberInput
@@ -3774,7 +3774,7 @@ export function TripManageFundingClient({
                 onClick={handleCreateManualEntry}
                 disabled={isBusy}
               >
-                {isBusy ? "Adding..." : "Add Transaction"}
+                {isBusy ? "Adding..." : "Add transaction"}
               </Button>
             </div>
           </div>
@@ -3792,7 +3792,7 @@ export function TripManageFundingClient({
           >
             <div className="px-6 py-4 border-b border-stroke dark:border-dark-3">
               <h3 className="text-lg font-semibold text-dark dark:text-white">
-                Manage Wallets
+                Manage wallets
               </h3>
             </div>
             <div className="p-6 space-y-4">
@@ -3813,7 +3813,7 @@ export function TripManageFundingClient({
                           {wallet.name}
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dark-5 dark:border-dark-3 dark:text-dark-6">
+                      <span className="shrink-0 rounded-full border border-stroke px-2 py-0.5 text-[10px] font-semibold text-dark-5 dark:border-dark-3 dark:text-dark-6">
                         {wallet.currency}
                       </span>
                     </div>
@@ -3944,7 +3944,7 @@ export function TripManageFundingClient({
             <div className="px-6 py-4 border-b border-stroke dark:border-dark-3 flex items-center justify-between">
               <h3 className="text-lg font-semibold text-dark dark:text-white">
                 {tripImportStep === "review"
-                  ? "Review Trip Statement Import"
+                  ? "Review trip statement import"
                   : "Import statement"}
               </h3>
               <div className="inline-flex items-center gap-1 text-xs text-dark-5 dark:text-dark-6">
@@ -3971,7 +3971,7 @@ export function TripManageFundingClient({
                   </div>
                   <div className="grid gap-3 md:grid-cols-[1fr_1fr]">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Parser
                       </label>
                       <Select
@@ -3994,7 +3994,7 @@ export function TripManageFundingClient({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Target wallet
                       </label>
                       <Select
@@ -4027,10 +4027,10 @@ export function TripManageFundingClient({
                   >
                     <div className="min-h-0 min-w-0 flex flex-col gap-3">
                       <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                        <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                           Statement file
                         </label>
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                           Required
                         </span>
                       </div>
@@ -4044,10 +4044,10 @@ export function TripManageFundingClient({
                     {importForm.parserId === "revolut_statement" && (
                       <div className="min-h-0 min-w-0 flex flex-col gap-3">
                         <div className="flex items-center justify-between">
-                          <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
                             Revolut CSV merge file
                           </label>
-                          <span className="rounded-full bg-dark-4/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                          <span className="rounded-full bg-dark-4/10 px-2 py-0.5 text-[10px] font-semibold text-dark-5 dark:text-dark-6">
                             Optional
                           </span>
                         </div>
@@ -4076,7 +4076,7 @@ export function TripManageFundingClient({
                     onClick={handleStartTripImportReview}
                     disabled={isBusy || !selectedFile || !importForm.parserId}
                   >
-                    {isBusy ? "Parsing..." : "Review Import"}
+                    {isBusy ? "Parsing..." : "Review import"}
                   </Button>
                 </div>
               </>
@@ -4112,7 +4112,7 @@ export function TripManageFundingClient({
                 <div className="min-h-0 space-y-3">
                   <div className="rounded-lg border border-stroke dark:border-dark-3 p-3">
                     <p className="text-sm font-semibold text-dark dark:text-white">
-                      Wallet Crediting
+                      Wallet crediting
                     </p>
                     <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
                       Choose where this statement should be credited by default.
@@ -4120,7 +4120,7 @@ export function TripManageFundingClient({
                       currency.
                     </p>
                     <div className="mt-3">
-                      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+                      <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">
                         Target wallet
                       </label>
                       <Select
@@ -4159,7 +4159,7 @@ export function TripManageFundingClient({
                         onClick={() => setIsFundingModalOpen(true)}
                         leftIcon={<Link2 className="h-4 w-4" />}
                       >
-                        Open Funding Modal
+                        Open funding modal
                       </Button>
                     </div>
                   </div>

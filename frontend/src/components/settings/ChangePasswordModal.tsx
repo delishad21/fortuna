@@ -35,7 +35,7 @@ export function ChangePasswordModal({
             </div>
             <div>
               <h2 className="text-lg font-semibold text-dark dark:text-white">
-                Change Password
+                Change password
               </h2>
               <p className="text-sm text-dark-5 dark:text-dark-6 mt-0.5">
                 Update your account password.
@@ -46,7 +46,7 @@ export function ChangePasswordModal({
 
         <div className="p-6 space-y-4">
           <div className="flex flex-col gap-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
               Current password
             </label>
             <TextInput
@@ -58,7 +58,7 @@ export function ChangePasswordModal({
             />
           </div>
           <div className="flex flex-col gap-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
               New password
             </label>
             <TextInput
@@ -70,7 +70,7 @@ export function ChangePasswordModal({
             />
           </div>
           <div className="flex flex-col gap-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">
+            <label className="text-xs font-semibold text-dark-5 dark:text-dark-6">
               Confirm new password
             </label>
             <TextInput
@@ -88,7 +88,7 @@ export function ChangePasswordModal({
             Cancel
           </Button>
           <Button variant="primary" onClick={onSave}>
-            Update Password
+            Update password
           </Button>
         </div>
       </div>

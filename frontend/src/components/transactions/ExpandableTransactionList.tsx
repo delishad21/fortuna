@@ -57,7 +57,7 @@ export function ExpandableTransactionList({
       {Object.entries(groupedTransactions).map(([date, dateTransactions]) => (
         <div key={date}>
           <div className="flex items-center gap-3 mb-3">
-            <h3 className="text-sm font-semibold text-dark dark:text-white whitespace-nowrap uppercase tracking-wide">
+            <h3 className="text-sm font-semibold text-dark dark:text-white whitespace-nowrap">
               {date}
             </h3>
             <div className="flex-1 h-px bg-stroke dark:bg-dark-3" />
