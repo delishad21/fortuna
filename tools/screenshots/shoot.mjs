@@ -224,10 +224,44 @@ const ALL_WEB_PAGES = [
     await settle(page, 400);
   }],
   ["staged-import", `/imports/drafts/${DRAFT}`],
+  // The staged import with its controls open (stage 3 of the visual refresh).
+  ["staged-import-open", `/imports/drafts/${DRAFT}`, async (page) => {
+    await page.getByRole("button", { name: /^Show details for/ }).nth(4).click();
+    await settle(page, 600);
+  }],
+  ["staged-import-category", `/imports/drafts/${DRAFT}`, async (page) => {
+    await page.locator('[data-col="category"]').nth(4).click();
+    await settle(page, 400);
+  }, { grow: false }],
   ["reimbursements", "/reimbursements"],
+  ["trips", "/trips"],
   ["trip-tokyo", `/trips/${TRIP}`],
+  ["trip-tokyo-details", `/trips/${TRIP}/details`],
+  ["trip-tokyo-shared", `/trips/${TRIP}/shared`],
+  ["trip-tokyo-manage", `/trips/${TRIP}/manage`],
+  ["trip-tokyo-funding", `/trips/${TRIP}/manage/funding`],
+  ["trip-tokyo-wallets", `/trips/${TRIP}/manage/wallets`],
   ["analytics", "/analytics"],
+  ["analytics-insights", "/analytics", async (page) => {
+    await page.getByRole("button", { name: /^(Insights|Month insights)$/ }).first().click();
+    await settle(page, 1500);
+  }],
+  ["settings", "/settings"],
+  ["settings-accounts", "/settings/accounts"],
   ["settings-account-uob", `/settings/accounts/${UOB}`],
+  ["settings-categories", "/settings/categories"],
+  ["settings-rules", "/settings/rules"],
+  ["settings-connections", "/settings/connections"],
+  ["settings-account", "/settings/account"],
+  ["imports", "/imports"],
+  ["import", "/import"],
+  // The Edit dialog from a transaction's row menu.
+  ["transactions-edit", "/transactions", async (page) => {
+    await page.getByRole("button", { name: "Transaction actions" }).first().click();
+    await settle(page, 300);
+    await page.getByRole("menuitem", { name: "Edit" }).or(page.getByRole("button", { name: "Edit", exact: true })).first().click();
+    await settle(page, 800);
+  }, { grow: false }],
 ];
 // SHOT_PAGES=dashboard,review limits the web pages (for quick checks).
 const WEB_PAGES = process.env.SHOT_PAGES
@@ -332,11 +366,18 @@ async function mobileRun(browser) {
   await back(); await settle(page);
   await open("trips", () => tab(/Trips/));
   await open("trip-tokyo", () => page.getByRole("button", { name: "Tokyo", exact: true }).first().click(), 3000);
+  await open("trip-tokyo-wallets", () => page.getByRole("button", { name: "Wallets", exact: true }).filter({ visible: true }).first().click(), 1500);
+  await open("trip-tokyo-people", () => page.getByRole("button", { name: "People", exact: true }).filter({ visible: true }).first().click(), 1500);
   await back(); await settle(page);
   await tab(/Dashboard/); await settle(page);
   await open("settings", () => page.getByRole("button", { name: "Settings", exact: true }).first().click(), 1500);
   await open("settings-accounts", () => page.getByText("Accounts & cards", { exact: true }).first().click());
   await open("settings-account-uob", () => page.getByText("UOB One Card", { exact: true }).first().click());
+  await back(); await settle(page); await back(); await settle(page);
+  for (const [name, title] of [["settings-categories", "Categories"], ["settings-rules", "Rules & AI"], ["settings-connections", "Connections"], ["settings-account", "Account"]]) {
+    await open(name, () => page.getByText(title, { exact: true }).first().click());
+    await back(); await settle(page);
+  }
   await context.close();
 }
 
