@@ -1,4 +1,6 @@
 "use client";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { EMPTY } from "@/lib/glossary";
 import { accountDisplayMap } from "@/lib/accounts";
 
 import { useEffect, useRef, useState } from "react";
@@ -673,6 +675,21 @@ export function TransactionsClient({
     }
   };
 
+  const filtersActive = Boolean(
+    filters.search ||
+      filters.categoryIds.length > 0 ||
+      filters.month ||
+      filters.dateFrom ||
+      filters.dateTo ||
+      filters.accountIdentifier ||
+      filters.amountMin ||
+      filters.amountMax ||
+      filters.transactionType !== "all" ||
+      filters.entrySource ||
+      filters.reconciled !== "all" ||
+      filters.reviewStatus !== "all",
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-hidden">
       {/* Filters */}
@@ -705,20 +722,12 @@ export function TransactionsClient({
           </div>
           </div>
         ) : transactions.length === 0 ? (
-          <div className="bg-white dark:bg-dark-2 rounded-lg border border-stroke dark:border-dark-3 p-12 text-center">
-          <Receipt className="w-16 h-16 text-dark-5 dark:text-dark-6 mx-auto mb-4" />
-          <h3 className="text-lg font-semibold text-dark dark:text-white mb-2">
-            No transactions found
-          </h3>
-          <p className="text-dark-5 dark:text-dark-6">
-            {filters.search ||
-            filters.categoryIds.length > 0 ||
-            filters.dateFrom ||
-            filters.dateTo
-              ? "Try adjusting your filters to see more results."
-              : "Import your first transaction to get started."}
-          </p>
-          </div>
+          <EmptyState
+            icon={Receipt}
+            title={filtersActive ? EMPTY.transactions.filtered : EMPTY.transactions.title}
+            message={filtersActive ? undefined : EMPTY.transactions.message}
+            action={filtersActive ? undefined : { label: EMPTY.staged.action, href: "/imports" }}
+          />
         ) : (
           <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
           {/* Pagination (Top) */}

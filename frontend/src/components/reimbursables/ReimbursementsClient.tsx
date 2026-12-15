@@ -1,4 +1,5 @@
 "use client";
+import { EMPTY } from "@/lib/glossary";
 
 import { useState } from "react";
 import { getOutstandingReimbursements, resolveReimbursement, setReimbursementRemainder } from "@/app/actions/reimbursables";
@@ -39,7 +40,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
               {side === "owed" ? "Owed to me" : "Unused money in"}
               <span className="text-primary">{formatCurrency(data.totals[side])}</span>
             </h2>
-            {!data[side].length && <p className="p-5 text-sm">Nothing outstanding</p>}
+            {!data[side].length && <p className="p-5 text-sm text-dark-5 dark:text-dark-6">{EMPTY.reimbursements}</p>}
             <ul className="divide-y divide-stroke dark:divide-dark-3">
               {data[side].map(row => {
                 const title = row.label || row.description;

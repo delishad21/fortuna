@@ -1,3 +1,4 @@
+import { EMPTY } from "../../../frontend/shared/glossary";
 import React, { useState } from "react";
 import { Alert, Image, Platform, RefreshControl, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -109,8 +110,9 @@ export function TripsScreen({ navigation }: any) {
         <Card>
           <Empty
             icon="airplane-outline"
-            title="No trips yet"
-            action="Plan a trip"
+            title={EMPTY.trips.title}
+            message={EMPTY.trips.message}
+            action={EMPTY.trips.action}
             onAction={() => navigation.navigate("TripEditor", {})}
           />
         </Card>

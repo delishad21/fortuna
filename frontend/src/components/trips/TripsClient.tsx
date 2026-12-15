@@ -2,7 +2,9 @@
 
 import { formatTripRange } from "@/lib/tripDates";
 import { useMemo, useState } from "react";
-import { CalendarDays, ImagePlus, MapPinned, Plus } from "lucide-react";
+import { CalendarDays, ImagePlus, MapPinned, Plane, Plus } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { EMPTY } from "@/lib/glossary";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/DatePicker";
@@ -132,9 +134,12 @@ export function TripsClient({ trips }: TripsClientProps) {
 
       <div className="space-y-3">
         {sortedTrips.length === 0 ? (
-          <div className="text-sm text-dark-5 dark:text-dark-6">
-            No trips created yet.
-          </div>
+          <EmptyState
+            icon={Plane}
+            title={EMPTY.trips.title}
+            message={EMPTY.trips.message}
+            action={{ label: EMPTY.trips.action, onClick: () => setShowCreate(true) }}
+          />
         ) : (
           sortedTrips.map((trip) => (
             <button

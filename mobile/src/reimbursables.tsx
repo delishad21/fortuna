@@ -1,3 +1,4 @@
+import { EMPTY } from "../../frontend/shared/glossary";
 import React, { useEffect, useState } from "react";
 import { RefreshControl, View } from "react-native";
 import { useApi, useResource } from "./api";
@@ -291,7 +292,7 @@ export function ReimbursementsScreen({ navigation }: any) {
       <State {...data} />
       {overview && (["owed", "unused"] as const).map(side => (
         <Section key={side} title={(side === "owed" ? "Owed to me" : "Unused money in") + " · " + money(overview.totals[side])}>
-          {!overview[side].length && <Txt muted>Nothing outstanding</Txt>}
+          {!overview[side].length && <Txt muted>{EMPTY.reimbursements}</Txt>}
           {overview[side].map(row => (
             <Card key={row.id}>
               <View style={styles.between}>

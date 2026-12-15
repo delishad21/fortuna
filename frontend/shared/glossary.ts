@@ -105,6 +105,12 @@ export const EMPTY = {
     message: "Statements you upload, and imports prepared in chat, wait here until you commit them.",
     action: "Upload a statement",
   },
+  trips: {
+    title: "No trips yet",
+    message: "A trip keeps a holiday's spending, wallets and shared costs together.",
+    action: "New trip",
+  },
+  reimbursements: "Nothing outstanding",
   transactions: {
     title: "No transactions yet",
     message: "Import a statement to get started.",
