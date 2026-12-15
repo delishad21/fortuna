@@ -87,10 +87,13 @@ export function FundingListScreen({ route, navigation }: any) {
   const viewer = isViewer(t);
   const fundings = useResource("getTripFundings", tripId);
   const outs = useResource("getTripEntries", tripId, { type: "funding_out", limit: 200 });
+  const analytics = useResource("getTripAnalytics", tripId);
   const pending = (fundings.data || []).filter(isPendingReview).length;
   const params = { tripId, trip: t };
+  const base = t?.baseCurrency || "SGD";
+  const totals = analytics.data?.totals;
   return (
-    <Screen refreshControl={<RefreshControl refreshing={fundings.loading && !!fundings.data} onRefresh={() => { void fundings.reload(); void outs.reload(); }} />}>
+    <Screen refreshControl={<RefreshControl refreshing={fundings.loading && !!fundings.data} onRefresh={() => { void fundings.reload(); void outs.reload(); void analytics.reload(); }} />}>
       <Heading
         title="Funding"
         right={
@@ -120,6 +123,24 @@ export function FundingListScreen({ route, navigation }: any) {
         />
       )}
       <State {...fundings} />
+      {totals?.inputBreakdown?.length > 0 && (
+        <Section title="In from the bank">
+          <Group>
+            {totals.inputBreakdown.map((input: any) => (
+              <ListItem
+                key={input.id}
+                title={input.label}
+                subtitle={`${input.kind} · ${money(input.amount, base)}`}
+                value={money(input.share, base)}
+                chevron={false}
+              />
+            ))}
+          </Group>
+          <Txt muted size={12} style={{ paddingHorizontal: 4 }}>
+            {money(totals.totalInputs ?? 0, base)} in · My share spread across the inputs in proportion, for display only.
+          </Txt>
+        </Section>
+      )}
       <Section title="Funding in">
         {fundings.data?.length === 0 && (
           <Card>

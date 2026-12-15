@@ -287,7 +287,7 @@ export function TripTransactionsFundingModal({
                   </p>
                   <p className="text-sm font-medium text-dark dark:text-white">
                     {suggestedReviewCandidate
-                      ? `${format(new Date(suggestedReviewCandidate.date), "dd MMM yyyy")} • ${formatCurrencyValue(
+                      ? `${format(new Date(suggestedReviewCandidate.date), "d MMM yyyy")} • ${formatCurrencyValue(
                           Number(
                             suggestedReviewCandidate.amountOut ??
                               suggestedReviewCandidate.amountIn ??

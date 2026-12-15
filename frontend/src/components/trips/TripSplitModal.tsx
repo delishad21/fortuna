@@ -169,7 +169,7 @@ export function TripSplitModal({
                 onChange={setSelectedId}
                 options={balances.expenses.map((row) => ({
                   value: row.id,
-                  label: `${format(new Date(row.date), "dd MMM")} · ${row.description} · ${formatAmount(row.local, row.currency)}`,
+                  label: `${format(new Date(row.date), "d MMM")} · ${row.description} · ${formatAmount(row.local, row.currency)}`,
                 }))}
                 className="w-full"
                 buttonClassName="w-full"

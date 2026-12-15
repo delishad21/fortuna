@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { type Trip } from "@/app/actions/trips";
 import { deleteTrip, updateTrip } from "@/lib/tripMutations";
@@ -55,9 +54,9 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · Details`,
+      title: "Trips",
       showBack: true,
-      backHref: `/trips/${trip.id}`,
+      backHref: "/trips",
     });
     return () => setHeaderConfig(null);
   }, [setHeaderConfig, trip.id, trip.name]);
@@ -251,12 +250,6 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
           </Button>
         </div>
         <div className="flex items-center gap-2">
-          <Link href={`/trips/${trip.id}/manage/wallets`}>
-            <Button variant="secondary">Wallets</Button>
-          </Link>
-          <Link href={`/trips/${trip.id}/manage`}>
-            <Button variant="secondary">Go to Transactions</Button>
-          </Link>
           <Button variant="primary" onClick={handleSave} disabled={isSaving || isDeleting}>
             {isSaving ? "Saving..." : "Save Changes"}
           </Button>

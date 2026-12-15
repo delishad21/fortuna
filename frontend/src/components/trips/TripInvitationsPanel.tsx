@@ -15,7 +15,7 @@ interface TripInvitationsPanelProps {
   initialInvitations: TripInvitation[];
 }
 
-const formatDate = (value: string) => format(new Date(value), "dd MMM yyyy");
+const formatDate = (value: string) => format(new Date(value), "d MMM yyyy");
 
 /** Pending invitations to other people's trips. Accepting opens your copy of the trip. */
 export function TripInvitationsPanel({ initialInvitations }: TripInvitationsPanelProps) {

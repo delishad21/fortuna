@@ -96,7 +96,7 @@ export function TripPersonSettleModal({
       ? repayments.map((row) => ({
           value: BANK + row.id,
           label: `Bank: ${row.description} · ${formatAmount(row.base, baseCurrency)}`,
-          description: format(new Date(row.date), "dd MMM yyyy"),
+          description: format(new Date(row.date), "d MMM yyyy"),
         }))
       : []),
     ...wallets.map((row) => ({

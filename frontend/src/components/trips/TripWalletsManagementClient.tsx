@@ -186,9 +186,9 @@ export function TripWalletsManagementClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · Wallets`,
+      title: "Trips",
       showBack: true,
-      backHref: `/trips/${trip.id}/manage`,
+      backHref: "/trips",
     });
     return () => setHeaderConfig(null);
   }, [setHeaderConfig, trip.id, trip.name]);
@@ -900,7 +900,7 @@ export function TripWalletsManagementClient({
                               "Funding"}
                           </div>
                           <div className="mt-1 truncate text-xs text-dark-5 dark:text-dark-6">
-                            {format(new Date(funding.createdAt || Date.now()), "dd MMM yyyy")} •{" "}
+                            {format(new Date(funding.createdAt || Date.now()), "d MMM yyyy")} •{" "}
                             {funding.sourceCurrency} {formatCurrencyValue(Number(funding.sourceAmount))}
                             {" → "}
                             {funding.destinationCurrency}{" "}
@@ -952,7 +952,7 @@ export function TripWalletsManagementClient({
                               {entry.label?.trim() || entry.description}
                             </div>
                             <div className="mt-1 truncate text-xs text-dark-5 dark:text-dark-6">
-                              {format(new Date(entry.date), "dd MMM yyyy")} • {entry.type}
+                              {format(new Date(entry.date), "d MMM yyyy")} • {entry.type}
                             </div>
                           </div>
                           <div className="shrink-0 text-right">

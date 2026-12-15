@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTripDay } from "@/lib/tripDates";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRightCircle, Receipt, X } from "lucide-react";
 import {
@@ -73,12 +74,7 @@ const toAbsAmount = (transaction?: Transaction | null) => {
   return 0;
 };
 
-const formatDate = (date: string | Date) =>
-  new Date(date).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const formatDate = (date: string | Date) => formatTripDay(date);
 
 const normalizeCurrency = (value: unknown, fallback: string) => {
   const normalized = String(value || "").trim().toUpperCase();

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTripDay } from "@/lib/tripDates";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -71,11 +72,7 @@ const toFundingAmountString = (
 
 const toDateString = (value: string) => {
   try {
-    return new Date(value).toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    return formatTripDay(value) || value;
   } catch {
     return value;
   }
@@ -183,9 +180,9 @@ export function TripFundingMatchReviewClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · Funding Review`,
+      title: "Funding review",
       showBack: true,
-      backHref: `/trips/${trip.id}/manage`,
+      backHref: `/trips/${trip.id}/manage/funding`,
     });
     return () => setHeaderConfig(null);
   }, [setHeaderConfig, trip.id, trip.name]);

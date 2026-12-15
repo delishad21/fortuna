@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTripRange } from "@/lib/tripDates";
 import { useMemo, useState } from "react";
 import { CalendarDays, ImagePlus, MapPinned, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -66,15 +67,6 @@ const emptyForm = () => ({
   notes: "",
   coverImageUrl: "",
 });
-
-const formatDate = (value: string | null | undefined) => {
-  if (!value) return "Ongoing";
-  return new Date(value).toLocaleDateString("en-US", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-};
 
 export function TripsClient({ trips }: TripsClientProps) {
   const router = useRouter();
@@ -176,7 +168,7 @@ export function TripsClient({ trips }: TripsClientProps) {
                     <div className="mt-1 flex flex-wrap items-center gap-4 text-xs text-dark-5 dark:text-dark-6">
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3.5 w-3.5" />
-                        {formatDate(trip.startDate)} - {formatDate(trip.endDate)}
+                        {formatTripRange(trip)}
                       </span>
                       {trip.notes && (
                         <span className="inline-flex items-center gap-1 truncate">

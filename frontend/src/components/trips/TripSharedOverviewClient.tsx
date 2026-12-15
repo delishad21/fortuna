@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
-import { format } from "date-fns";
+import { formatTripDay } from "@/lib/tripDates";
 import { HandCoins, ReceiptText, Users } from "lucide-react";
 import type { Trip } from "@/app/actions/trips";
 import type { TripSharedOverview } from "@/app/actions/tripSharing";
-import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useHeaderConfig } from "@/components/Layouts/header-context";
 
@@ -46,22 +44,17 @@ export function TripSharedOverviewClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · Shared`,
+      title: "Trips",
       showBack: true,
-      backHref: `/trips/${trip.id}`,
+      backHref: "/trips",
     });
     return () => setHeaderConfig(null);
   }, [setHeaderConfig, trip.id, trip.name]);
 
   if (!overview) {
     return (
-      <div className="max-w-3xl space-y-3">
-        <div className="rounded-lg border border-dashed border-stroke px-4 py-6 text-sm text-dark-5 dark:border-dark-3 dark:text-dark-6">
-          {error || "This trip isn't shared."}
-        </div>
-        <Link href={`/trips/${trip.id}/details`}>
-          <Button variant="secondary">Share from trip details</Button>
-        </Link>
+      <div className="max-w-3xl rounded-lg border border-dashed border-stroke px-4 py-6 text-sm text-dark-5 dark:border-dark-3 dark:text-dark-6">
+        {error || "The shared overview couldn't load."}
       </div>
     );
   }
@@ -227,7 +220,7 @@ export function TripSharedOverviewClient({
                       className="border-b border-stroke/60 align-top last:border-0 dark:border-dark-3/60"
                     >
                       <td className={`${cellClass} whitespace-nowrap text-dark-5 dark:text-dark-6`}>
-                        {format(new Date(entry.date), "dd MMM")}
+                        {formatTripDay(entry.date, false)}
                       </td>
                       <td className={`${cellClass} whitespace-nowrap`}>{entry.member.name}</td>
                       <td className={cellClass}>

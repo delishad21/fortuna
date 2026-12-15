@@ -17,8 +17,6 @@ import {
   Screen,
   Section,
   Segmented,
-  Stat,
-  StatGrid,
   State,
   styles,
   tap,
@@ -95,6 +93,14 @@ export function TripScreen({ route, navigation }: any) {
   const people = balances.data?.people || [];
   const owedToMe = people.reduce((s: number, p: any) => s + Math.max(0, Number(p.netBase || 0)), 0);
   const iOwe = people.reduce((s: number, p: any) => s + Math.max(0, -Number(p.netBase || 0)), 0);
+  // Only the highlight categories that have entries on this trip.
+  const highlights = (
+    [
+      ["flights", "Flights", "airplane-outline"],
+      ["accommodations", "Accommodation", "bed-outline"],
+      ["attractions", "Attractions", "ticket-outline"],
+    ] as const
+  ).filter(([key]) => (a?.highlightTransactions?.[key] || []).length > 0);
   return (
     <Screen refreshControl={<RefreshControl refreshing={trip.loading && !!t} onRefresh={() => void reload()} />}>
       <State {...trip} />
@@ -119,12 +125,6 @@ export function TripScreen({ route, navigation }: any) {
                   { label: "Trip details", icon: "create-outline", onPress: () => navigation.navigate("TripEditor", { trip: t }) },
                   { label: "Members & sharing", icon: "people-outline", onPress: () => navigation.navigate("Members", params) },
                   t.sharing && { label: "Shared overview", icon: "globe-outline", onPress: () => navigation.navigate("SharedOverview", params) },
-                  { label: "Funding", icon: "wallet-outline", onPress: () => navigation.navigate("TripFundings", params) },
-                  !viewer && {
-                    label: `Funding review${pendingReviews ? ` (${pendingReviews})` : ""}`,
-                    icon: "git-compare-outline",
-                    onPress: () => navigation.navigate("FundingReview", params),
-                  },
                   { label: "Wallets", icon: "card-outline", onPress: () => navigation.navigate("Wallets", params) },
                   { label: "People & IOUs", icon: "person-outline", onPress: () => navigation.navigate("People", params) },
                   !viewer && { label: "Import statement", icon: "cloud-upload-outline", onPress: () => navigation.navigate("TripImport", params) },
@@ -149,7 +149,6 @@ export function TripScreen({ route, navigation }: any) {
               <Action primary icon="add" label="Add entry" onPress={() => navigation.navigate("TripEntry", params)} />
               <Action icon="business-outline" label="From bank" onPress={() => navigation.navigate("BankPicker", { tripId, mode: "entries" })} />
               <Action icon="cloud-upload-outline" label="Import" onPress={() => navigation.navigate("TripImport", params)} />
-              <Action icon="wallet-outline" label="Funding" onPress={() => navigation.navigate("TripFundings", params)} />
               <Action icon="people-outline" label="Members" onPress={() => navigation.navigate("Members", params)} />
             </ScrollView>
           )}
@@ -168,44 +167,34 @@ export function TripScreen({ route, navigation }: any) {
               <State {...analytics} />
               {a && (
                 <>
-                  <StatGrid>
-                    <Stat label="My share" value={money(a.totals.netTripCost, base)} />
-                    <Stat tone="red" label="Gross spending" value={money(a.totals.totalSpent, base)} />
-                    <Stat tone="green" label="Money back" value={money(a.totals.moneyBack ?? a.totals.totalReimbursed, base)} />
-                    <Stat
-                      tone="amber"
-                      label="Carry-over out"
-                      value={money(a.totals.carryOut || 0, base)}
-                      onPress={() => navigation.navigate("TripFundings", params)}
-                    />
-                  </StatGrid>
+                  <Card style={{ flexDirection: "row", gap: 10 }}>
+                    {(
+                      [
+                        ["My share", a.totals.netTripCost],
+                        ["Gross spending", a.totals.totalSpent],
+                        ["Money back", a.totals.moneyBack ?? a.totals.totalReimbursed],
+                      ] as Array<[string, number]>
+                    ).map(([label, value]) => (
+                      <View key={label} style={{ flex: 1, gap: 4 }} accessibilityLabel={`${label} ${money(value, base)}`}>
+                        <Txt muted size={12} numberOfLines={1} adjustsFontSizeToFit>
+                          {label}
+                        </Txt>
+                        <Txt mono size={17} numberOfLines={1} adjustsFontSizeToFit>
+                          {money(value, base)}
+                        </Txt>
+                      </View>
+                    ))}
+                  </Card>
                   <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
                     {[
                       `${money(a.totals.totalInputs ?? 0, base)} in from the bank${a.totals.carryIn ? ` and ${money(a.totals.carryIn, base)} carried in` : ""}`,
                       a.totals.bankReturns ? `${money(a.totals.bankReturns, base)} back to the bank` : "",
                       a.totals.totalReimbursed ? `${money(a.totals.totalReimbursed, base)} reimbursed` : "",
+                      a.totals.carryOut ? `${money(a.totals.carryOut, base)} carried to another trip` : "",
                       a.totals.owed ? `${money(a.totals.owed, base)} still owed to you` : "",
                       a.totals.inWallets ? `My share includes ${money(a.totals.inWallets, base)} still in wallets` : "",
                     ].filter(Boolean).join(" · ")}
                   </Txt>
-                  {a.totals.inputBreakdown?.length > 0 && (
-                    <Section title="Inputs">
-                      <Group>
-                        {a.totals.inputBreakdown.map((input: any) => (
-                          <ListItem
-                            key={input.id}
-                            title={input.label}
-                            subtitle={`${input.kind} · ${money(input.amount, base)}`}
-                            value={money(input.share, base)}
-                            chevron={false}
-                          />
-                        ))}
-                      </Group>
-                      <Txt muted size={12} style={{ paddingHorizontal: 4 }}>
-                        My share spread across the inputs in proportion, for display only.
-                      </Txt>
-                    </Section>
-                  )}
                   {a.categoryBreakdown?.length > 0 && (
                     <Section title="Spending by category">
                       <Card>
@@ -238,13 +227,10 @@ export function TripScreen({ route, navigation }: any) {
                       </Card>
                     </Section>
                   )}
+                  {highlights.length > 0 && (
                   <Section title="Highlights">
                     <Group>
-                      {[
-                        ["flights", "Flights", "airplane-outline"],
-                        ["accommodations", "Accommodation", "bed-outline"],
-                        ["attractions", "Attractions", "ticket-outline"],
-                      ].map(([key, label, icon]) => (
+                      {highlights.map(([key, label, icon]) => (
                         <View key={key}>
                           <ListItem icon={icon} title={label} value={money(a.highlights[key], base)} />
                           {(a.highlightTransactions?.[key] || []).map((h: any) => (
@@ -260,6 +246,7 @@ export function TripScreen({ route, navigation }: any) {
                       ))}
                     </Group>
                   </Section>
+                  )}
                 </>
               )}
               <Section title="Recent activity" action="See all" onAction={() => navigation.navigate("TripEntries", params)}>

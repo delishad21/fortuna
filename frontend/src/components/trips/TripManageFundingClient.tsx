@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTripDay } from "@/lib/tripDates";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import {
   FileUp,
@@ -643,9 +644,9 @@ export function TripManageFundingClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · ${viewMode === "funding" ? "Funding" : "Manage"}`,
+      title: "Trips",
       showBack: true,
-      backHref: `/trips/${trip.id}`,
+      backHref: "/trips",
     });
     return () => setHeaderConfig(null);
   }, [setHeaderConfig, trip.id, trip.name, viewMode]);
@@ -2183,11 +2184,11 @@ export function TripManageFundingClient({
                           </div>
                           <div className="mt-1 text-dark-5 dark:text-dark-6 truncate">
                             {(item.createdAt
-                              ? format(new Date(item.createdAt), "dd MMM yyyy")
+                              ? format(new Date(item.createdAt), "d MMM yyyy")
                               : item.bankTransaction?.date
                                 ? format(
                                     new Date(item.bankTransaction.date),
-                                    "dd MMM yyyy",
+                                    "d MMM yyyy",
                                   )
                                 : "-") + " • "}
                             {item.destinationCurrency}
@@ -2679,7 +2680,7 @@ export function TripManageFundingClient({
                           </div>
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <p className="text-[11px] text-dark-5 dark:text-dark-6">
-                              {format(new Date(displayDate), "dd MMM yyyy")}
+                              {format(new Date(displayDate), "d MMM yyyy")}
                             </p>
                             <p className="truncate text-[11px] text-dark-5 dark:text-dark-6">
                               {item.wallet?.name || "No wallet"}
@@ -2774,9 +2775,9 @@ export function TripManageFundingClient({
                           }
                         </p>
                         <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
-                          {new Date(
+                          {formatTripDay(
                             selectedFundingManageItem.bankTransaction.date,
-                          ).toLocaleDateString("en-GB")}
+                          )}
                         </p>
                       </>
                     ) : (
@@ -2993,7 +2994,7 @@ export function TripManageFundingClient({
                         {suggestedReviewCandidate
                           ? `${format(
                               new Date(suggestedReviewCandidate.date),
-                              "dd MMM yyyy",
+                              "d MMM yyyy",
                             )} • ${formatCurrencyValue(
                               Number(
                                 suggestedReviewCandidate.amountOut ??

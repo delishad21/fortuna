@@ -8,7 +8,6 @@ import {
   MoreHorizontal,
   Plus,
   Trash2,
-  Users,
   WalletCards,
 } from "lucide-react";
 import { format } from "date-fns";
@@ -621,68 +620,6 @@ export function TripTransactionsClient({
       }, {}),
     [wallets],
   );
-  const fundingTransactions = useMemo<TransactionCardTransaction[]>(
-    () => [
-      ...fundings.map((item) => ({
-        id: `in:${item.id}`,
-        date:
-          String(
-            (item.metadata as Record<string, unknown> | null)?.originalDate || "",
-          ) ||
-          item.bankTransaction?.date ||
-          item.createdAt ||
-          new Date().toISOString().slice(0, 10),
-        description:
-          item.bankTransaction?.description ||
-          String(
-            (item.metadata as Record<string, unknown> | null)
-              ?.originalDescription || "",
-          ).trim() ||
-          "Funding In",
-        label: item.sourceType === "manual" ? "Manual Funding In" : "Funding In",
-        amountIn: item.destinationAmount,
-        amountOut: null,
-        balance: null,
-        displayCurrency: item.destinationCurrency,
-        metadata: {
-          fundingDirection: "in",
-          sourceType: item.sourceType,
-          sourceAmount: `${formatCurrencyValue(item.sourceAmount)} ${item.sourceCurrency}`,
-          destinationAmount: `${formatCurrencyValue(item.destinationAmount)} ${item.destinationCurrency}`,
-          fxRate: item.fxRate,
-          feeAmount: item.feeAmount,
-          feeCurrency: item.feeCurrency,
-          bankTransactionId: item.bankTransactionId,
-          walletName: item.wallet?.name,
-          walletCurrency: item.wallet?.currency,
-          walletColor: item.wallet?.color || "#ffffff",
-          ...(item.metadata || {}),
-        },
-      })),
-      ...fundingOutEntries.map((entry) => ({
-        id: `out:${entry.id}`,
-        date: entry.date,
-        description: entry.description,
-        label: entry.label || "Funding Out",
-        amountIn: null,
-        amountOut: entry.localAmount,
-        balance: null,
-        displayCurrency: entry.localCurrency,
-        metadata: {
-          fundingDirection: "out",
-          entryType: entry.type,
-          walletName: entry.wallet.name,
-          walletCurrency: entry.wallet.currency,
-          walletColor: entry.wallet.color || "#ffffff",
-          spentAmount: `${formatCurrencyValue(entry.localAmount)} ${entry.localCurrency}`,
-          baseAmount: `${formatCurrencyValue(entry.baseAmount)} ${trip.baseCurrency}`,
-          fxRate: entry.fxRate,
-          ...(entry.metadata || {}),
-        },
-      })),
-    ],
-    [fundings, fundingOutEntries, trip.baseCurrency],
-  );
   const sharesByEntryId = useMemo(
     () =>
       new Map(
@@ -1021,9 +958,9 @@ export function TripTransactionsClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · Manage`,
+      title: "Trips",
       showBack: true,
-      backHref: `/trips/${trip.id}`,
+      backHref: "/trips",
     });
     return () => setHeaderConfig(null);
   }, [setHeaderConfig, trip.id, trip.name]);
@@ -2483,48 +2420,7 @@ export function TripTransactionsClient({
   return (
     <div className="grid h-full min-h-0 w-full max-w-full overflow-x-hidden gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <TripTransactionsSideRail
-          tripId={trip.id}
-          fundingTransactions={[...fundingTransactions]
-            .sort(
-              (a, b) =>
-                new Date(b.date).getTime() - new Date(a.date).getTime(),
-            )
-            .map((item) => ({
-              kind:
-                (item.metadata as Record<string, unknown> | undefined)
-                  ?.fundingDirection === "out"
-                  ? ("out" as const)
-                  : ("in" as const),
-              id: item.id,
-              fundingId: item.id.startsWith("in:")
-                ? item.id.replace(/^in:/, "")
-                : undefined,
-              date: item.date,
-              description: item.description,
-              currency: item.displayCurrency || trip.baseCurrency,
-              amount: Number(item.amountIn ?? item.amountOut ?? 0),
-              notice: (() => {
-                const detached = toRecord(
-                  (item.metadata as Record<string, unknown> | undefined)
-                    ?.detachedBankTransaction,
-                );
-                return detached
-                  ? DETACHED_SOURCE_NOTICES[String(detached.reason || "")] ||
-                      DETACHED_SOURCE_NOTICES.deleted
-                  : undefined;
-              })(),
-              walletColor: String(
-                (item.metadata as Record<string, unknown> | undefined)
-                  ?.walletColor || "#ffffff",
-              ),
-            }))}
           walletSummaries={walletSummaries}
-          onEditFunding={isViewer ? undefined : handleOpenEditFunding}
-          onDeleteFunding={
-            isViewer
-              ? undefined
-              : (fundingId) => void handleDeleteFunding(fundingId)
-          }
           onManageWallets={() => router.push(`/trips/${trip.id}/manage/wallets`)}
           formatCurrencyValue={formatCurrencyValue}
         />
@@ -2540,15 +2436,6 @@ export function TripTransactionsClient({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {sharing && (
-                <Button
-                  variant="secondary"
-                  onClick={() => router.push(`/trips/${trip.id}/shared`)}
-                  leftIcon={<Users className="h-4 w-4" />}
-                >
-                  Shared trip
-                </Button>
-              )}
               {!isViewer && (
                 <>
                   <Button

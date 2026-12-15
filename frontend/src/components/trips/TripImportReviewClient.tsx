@@ -226,7 +226,7 @@ export function TripImportReviewClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: `${trip.name} · Import statement`,
+      title: "Import statement",
       showBack: true,
       backHref: `/trips/${trip.id}/manage`,
     });
