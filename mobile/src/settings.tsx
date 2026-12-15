@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Pressable, RefreshControl, Switch, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import Constants from "expo-constants";
 import { useApi, useResource } from "./api";
 import {
   ActionMenu,
@@ -109,109 +108,6 @@ function WorkflowChoice() {
     </Section>
   );
 }
-export function SettingsScreen({ navigation }: any) {
-  const { signOut, session } = useApi();
-  const { mode, setMode } = useTheme();
-  const workflow = useWorkflow();
-  const user = useResource("getCurrentUser");
-  const patterns = useResource("getClassificationPatterns");
-  const u = user.data;
-  return (
-    <Screen>
-      <Card onPress={() => navigation.navigate("Profile")} accessibilityLabel="Edit profile" style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: BRAND, alignItems: "center", justifyContent: "center" }}>
-          <Txt bold size={18} style={{ color: "#FFFFFF" }}>
-            {(u?.name || "?").slice(0, 1).toUpperCase()}
-          </Txt>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Txt bold size={19}>
-            {u?.name || "Your profile"}
-          </Txt>
-          <Txt muted size={13}>
-            @{u?.username} · {u?.baseCurrency}
-          </Txt>
-        </View>
-        <Pill label="Edit" tone="purple" />
-      </Card>
-      <Section title="Appearance">
-        <Segmented values={["system", "light", "dark"]} labels={{ system: "System", light: "Light", dark: "Dark" }} value={mode} onChange={setMode} />
-      </Section>
-      <Section title="Organize">
-        <Group>
-          <ListItem icon="pricetags-outline" title="Categories" onPress={() => navigation.navigate("Manage", { kind: "categories" })} />
-          <ListItem icon="card-outline" title="Accounts" onPress={() => navigation.navigate("Accounts")} />
-          <ListItem
-            icon="cash-outline"
-            title="Reimbursements"
-            subtitle="Owed to me and unused money in"
-            onPress={() => navigation.navigate("Reimbursements")}
-          />
-          <ListItem
-            icon="notifications-outline"
-            title="Sources"
-            subtitle="Bank app notifications and alert emails the assistant watches"
-            onPress={() => navigation.navigate("Sources")}
-          />
-          <ListItem
-            icon="mail-outline"
-            title="Email"
-            subtitle="Bank alert emails Fortuna reads, its templates and AI reads"
-            onPress={() => navigation.navigate("Email")}
-          />
-          <ListItem
-            icon="bus-outline"
-            title="SimplyGo"
-            subtitle="Optional: your SimplyGo journeys, one entry per journey"
-            onPress={() => navigation.navigate("SimplyGo")}
-          />
-          <ListItem
-            icon="book-outline"
-            title="Classification instructions"
-            subtitle="How you want things classified, for Fortuna's chat and your assistants"
-            onPress={() => navigation.navigate("Instructions")}
-          />
-          <ListItem icon="git-branch-outline" title="Import rules" onPress={() => navigation.navigate("Manage", { kind: "rules" })} />
-          <ListItem
-            icon="bulb-outline"
-            title="Learned rules"
-            subtitle={patterns.data ? `${patterns.data.length} learned · ${patterns.data.filter((p: any) => p.status === "auto_apply").length} auto-apply` : "Patterns learned from your labels"}
-            onPress={() => navigation.navigate("Patterns")}
-          />
-        </Group>
-      </Section>
-      <Section title="Preferences">
-        <Group>
-          <ListItem
-            icon={workflow.mode === "daily" ? "today-outline" : "document-text-outline"}
-            title="How you use Fortuna"
-            subtitle={`${WORKFLOW_OPTIONS.find((o) => o.value === workflow.mode)?.label}${workflow.chosen ? "" : " (not chosen yet)"}`}
-            onPress={() => navigation.navigate("Preferences")}
-          />
-          <ListItem icon="sparkles-outline" title="Auto-labeling & analytics" subtitle={u ? (u.autoLabelEnabled ? `Auto-apply at ${Math.round(u.autoLabelThreshold * 100)}% confidence` : "Suggestions only") : undefined} onPress={() => navigation.navigate("Preferences")} />
-          <ListItem icon="chatbubbles-outline" title="AI connection" onPress={() => navigation.navigate("AIConnection")} />
-        </Group>
-      </Section>
-      <Section title="Security">
-        <Group>
-          <ListItem icon="key-outline" title="Change password" onPress={() => navigation.navigate("Password")} />
-          <ListItem icon="phone-portrait-outline" title="API tokens & sessions" onPress={() => navigation.navigate("Tokens")} />
-        </Group>
-      </Section>
-      <Button
-        title="Sign out"
-        danger
-        secondary
-        icon="log-out-outline"
-        onPress={() => confirm("Sign out?", "Revoke this device’s session and remove its saved credentials.", signOut, "Sign out")}
-      />
-      <Txt muted size={12} style={{ textAlign: "center" }}>
-        {session?.server}
-        {"\n"}Fortuna {Constants.expoConfig?.version || ""}
-      </Txt>
-    </Screen>
-  );
-}
 export function ProfileScreen({ navigation }: any) {
   const { call } = useApi();
   const user = useResource("getCurrentUser");
@@ -267,49 +163,96 @@ export function PasswordScreen({ navigation }: any) {
     </Screen>
   );
 }
-export function PreferencesScreen() {
+/** Settings › Account › How you use Fortuna. */
+export function WorkflowScreen() {
+  return (
+    <Screen>
+      <WorkflowChoice />
+    </Screen>
+  );
+}
+/** Settings › Rules & AI › Auto-labeling: auto-apply learned suggestions, and the PayLah switch. */
+export function AutoLabelScreen() {
   const { call } = useApi();
   const user = useResource("getCurrentUser");
-  const cats = useResource("getCategories", { scope: "settings" });
   const paylah = useResource("getPaylahInternalPreferenceState");
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [threshold, setThreshold] = useState("");
-  const [excluded, setExcluded] = useState<string[] | null>(null);
   useEffect(() => {
     if (user.data && enabled === null) {
       setEnabled(user.data.autoLabelEnabled);
       setThreshold(String(user.data.autoLabelThreshold));
     }
   }, [user.data, enabled]);
+  return (
+    <Screen>
+      <Heading title="Auto-labeling" />
+      <State {...user} />
+      {user.data && (
+        <Section title="Auto-labeling" hint="Fortuna suggests labels and categories from patterns it has learned. Auto-apply fills them in when it's confident enough.">
+          <Card>
+            <View style={styles.between}>
+              <Txt style={{ flex: 1 }}>Automatically apply suggestions</Txt>
+              <Switch accessibilityLabel="Automatically apply suggestions" value={!!enabled} onValueChange={setEnabled} />
+            </View>
+            <Input label="Minimum confidence (0 to 1)" value={threshold} keyboardType="decimal-pad" onChangeText={setThreshold} />
+            <Chips values={["0.5", "0.7", "0.8", "0.9"]} value={threshold} onChange={setThreshold} />
+            <Button
+              title="Save auto-labeling"
+              compact
+              onPress={() => {
+                const n = Number(threshold);
+                if (!(n >= 0 && n <= 1)) return notice(new Error("Confidence must be between 0 and 1"));
+                void call("updateAutoLabelSettings", !!enabled, n)
+                  .then(() => toast("Auto-labeling saved"))
+                  .catch(notice);
+              }}
+            />
+          </Card>
+        </Section>
+      )}
+      {paylah.data && (
+        <Section title="PayLah">
+          <Card>
+            <View style={styles.between}>
+              <View style={{ flex: 1 }}>
+                <Txt>Treat PayLah transfers as internal</Txt>
+                <Txt muted size={12}>
+                  Turning this on also updates earlier DBS statements.
+                </Txt>
+              </View>
+              <Switch
+                accessibilityLabel="Treat PayLah transfers as internal"
+                value={!!paylah.data.enabled}
+                onValueChange={(v) =>
+                  void call("setPaylahInternalPreference", v)
+                    .then((r: any) => {
+                      toast(v && r?.updatedCount ? `Marked ${r.updatedCount} earlier rows internal` : "PayLah preference saved");
+                      return paylah.reload();
+                    })
+                    .catch(notice)
+                }
+              />
+            </View>
+          </Card>
+        </Section>
+      )}
+    </Screen>
+  );
+}
+/** Settings › Categories › Spending totals: categories analytics leaves out, and reimbursable spending. */
+export function SpendingTotalsScreen() {
+  const { call } = useApi();
+  const user = useResource("getCurrentUser");
+  const cats = useResource("getCategories", { scope: "settings" });
+  const [excluded, setExcluded] = useState<string[] | null>(null);
   const values = excluded ?? user.data?.analyticsExcludedCategoryIds ?? [];
   return (
     <Screen>
-      <Heading title="Preferences" />
-      <WorkflowChoice />
+      <Heading title="Spending totals" />
       <State {...user} />
       {user.data && (
         <>
-          <Section title="Auto-labeling" hint="Fortuna suggests labels and categories from patterns it has learned. Auto-apply fills them in when it's confident enough.">
-            <Card>
-              <View style={styles.between}>
-                <Txt style={{ flex: 1 }}>Automatically apply suggestions</Txt>
-                <Switch accessibilityLabel="Automatically apply suggestions" value={!!enabled} onValueChange={setEnabled} />
-              </View>
-              <Input label="Minimum confidence (0 to 1)" value={threshold} keyboardType="decimal-pad" onChangeText={setThreshold} />
-              <Chips values={["0.5", "0.7", "0.8", "0.9"]} value={threshold} onChange={setThreshold} />
-              <Button
-                title="Save auto-labeling"
-                compact
-                onPress={() => {
-                  const n = Number(threshold);
-                  if (!(n >= 0 && n <= 1)) return notice(new Error("Confidence must be between 0 and 1"));
-                  void call("updateAutoLabelSettings", !!enabled, n)
-                    .then(() => toast("Auto-labeling saved"))
-                    .catch(notice);
-                }}
-              />
-            </Card>
-          </Section>
           <Section title="Leave out of analytics" hint="Spending in these categories is ignored by reports and insights.">
             <MultiSelect
               options={(cats.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color }))}
@@ -349,32 +292,6 @@ export function PreferencesScreen() {
                 onValueChange={(v) =>
                   void call("updateAnalyticsCountReimbursable", v)
                     .then(() => user.reload())
-                    .catch(notice)
-                }
-              />
-            </View>
-          </Card>
-        </Section>
-      )}
-      {paylah.data && (
-        <Section title="PayLah">
-          <Card>
-            <View style={styles.between}>
-              <View style={{ flex: 1 }}>
-                <Txt>Treat PayLah transfers as internal</Txt>
-                <Txt muted size={12}>
-                  Turning this on also updates earlier DBS statements.
-                </Txt>
-              </View>
-              <Switch
-                accessibilityLabel="Treat PayLah transfers as internal"
-                value={!!paylah.data.enabled}
-                onValueChange={(v) =>
-                  void call("setPaylahInternalPreference", v)
-                    .then((r: any) => {
-                      toast(v && r?.updatedCount ? `Marked ${r.updatedCount} earlier rows internal` : "PayLah preference saved");
-                      return paylah.reload();
-                    })
                     .catch(notice)
                 }
               />

@@ -364,13 +364,13 @@ test("mobile authentication, financial workflows and phone navigation", async ({
       .click();
     await page.getByRole("button", { name: "Close" }).last().click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await expect(page.getByText("Organize", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Dark", exact: true }).click();
+    await expect(page.getByText("Accounts & cards", { exact: true })).toBeVisible();
     await page.screenshot({
-      path: "test-results/settings-dark-phone.png",
+      path: "test-results/settings-phone.png",
       fullPage: true,
     });
-    await page.getByRole("button", { name: "Categories" }).click();
+    await page.getByRole("button", { name: /^Categories/ }).first().click();
+    await page.getByRole("button", { name: /^Categories/ }).last().click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page
       .getByLabel("Name", { exact: true })

@@ -10,7 +10,6 @@ import {
   effortLabel,
   modelLabel,
 } from "./api";
-import { MailCard } from "./MailCard";
 const DEFAULT_LABEL = {
   codex: "gpt-6-luna · Max reasoning",
   openrouter: "openai/gpt-6-luna-pro",
@@ -324,7 +323,6 @@ export function AIConnectionScreen() {
           </Card>
         );
       })}
-      <MailCard />
     </Screen>
   );
 }

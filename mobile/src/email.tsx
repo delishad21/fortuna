@@ -76,7 +76,7 @@ export function EmailScreen({ navigation }: any) {
     <Screen refreshControl={<RefreshControl refreshing={status.loading} onRefresh={() => void status.reload()} />}>
       <Heading title="Bank emails" subtitle="Fortuna reads your bank alert emails every 5 minutes. It only reads Gmail; it never changes or sends mail." />
       {!data.connection.connected ? (
-        <Banner tone="amber" title="Gmail isn't connected" message="Connect it in AI connection first." action="Open" onAction={() => navigation.navigate("AIConnection")} />
+        <Banner tone="amber" title="Gmail isn't connected" message="Connect it in Settings › Connections › Gmail first." action="Open" onAction={() => navigation.navigate("Gmail")} />
       ) : data.mailboxCheck && data.mailboxCheck.status !== "ok" ? (
         <Banner tone="red" title="Is this the right mailbox?" message={data.mailboxCheck.detail} />
       ) : null}

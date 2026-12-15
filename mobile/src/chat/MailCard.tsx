@@ -3,7 +3,7 @@ import { Linking } from "react-native";
 import { Button, Card, Input, Txt } from "../ui";
 import { useChatApi, MailConnection } from "./api";
 
-/** Gmail for PayLah alerts, read-only. The app password is never shown again. */
+/** Settings › Connections › Gmail: the read-only mailbox the email reader and the chat read. The app password is never shown again. */
 export function MailCard() {
   const api = useChatApi();
   const [mail, setMail] = useState<MailConnection | null>(null),

@@ -63,15 +63,26 @@ import { TripReimbursementScreen } from "./src/trips/reimburse";
 import { BankPickerScreen } from "./src/trips/bank";
 import { ReimbursementsScreen } from "./src/reimbursables";
 import {
-  SettingsScreen,
   ProfileScreen,
   PasswordScreen,
-  PreferencesScreen,
+  WorkflowScreen,
+  AutoLabelScreen,
+  SpendingTotalsScreen,
   ManageScreen,
   ManageEditorScreen,
   PatternsScreen,
   TokensScreen,
 } from "./src/settings";
+import {
+  SettingsScreen,
+  AccountsSettingsScreen,
+  CategoriesSettingsScreen,
+  RulesSettingsScreen,
+  ConnectionsSettingsScreen,
+  AccountSettingsScreen,
+  GmailScreen,
+  sectionTitle,
+} from "./src/settingsSections";
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 const TAB_TITLES: Record<string, string> = {
@@ -251,6 +262,12 @@ function Login() {
 }
 const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Settings: [SettingsScreen, "Settings"],
+  SettingsAccounts: [AccountsSettingsScreen, sectionTitle("accounts")],
+  SettingsCategories: [CategoriesSettingsScreen, sectionTitle("categories")],
+  SettingsRules: [RulesSettingsScreen, sectionTitle("rules")],
+  SettingsConnections: [ConnectionsSettingsScreen, sectionTitle("connections")],
+  SettingsAccount: [AccountSettingsScreen, sectionTitle("account")],
+  Gmail: [GmailScreen, "Gmail"],
   ChatConversation: [ChatConversationScreen, "Chat"],
   ChatApproval: [ChatApprovalScreen, "Approval"],
   ChatTransaction: [ChatTransactionScreen, "Transaction"],
@@ -284,7 +301,9 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   BankPicker: [BankPickerScreen, "Bank transactions"],
   Profile: [ProfileScreen, "Profile"],
   Password: [PasswordScreen, "Password"],
-  Preferences: [PreferencesScreen, "Preferences"],
+  Workflow: [WorkflowScreen, "How you use Fortuna"],
+  AutoLabel: [AutoLabelScreen, "Auto-labeling"],
+  SpendingTotals: [SpendingTotalsScreen, "Spending totals"],
   Accounts: [AccountsScreen, "Accounts"],
   Account: [AccountScreen, "Account"],
   Sources: [SourcesScreen, "Sources"],
