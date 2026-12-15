@@ -464,7 +464,7 @@ function FundingDetail({ funding: f, trip, tripId, fundings, navigation }: any) 
         <Txt bold size={17} style={{ textAlign: "center" }}>
           {fundingTitle(f)}
         </Txt>
-        <Txt mono style={{ fontSize: 28, lineHeight: 36 }} tone="green">
+        <Txt figure size={30} tone="green">
           +{money(f.destinationAmount, f.destinationCurrency)}
         </Txt>
         <Txt muted mono size={13}>

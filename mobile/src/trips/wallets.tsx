@@ -75,7 +75,7 @@ export function WalletsScreen({ route, navigation }: any) {
             </View>
             <View style={{ alignItems: "flex-end" }}>
               {(w.balances || []).map((b: any) => (
-                <Txt key={b.currency} mono size={16} tone={b.amount < 0 ? "red" : undefined}>
+                <Txt key={b.currency} figure size={17} tone={b.amount < 0 ? "red" : undefined}>
                   {money(b.amount, b.currency)}
                 </Txt>
               ))}

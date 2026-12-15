@@ -197,6 +197,7 @@ function CategoryEditor({ item, categories, navigation, call, reload }: any) {
                     value: category.id,
                     label: category.tripOnly ? `${category.name} · Trip only` : category.name,
                     color: category.color,
+                    icon: category.icon ?? null,
                   })),
                   ...(move.allowNone ? [{ value: NO_CATEGORY, label: "Leave them without a category" }] : []),
                 ]}

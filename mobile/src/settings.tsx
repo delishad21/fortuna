@@ -167,7 +167,7 @@ export function ManageEditorScreen({ route, navigation }: any) {
       {
         key: "categoryId",
         label: "Category",
-        options: [{ label: "No category", value: null }, ...(cats.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color }))],
+        options: [{ label: "No category", value: null }, ...(cats.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }))],
       },
       { key: "markInternal", label: "Mark as internal transfer", type: "boolean" },
     ],
@@ -210,7 +210,7 @@ export function ManageEditorScreen({ route, navigation }: any) {
           <State {...cats} />
           <Choice label="Before deleting, move trip entries to" value={target} onChange={setTarget}
             options={(cats.data || []).filter((category: any) => category.id !== item.id)
-              .map((category: any) => ({ value: category.id, label: category.name, color: category.color }))} />
+              .map((category: any) => ({ value: category.id, label: category.name, color: category.color, icon: category.icon ?? null }))} />
         </Card>
       )}
       {item && kind !== "patterns" && (

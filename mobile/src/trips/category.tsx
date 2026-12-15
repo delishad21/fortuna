@@ -4,7 +4,7 @@ import { NewCategorySheet } from "../newCategory";
 import { Choice } from "../ui";
 import { useResource } from "../api";
 
-type TripCategory = { id: string; name: string; color: string };
+type TripCategory = { id: string; name: string; color: string; icon?: string | null };
 
 export function useTripCategories() {
   return useResource<TripCategory[]>("getCategories", { scope: "trips" });
@@ -31,7 +31,7 @@ export function TripCategoryChoice({
         options={[
           ...(bulk ? [] : [{ label: "Uncategorized", value: "" }]),
           ...tripCategoryOptions(categories.data || []).map((category) => ({
-            label: category.name, value: category.id, color: category.color,
+            label: category.name, value: category.id, color: category.color, icon: category.icon ?? null,
           })),
         ]}
         onChange={onChange}

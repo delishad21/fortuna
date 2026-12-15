@@ -35,6 +35,7 @@ import {
 import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 import { inkOn, tintHex } from "../../frontend/shared/tint";
+import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
 
 const light = {
@@ -765,7 +766,12 @@ export function Choice({
 }: {
   label: string;
   value: any;
-  options: { label: string; value: any; hint?: string; color?: string }[];
+  /**
+   * An option with an `icon` key (a category's icon, null for the default) is a
+   * category: it shows as a tile tinted in its colour, and the chosen one as a
+   * tinted chip. Other options with a colour get a dot.
+   */
+  options: { label: string; value: any; hint?: string; color?: string; icon?: string | null }[];
   onChange: (value: any) => void;
   placeholder?: string;
   compact?: boolean;
@@ -773,7 +779,7 @@ export function Choice({
   onAdd?: () => void;
   addLabel?: string;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   // Treat null, undefined and "" as the same "nothing chosen" value.
@@ -812,15 +818,31 @@ export function Choice({
         ]}
       >
         <View style={[styles.row, { flex: 1, gap: 8 }]}>
-          {current?.color && <Dot color={current.color} />}
-          <Txt
-            numberOfLines={1}
-            style={{ flex: 1 }}
-            muted={!current}
-            size={compact ? 14 : 15}
-          >
-            {current?.label || (compact ? label : placeholder)}
-          </Txt>
+          {current?.color && "icon" in current ? (
+            <View
+              style={[
+                styles.row,
+                { gap: 6, flexShrink: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: tintHex(current.color) },
+              ]}
+            >
+              <Ionicons name={categoryIonicon({ icon: current.icon, name: current.label }) as any} size={14} color={inkOn(current.color, isDark)} />
+              <Txt bold numberOfLines={1} size={compact ? 13 : 14} style={{ color: inkOn(current.color, isDark), flexShrink: 1 }}>
+                {current.label}
+              </Txt>
+            </View>
+          ) : (
+            <>
+              {current?.color && <Dot color={current.color} />}
+              <Txt
+                numberOfLines={1}
+                style={{ flex: 1 }}
+                muted={!current}
+                size={compact ? 14 : 15}
+              >
+                {current?.label || (compact ? label : placeholder)}
+              </Txt>
+            </>
+          )}
         </View>
         <Ionicons name="chevron-down" size={18} color={colors.muted} />
       </Pressable>
@@ -871,7 +893,11 @@ export function Choice({
                 ]}
               >
                 <View style={[styles.row, { flex: 1, gap: 10 }]}>
-                  {o.color && <Dot color={o.color} size={12} />}
+                  {o.color && "icon" in o ? (
+                    <IconBubble color={o.color} icon={categoryIonicon({ icon: o.icon, name: o.label })} size={30} />
+                  ) : (
+                    o.color && <Dot color={o.color} size={12} />
+                  )}
                   <View style={{ flex: 1 }}>
                     <Txt>{o.label}</Txt>
                     {!!o.hint && (

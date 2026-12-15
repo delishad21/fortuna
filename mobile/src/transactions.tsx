@@ -230,7 +230,7 @@ function FilterSheet({ visible, onClose, filters, onApply, categories, accounts 
       </Section>
       <Section title="Categories" hint="Leave all unticked to include every category.">
         <MultiSelect
-          options={(categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color }))}
+          options={(categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }))}
           value={draft.categoryIds || []}
           onChange={(categoryIds) => set({ categoryIds })}
         />
@@ -264,7 +264,7 @@ function BulkSheet({ visible, onClose, kind, categories, onApply, count }: any) 
         <Choice
           label="Category"
           value={categoryId}
-          options={(categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color }))}
+          options={(categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }))}
           onChange={setCategoryId}
         />
       )}
@@ -1036,7 +1036,7 @@ export function TransactionScreen({ navigation, route }: any) {
               hidden: kind !== "none",
               options: [
                 { label: "Uncategorized", value: "" },
-                ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+                ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
               ],
             },
             {
@@ -1180,7 +1180,7 @@ export function SplitScreen({ navigation, route }: any) {
             value={part.categoryId}
             options={[
               { label: "Uncategorized", value: "" },
-              ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+              ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
             ]}
             onChange={(v) => update(i, { categoryId: v })}
           />
@@ -1604,7 +1604,7 @@ export function LinkPickerScreen({ navigation, route }: any) {
           options={[
             { label: "All categories", value: "__all__" },
             { label: "Uncategorized", value: "__none__" },
-            ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+            ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
           ]}
           onChange={(v) =>
             setNarrow((n) => ({ ...n, categoryId: v === "__all__" ? null : v === "__none__" ? "" : v }))

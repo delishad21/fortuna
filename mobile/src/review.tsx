@@ -262,7 +262,7 @@ function CorrectSheet({
         placeholder="Keep as is"
         options={[
           { label: "Keep as is", value: "" },
-          ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+          ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
         ]}
         onChange={(v) => setCategory(v || "")}
       />

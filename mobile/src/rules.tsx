@@ -308,7 +308,7 @@ export function RuleEditorScreen({ route, navigation }: any) {
           <Choice
             label="Category"
             value={category}
-            options={[{ label: "Leave as it is", value: "" }, ...(cats.data || []).map((c: any) => ({ label: c.name, value: c.name, color: c.color }))]}
+            options={[{ label: "Leave as it is", value: "" }, ...(cats.data || []).map((c: any) => ({ label: c.name, value: c.name, color: c.color, icon: c.icon ?? null }))]}
             onChange={(value) => setCategory(value ?? "")}
           />
         )}

@@ -49,7 +49,7 @@ export function WalletCard({ wallet, base, onPress }: any) {
       </View>
       {(wallet.balances || []).length === 0 && <Txt muted size={13}>No balance yet</Txt>}
       {(wallet.balances || []).map((b: any) => (
-        <Txt key={b.currency} mono size={18} tone={b.amount < 0 ? "red" : undefined} numberOfLines={1} adjustsFontSizeToFit>
+        <Txt key={b.currency} figure size={20} tone={b.amount < 0 ? "red" : undefined} numberOfLines={1} adjustsFontSizeToFit>
           {money(b.amount, b.currency)}
         </Txt>
       ))}
@@ -179,7 +179,7 @@ export function TripScreen({ route, navigation }: any) {
                         <Txt muted size={12} numberOfLines={1} adjustsFontSizeToFit>
                           {label}
                         </Txt>
-                        <Txt mono size={17} numberOfLines={1} adjustsFontSizeToFit>
+                        <Txt figure size={17} numberOfLines={1} adjustsFontSizeToFit>
                           {money(value, base)}
                         </Txt>
                       </View>

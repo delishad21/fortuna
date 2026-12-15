@@ -1064,7 +1064,7 @@ function ReportTab({ navigation, currency }: any) {
         value={categoryId}
         options={[
           { label: "All categories", value: "" },
-          ...(r?.categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color || "#9ca3af" })),
+          ...(r?.categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color || "#9ca3af", icon: c.icon ?? null })),
         ]}
         onChange={(id) => setCategoryId(id || "")}
       />
@@ -1111,10 +1111,10 @@ function ReportTab({ navigation, currency }: any) {
       {r && (
         <>
           <Card style={{ gap: 4 }}>
-            <Txt muted bold size={13}>
+            <Txt caps muted>
               {metric === "inOut" ? "Spending" : METRICS[metric]} · {fmtDate(periodFrom, false)} – {fmtDate(periodTo)}
             </Txt>
-            <Txt mono size={28} tone={metric === "income" ? "green" : metric === "net" ? (total >= 0 ? "green" : "red") : "red"}>
+            <Txt figure size={36} tone={metric === "income" ? "green" : metric === "net" ? (total >= 0 ? "green" : "red") : "red"}>
               {metric === "net" ? signed(total, currency) : money(total, currency)}
             </Txt>
             <Txt size={13} tone={hasPrev ? changeTone(total - (prevTotal || 0), invert) : undefined} muted={!hasPrev}>

@@ -33,6 +33,7 @@ import {
   DateField,
   Empty,
   fmtDate,
+  cardDepth,
   Footer,
   Form,
   Group,
@@ -1172,7 +1173,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
           <MultiSelect
             options={[
               { label: "Uncategorized", value: "__none__" },
-              ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+              ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
             ]}
             value={columns.categoryIds}
             onChange={(categoryIds) => setColumns((c: any) => ({ ...c, categoryIds }))}
@@ -1239,7 +1240,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
  * in place; everything else opens the row sheet.
  */
 function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, onEdit, onAddCategory }: any) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const p = item.row.currentPayload || {};
   const r = item.row.review || {};
   const income = Number(p.amountIn || 0) > 0;
@@ -1256,9 +1257,9 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
     <View
       style={{
         backgroundColor: colors.card,
-        borderRadius: 8,
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: colors.line,
+        ...cardDepth(colors, isDark),
         borderLeftWidth: 3,
         borderLeftColor: edge,
         padding: 12,
@@ -1273,7 +1274,7 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
             <Txt bold numberOfLines={2} style={{ flex: 1 }}>
               {p.description}
             </Txt>
-            <Txt mono size={14} style={{ color: internal ? colors.muted : income ? colors.green : colors.red }}>
+            <Txt figure size={16} style={{ color: internal ? colors.muted : income ? colors.green : colors.red }}>
               {income ? "+" : "-"}
               {moneyCode(p.amountIn || p.amountOut, p.currency || "SGD")}
             </Txt>
@@ -1321,7 +1322,7 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
               value={p.categoryId || ""}
               options={[
                 { label: "Uncategorized", value: "" },
-                ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+                ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
               ]}
               onChange={(categoryId) => !disabled && onEdit({ categoryId: categoryId || null })}
               onAdd={disabled ? undefined : onAddCategory}
@@ -1470,7 +1471,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
               label: "Category",
               options: [
                 { label: "Unassigned", value: "" },
-                ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+                ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
               ],
             },
             {

@@ -272,7 +272,7 @@ export function TripReimbursementScreen({ route, navigation }: any) {
         <Choice
           label="Category"
           value={filters.categoryId || ""}
-          options={[{ label: "All categories", value: "" }, ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
+          options={[{ label: "All categories", value: "" }, ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }))]}
           onChange={(categoryId) => setFilters(({ categoryId: _, ...o }: any) => (categoryId ? { ...o, categoryId } : o))}
         />
         <DateField label="From" value={filters.dateFrom || ""} onChange={(dateFrom) => setFilters(({ dateFrom: _, ...o }: any) => (dateFrom ? { ...o, dateFrom } : o))} />

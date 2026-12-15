@@ -92,7 +92,7 @@ export function RestSheet({ visible, amountIn, linked, busy, onSave, onClose }: 
   return (
     <Sheet visible={visible} title="What is the rest?" onClose={onClose}>
       <Txt>Linking {money(linked)}. What is the other {money(round2(amountIn - linked))} of {money(amountIn)}?</Txt>
-      <Choice label="Category" value={categoryId} options={usable.map((c) => ({ label: c.name, value: c.id, color: c.color }))} onChange={setCategoryId} />
+      <Choice label="Category" value={categoryId} options={usable.map((c) => ({ label: c.name, value: c.id, color: c.color, icon: (c as { icon?: string | null }).icon ?? null }))} onChange={setCategoryId} />
       <Button title="Save" loading={busy} disabled={!categoryId} onPress={() => onSave(categoryId)} />
       <Button secondary title="Leave as unused money in" disabled={busy} onPress={() => onSave(null)} />
     </Sheet>
@@ -297,7 +297,7 @@ export function ReimbursementsScreen({ navigation }: any) {
             <Card key={row.id}>
               <View style={styles.between}>
                 <Txt bold style={{ flex: 1 }} onPress={() => navigation.navigate("Transaction", { id: row.id })}>{row.label || row.description}</Txt>
-                <Txt bold mono>{money(row.outstanding)}</Txt>
+                <Txt figure size={17}>{money(row.outstanding)}</Txt>
               </View>
               <Txt muted>{fmtDate(row.date)} {"note" in row && row.note}</Txt>
               {row.links.map(link => <Txt key={link.transactionId} muted>Linked: {link.label || link.description} · {money(link.amount)}</Txt>)}

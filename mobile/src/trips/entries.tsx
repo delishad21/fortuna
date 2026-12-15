@@ -325,7 +325,7 @@ export function TripEntriesScreen({ route, navigation }: any) {
           options={[
             { label: "All categories", value: "" },
             ...Object.entries(SPECIAL_CATEGORIES).map(([value, label]) => ({ label, value })),
-            ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+            ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
           ]}
           onChange={(categoryId) => setFilters((o: any) => ({ ...o, categoryId: categoryId || undefined }))}
         />
@@ -735,7 +735,7 @@ function EntryHeader({ item, base }: any) {
         <Txt bold size={18} style={{ textAlign: "center" }}>
           {item.label || item.description}
         </Txt>
-        <Txt mono style={{ fontSize: 30, lineHeight: 38 }}>
+        <Txt figure size={32}>
           {money(item.localAmount, item.localCurrency)}
         </Txt>
         {item.localCurrency !== base && (

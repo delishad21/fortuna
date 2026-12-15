@@ -286,7 +286,7 @@ export function EntryCard({
             label="Category"
             placeholder="Uncategorized"
             value={shownCategoryId || ""}
-            options={[{ label: "Uncategorized", value: "" }, ...categoryList.map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
+            options={[{ label: "Uncategorized", value: "" }, ...categoryList.map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }))]}
             onChange={pickCategory}
           />
         </View>
