@@ -345,13 +345,11 @@ function asServiceError(error: unknown) {
 async function expireOtp(db: PrismaClient, c: SimplyGoConnection, now: Date) {
   const otp = otpOf(c);
   if (!otp || now.getTime() < Date.parse(otp.until)) return c;
+  const pause = pauseValue("otp", "No code was entered in time.", now);
   return db.simplyGoConnection.update({
     where: { userId: c.userId },
-    data: {
-      otp: Prisma.DbNull,
-      pause: pauseValue("otp", "No code was entered in time.", now),
-      nextRunAt: null,
-    },
+    // Tried again (signing in afresh) when the pause runs out, or by Check now.
+    data: { otp: Prisma.DbNull, pause, nextRunAt: dueAt({ ...c, otp: null, pause } as SimplyGoConnection, now) },
   });
 }
 
@@ -386,9 +384,10 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
     if (err.kind === "network") throw new SimplyGoServiceError(502, `${err.message} Try again in a moment.`);
     const reason: PauseReason = err.kind === "badCode" ? "otp" : err.kind === "login" ? "login" : "changed";
     const message = err.kind === "badCode" ? `SimplyGo didn't take ${MAX_CODES} codes.` : err.message;
+    const pause = pauseValue(reason, message, now);
     await db.simplyGoConnection.update({
       where: { userId },
-      data: { otp: Prisma.DbNull, pause: pauseValue(reason, message, now), lastError: errorValue(err, now), nextRunAt: null },
+      data: { otp: Prisma.DbNull, pause, lastError: errorValue(err, now), nextRunAt: dueAt({ ...c, otp: null, pause } as SimplyGoConnection, now) },
     });
     throw new SimplyGoServiceError(400, message);
   }
@@ -677,13 +676,15 @@ async function failed(db: PrismaClient, userId: string, error: unknown, now: Dat
     return { status: "error", kind: err.kind, error: err.message };
   }
   const reason: PauseReason = err.kind === "login" ? "login" : "changed";
+  const pause = pauseValue(reason, err.message, now);
   await db.simplyGoConnection.update({
     where: { userId },
     data: {
       ...base,
       ...(err.kind === "login" ? { session: Prisma.DbNull } : {}),
-      pause: pauseValue(reason, err.message, now),
-      nextRunAt: null,
+      pause,
+      // Not before the pause runs out (a week for a refused sign-in), unless the user acts.
+      nextRunAt: dueAt({ ...c, pause } as SimplyGoConnection, now, random),
     },
   });
   return { status: "error", kind: err.kind, error: err.message };

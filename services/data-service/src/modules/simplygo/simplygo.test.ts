@@ -477,6 +477,8 @@ test("errors back off hard and the third in a row pauses; a refused sign-in paus
       assert.equal((row.pause as any).reason, "login");
       assert.equal(row.session, null);
       assert.equal(new Date((row.pause as any).until).getTime() - now.getTime(), 7 * 24 * hour);
+      // It tries again only after the week (or when the user signs in again).
+      assert.ok(row.nextRunAt! >= new Date((row.pause as any).until));
 
       // The kill switch: nothing is asked of SimplyGo, by the job or by Check now.
       await signIn(user.id, { email: EMAIL, password: "changed" }, deps(db, sg, now));
@@ -507,6 +509,8 @@ test("a code not given in time pauses it without asking SimplyGo again", () =>
       const status = await simplygoStatus(user.id, { db, now: late });
       assert.equal(status.state, "paused");
       assert.equal(status.pause?.reason, "otp");
+      const row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+      assert.ok(row.nextRunAt && row.nextRunAt >= new Date(status.pause!.until));
       await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: late }), /isn't waiting for a code/);
       assert.equal(sg.state.calls.length, 0);
     }),
