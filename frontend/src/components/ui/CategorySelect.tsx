@@ -5,11 +5,14 @@ import { createPortal } from "react-dom";
 import type { HTMLAttributes, ReactNode } from "react";
 import { ChevronDown, Plus, Check, Lock } from "lucide-react";
 import { HoverTooltip } from "@/components/ui/HoverTooltip";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { tintTile } from "@/lib/tint";
 
 interface Category {
   id: string;
   name: string;
   color: string;
+  icon?: string | null;
 }
 
 interface CategorySelectProps {
@@ -29,6 +32,11 @@ interface CategorySelectProps {
     show: boolean;
     tooltipContent?: ReactNode;
   };
+  /**
+   * The chosen category as a tile in its colour, and each option with its
+   * icon tile, instead of colour dots.
+   */
+  tinted?: boolean;
   triggerProps?: HTMLAttributes<HTMLButtonElement> & {
     [key: `data-${string}`]: string;
   };
@@ -48,6 +56,7 @@ export function CategorySelect({
   openOnFocus = false,
   emptyLabel = "Uncategorized",
   suggestionMarker,
+  tinted = false,
   triggerProps,
 }: CategorySelectProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -392,7 +401,16 @@ export function CategorySelect({
         {...triggerRestProps}
         className={triggerClassName}
       >
-        {selectedCategory ? (
+        {selectedCategory && tinted ? (
+          <span className="min-w-0 flex-1">
+            <span
+              className={`inline-flex max-w-full items-center rounded-md px-2 py-1 font-medium ${tintTile(selectedCategory.color).className}`}
+              style={tintTile(selectedCategory.color).style}
+            >
+              <span className="truncate">{selectedCategory.name}</span>
+            </span>
+          </span>
+        ) : selectedCategory ? (
           <>
             <div
               className="w-2.5 h-2.5 rounded-full mr-2 shrink-0"
@@ -514,7 +532,11 @@ export function CategorySelect({
                   pendingId === "" ? "bg-gray-2 dark:bg-dark-3" : ""
                 }`}
               >
-                <div className="w-2.5 h-2.5 rounded-full mr-2 flex-shrink-0 bg-dark-5 dark:bg-dark-6" />
+                {tinted ? (
+                  <CategoryIcon category={null} size={22} className="mr-2.5 rounded-md" />
+                ) : (
+                  <div className="w-2.5 h-2.5 rounded-full mr-2 flex-shrink-0 bg-dark-5 dark:bg-dark-6" />
+                )}
                 <span className="flex-1 text-dark dark:text-white">
                   {emptyLabel}
                 </span>
@@ -535,10 +557,14 @@ export function CategorySelect({
                     pendingId === cat.id ? "bg-gray-2 dark:bg-dark-3" : ""
                   }`}
                 >
-                  <div
-                    className="w-2.5 h-2.5 rounded-full mr-2 flex-shrink-0"
-                    style={{ backgroundColor: cat.color }}
-                  />
+                  {tinted ? (
+                    <CategoryIcon category={cat} size={22} className="mr-2.5 rounded-md" />
+                  ) : (
+                    <div
+                      className="w-2.5 h-2.5 rounded-full mr-2 flex-shrink-0"
+                      style={{ backgroundColor: cat.color }}
+                    />
+                  )}
                   <span className="flex-1 text-dark dark:text-white">
                     {cat.name}
                   </span>

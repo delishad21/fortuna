@@ -10,6 +10,8 @@ import {
   entryCategoryChange,
   entryEdit,
   entryLinkageChange,
+  entryShownCategoryId,
+  withReservedCategories,
   type EntryCategoryChange,
   type EntryEdit,
   type EntryField,
@@ -21,6 +23,7 @@ import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { EntryCards } from "./EntryCards";
+import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 
 /** A saved transaction as the editable table shows it. */
 export interface EditableEntry {
@@ -43,6 +46,8 @@ export interface EditableEntry {
   attention?: boolean;
   /** What the expanded row lists under "Raw Data". */
   details?: Record<string, string>;
+  /** The merchant logo or receipt, shown instead of the category tile. */
+  imageId?: string | null;
 }
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
@@ -59,6 +64,14 @@ const toRow = (entry: EditableEntry): Transaction => ({
   linkage: ["internal", "reimbursement", "reimbursed"].includes(entry.linkage?.type ?? "") ? (entry.linkage as TransactionLinkage) : null,
   metadata: { ...(entry.details ?? {}), ...(entry.attention ? { reviewTint: "needs_label" } : {}) },
 });
+
+/** An entry's merchant logo or receipt, else its category's tile (Internal and Reimbursement included). */
+export function EntryAvatar({ entry, categories, size = 36 }: { entry: EditableEntry; categories: Category[]; size?: number }) {
+  const shown = withReservedCategories(categories);
+  const id = entryShownCategoryId(entry, shown);
+  const category = id ? shown.find((item) => item.id === id) ?? null : null;
+  return <TransactionAvatar transaction={{ imageId: entry.imageId, category }} size={size} />;
+}
 
 /** Badges under the description: a foreign charge and whether its SGD amount is a guess. */
 export function ForeignBadges({ entry }: { entry: Pick<EditableEntry, "originalCurrency" | "originalAmount" | "sgdAmountStatus"> }) {
@@ -303,6 +316,8 @@ export function EntryTable({
         onToggleSelection={selection ? (index) => selection.onToggle(rows[index].id) : undefined}
         onSelectVisible={selection ? (indices) => selection.onSelectAll(idsAt(indices)) : undefined}
         onDeselectVisible={selection ? (indices) => selection.onDeselectAll(idsAt(indices)) : undefined}
+        look="cards"
+        renderRowLeading={(index) => (rows[index] ? <EntryAvatar entry={rows[index]} categories={categories} /> : null)}
         renderRowAccessory={(index) => {
           const entry = rows[index];
           if (!entry) return null;

@@ -56,14 +56,14 @@ export function ExpandableTransactionList({
     <div className="space-y-6">
       {Object.entries(groupedTransactions).map(([date, dateTransactions]) => (
         <div key={date}>
-          <div className="flex items-center gap-3 mb-3">
+          <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
             <h3 className="text-sm font-semibold text-dark dark:text-white whitespace-nowrap">
               {date}
             </h3>
-            <div className="flex-1 h-px bg-stroke dark:bg-dark-3" />
+            <DayTotal transactions={dateTransactions} />
           </div>
 
-          <div className="overflow-hidden rounded-lg dark:border-dark-3">
+          <div className="overflow-hidden rounded-xl bg-white shadow-card dark:bg-dark-2">
             {dateTransactions.map((transaction, index) => (
               <div
                 key={transaction.id}
@@ -107,5 +107,23 @@ export function ExpandableTransactionList({
         </div>
       ))}
     </div>
+  );
+}
+
+/** The day's net, money in less money out, leaving out internal transfers. */
+function DayTotal({ transactions }: { transactions: TransactionCardTransaction[] }) {
+  const counted = transactions.filter((transaction) => transaction.linkage?.type !== "internal");
+  const currencies = new Set(counted.map((transaction) => transaction.displayCurrency || transaction.currency || "SGD"));
+  if (!counted.length || currencies.size !== 1) return null;
+  const net = counted.reduce(
+    (sum, transaction) => sum + Number(transaction.amountIn ?? 0) - Number(transaction.amountOut ?? 0),
+    0,
+  );
+  const text = new Intl.NumberFormat("en-US", { style: "currency", currency: [...currencies][0] }).format(Math.abs(net));
+  return (
+    <span className="figure text-xs font-semibold text-dark-5 dark:text-dark-6">
+      {net > 0 ? "+" : net < 0 ? "-" : ""}
+      {text}
+    </span>
   );
 }

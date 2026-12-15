@@ -14,7 +14,7 @@ import { entryShownCategoryId, withReservedCategories, type EntryField } from "@
 import { isAmountMissing } from "@/lib/foreignAmounts";
 import { resolveTransactionAccountColor } from "@/components/import/importAccountMapping";
 import { cn } from "@/lib/utils";
-import type { EditableEntry } from "./EntryTable";
+import { EntryAvatar, type EditableEntry } from "./EntryTable";
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
 
@@ -121,8 +121,8 @@ export function EntryCards({
           <div
             key={entry.id}
             className={cn(
-              "relative flex flex-col gap-3 overflow-hidden rounded-lg border bg-white p-4 pl-5 dark:bg-gray-dark",
-              selected ? "border-primary" : "border-stroke dark:border-dark-3",
+              "relative flex flex-col gap-3 overflow-hidden rounded-xl bg-white p-4 pl-5 shadow-card dark:bg-dark-2",
+              selected && "ring-2 ring-inset ring-primary",
             )}
           >
             {/* The account's colour, as on the table's rows. */}
@@ -141,13 +141,14 @@ export function EntryCards({
                   />
                 </div>
               ) : null}
+              <EntryAvatar entry={entry} categories={categories} />
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-semibold text-dark dark:text-white">{entry.description}</p>
                 <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{formatDay(entry.date, "d MMM yyyy")}</p>
               </div>
               <p
                 className={cn(
-                  "shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums",
+                  "figure shrink-0 whitespace-nowrap text-base font-semibold",
                   internal ? "text-dark-5 line-through dark:text-dark-6" : income ? "text-green" : "text-red",
                 )}
               >
@@ -169,6 +170,7 @@ export function EntryCards({
                 onAddClick={() => onAddCategory(index)}
                 excludeReserved={!linkControls}
                 dropdownPlacement="fixed"
+                tinted
                 triggerProps={{ className: "py-2", "aria-label": "Category" }}
               />
             </div>

@@ -200,7 +200,7 @@ export function TransactionFilters({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-70">
-          <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+          <label className="label-caps text-dark-5 dark:text-dark-6">
             Search
           </label>
           <SearchBar
@@ -213,7 +213,7 @@ export function TransactionFilters({
         </div>
 
         <div className="w-65 relative">
-          <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+          <label className="label-caps text-dark-5 dark:text-dark-6">
             Category
           </label>
           <div ref={categoryDropdownRef}>
@@ -295,7 +295,7 @@ export function TransactionFilters({
         </div>
 
         <div className="w-56">
-          <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+          <label className="label-caps text-dark-5 dark:text-dark-6">
             Month
           </label>
           <Select
@@ -329,7 +329,7 @@ export function TransactionFilters({
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       Type
                     </label>
                     <Select
@@ -350,7 +350,7 @@ export function TransactionFilters({
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       Date order
                     </label>
                     <Select
@@ -373,7 +373,7 @@ export function TransactionFilters({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       Source
                     </label>
                     <Select
@@ -391,7 +391,7 @@ export function TransactionFilters({
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       Reconciled
                     </label>
                     <Select
@@ -407,7 +407,7 @@ export function TransactionFilters({
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                  <label className="label-caps text-dark-5 dark:text-dark-6">
                     Review
                   </label>
                   <Select
@@ -426,7 +426,7 @@ export function TransactionFilters({
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                  <label className="label-caps text-dark-5 dark:text-dark-6">
                     Account identifier
                   </label>
                   <Select
@@ -448,7 +448,7 @@ export function TransactionFilters({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       From date
                     </label>
                     <div className="mt-1 w-full h-11 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3">
@@ -460,7 +460,7 @@ export function TransactionFilters({
                     </div>
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       To date
                     </label>
                     <div className="mt-1 w-full h-11 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3">
@@ -475,7 +475,7 @@ export function TransactionFilters({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       Min amount
                     </label>
                     <NumberInput
@@ -490,7 +490,7 @@ export function TransactionFilters({
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-dark-5 dark:text-dark-6">
+                    <label className="label-caps text-dark-5 dark:text-dark-6">
                       Max amount
                     </label>
                     <NumberInput

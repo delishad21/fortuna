@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
+import { tintInk } from "@/lib/tint";
 import { cardDisplay, type AccountCard } from "@/lib/accountTypes";
 import Link from "next/link";
 import { ReviewBadge } from "@/components/transactions/ReviewBadge";
@@ -259,12 +260,22 @@ export function TransactionCard({
         : transaction.statementStatus?.state === "missing"
           ? STATEMENT.missing
           : null;
-  // Category, account and statement state as one plain line.
-  const metaLine = [
-    transaction.category?.name,
-    hasAccount && !compact ? accountText : null,
-    statementNote,
-  ].filter(Boolean) as string[];
+  // The stripe shows the account when it is the account's colour: then the
+  // row names only the card, else the account too.
+  const stripeIsAccount =
+    !isReimbursement && !isInternal && !accentColor && Boolean(transaction.account?.color || accountColor);
+  const accountPart = stripeIsAccount
+    ? transaction.card
+      ? cardDisplay(transaction.card)
+      : null
+    : accountText;
+  // Account (or card) and statement state as one plain line after the category.
+  const metaLine = [hasAccount && !compact ? accountPart : null, statementNote].filter(Boolean) as string[];
+  const categoryInk = transaction.category ? tintInk(transaction.category.color) : null;
+  const title =
+    transaction.label && transaction.label.trim().length > 0 ? transaction.label : transaction.description;
+  // The bank's text under the title, when the label replaced it.
+  const showDescription = compact || title.trim().toLowerCase() !== transaction.description.trim().toLowerCase();
 
   const extraDetails = Object.entries(transaction.metadata ?? {}).filter(
     ([key, value]) =>
@@ -322,7 +333,7 @@ export function TransactionCard({
           {showAvatar && (
             <TransactionAvatar
               transaction={transaction}
-              size={compact ? 28 : 36}
+              size={compact ? 28 : 40}
               className="mt-0.5"
             />
           )}
@@ -334,23 +345,23 @@ export function TransactionCard({
               </div>
             )}
             <div
-              className={`font-medium text-dark dark:text-white ${
+              className={`font-semibold text-dark dark:text-white ${
                 wrapText ? "break-words whitespace-normal" : "truncate"
               }`}
             >
-              {transaction.label && transaction.label.trim().length > 0
-                ? transaction.label
-                : transaction.description}
+              {title}
             </div>
-            <div
-              className={`mt-0.5 text-xs text-dark-5 dark:text-dark-6 ${
-                wrapText ? "break-words whitespace-normal" : "truncate"
-              }`}
-            >
-              {compact && `${formatDate(transaction.date)} · `}
-              {transaction.description}
-              {compact && hasAccount && ` · ${accountText}`}
-            </div>
+            {showDescription ? (
+              <div
+                className={`mt-0.5 text-xs text-dark-5 dark:text-dark-6 ${
+                  wrapText ? "break-words whitespace-normal" : "truncate"
+                }`}
+              >
+                {compact && `${formatDate(transaction.date)} · `}
+                {transaction.description}
+                {compact && hasAccount && ` · ${accountText}`}
+              </div>
+            ) : null}
             {transaction.notice && (
               <div className="mt-1">
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
@@ -374,7 +385,7 @@ export function TransactionCard({
                 ))}
               </div>
             )}
-            {(metaLine.length > 0 || toReview || transaction.reimbursable || transaction.reimbursementResolvedAt) && (
+            {(transaction.category || metaLine.length > 0 || toReview || transaction.reimbursable || transaction.reimbursementResolvedAt) && (
               <div
                 className={`mt-1 flex items-center gap-2 text-xs text-dark-5 dark:text-dark-6 ${
                   wrapText ? "flex-wrap whitespace-normal break-words" : "min-w-0"
@@ -386,6 +397,15 @@ export function TransactionCard({
                     style={{ backgroundColor: transaction.category.color }}
                   />
                 )}
+                {transaction.category && categoryInk ? (
+                  <span
+                    className={`shrink-0 font-medium ${showAvatar ? categoryInk.className : ""}`}
+                    style={showAvatar ? categoryInk.style : undefined}
+                  >
+                    {transaction.category.name}
+                  </span>
+                ) : null}
+                {transaction.category && metaLine.length > 0 ? <span aria-hidden className="-mx-1">·</span> : null}
                 {metaLine.length > 0 && (
                   <span className={wrapText ? "" : "min-w-0 truncate"} title={metaLine.join(" · ")}>
                     {metaLine.join(" · ")}
@@ -429,7 +449,7 @@ export function TransactionCard({
               )}
               {/* Amount display */}
               <div
-                className={`${compact ? "text-sm" : "text-base sm:text-lg"} whitespace-nowrap font-semibold ${
+                className={`figure ${compact ? "text-sm" : "text-base sm:text-lg"} whitespace-nowrap font-semibold ${
                   isInternal
                     ? "text-dark-5 dark:text-dark-6 line-through"
                     : isIncome

@@ -229,11 +229,14 @@ function TransactionTableComponent({
   primaryActionDisabled = false,
   showToolbar = true,
   renderRowAccessory,
+  renderRowLeading,
+  look = "sheet",
   highlightUnlabelled = true,
   initiallyExpanded,
   hideNeedsReviewFilter = false,
 }: TransactionTableProps) {
   const [expandedRows, setExpandedRows] = useState<Set<number>>(() => new Set(initiallyExpanded ?? []));
+  const cards = look === "cards";
   // Column filters, sorts, search and toggles. Lives here so it resets when
   // the review screen unmounts.
   const [tableView, setTableView] = useState<TableViewState>(EMPTY_TABLE_VIEW);
@@ -732,7 +735,9 @@ function TransactionTableComponent({
       <div
         ref={tableContainerRef}
         onKeyDown={handleTableKeyDown}
-        className="relative flex-1 min-h-0 scroll-pt-14 overflow-auto overscroll-contain bg-white dark:bg-dark-2 rounded-lg border border-stroke dark:border-dark-3"
+        className={`relative flex-1 min-h-0 scroll-pt-14 overflow-auto overscroll-contain bg-white dark:bg-dark-2 ${
+          cards ? "rounded-xl shadow-card" : "rounded-lg border border-stroke dark:border-dark-3"
+        }`}
       >
         {showPreparingState && (
           <div className="sticky top-0 z-20 border-b border-primary/20 bg-primary/10 px-4 py-2 backdrop-blur-sm">
@@ -749,7 +754,13 @@ function TransactionTableComponent({
           className="w-full border-collapse"
           style={{ tableLayout: "fixed" }}
         >
-          <thead className="sticky top-0 z-10 bg-gray-1 dark:bg-dark-2">
+          <thead
+            className={`sticky top-0 z-10 ${
+              cards
+                ? "bg-white dark:bg-dark-2 [&_th]:label-caps [&_th]:text-dark-5 dark:[&_th]:text-dark-6"
+                : "bg-gray-1 dark:bg-dark-2"
+            }`}
+          >
             <tr className="border-b border-stroke dark:border-dark-3">
               {/* Checkbox column */}
               <th
@@ -1104,7 +1115,11 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.description }}
                     >
-                      <div className={`relative flex w-full min-h-[44px] ${renderRowAccessory ? "flex-col items-stretch justify-center" : "items-center"}`}>
+                      <div className="flex w-full items-center">
+                      {renderRowLeading ? (
+                        <div className="shrink-0 pl-3">{renderRowLeading(index, transaction)}</div>
+                      ) : null}
+                      <div className={`relative flex min-w-0 flex-1 min-h-[44px] ${renderRowAccessory ? "flex-col items-stretch justify-center" : "items-center"}`}>
                         {deferCellCommit ? (
                           <DeferredTextarea
                             value={transaction.description}
@@ -1120,7 +1135,7 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             dataRow={`${visibleIndex}`}
                             dataCol="description"
-                            className="block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed"
+                            className={`block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed ${cards ? "font-semibold" : ""}`}
                           />
                         ) : (
                           <textarea
@@ -1138,7 +1153,7 @@ function TransactionTableComponent({
                             data-row={`${visibleIndex}`}
                             data-col="description"
                             ref={autoResizeTextareaRef}
-                            className="block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed"
+                            className={`block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed ${cards ? "font-semibold" : ""}`}
                           />
                         )}
                         {renderRowAccessory ? (
@@ -1153,6 +1168,7 @@ function TransactionTableComponent({
                             <ArrowRight className="h-3.5 w-3.5 text-dark-5 dark:text-dark-6" />
                           </button>
                         )}
+                      </div>
                       </div>
                     </td>
 
@@ -1304,6 +1320,7 @@ function TransactionTableComponent({
                             isLockedByLinkage || isFundingInTopup
                           }
                           showOpenRing={false}
+                          tinted={cards}
                           suggestionMarker={{
                             show: categoryMatchesSuggestion,
                             tooltipContent: suggestionTooltipBlock(

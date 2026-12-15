@@ -157,6 +157,7 @@ export function ReviewClient({
         originalAmount: row.originalAmount,
         sgdAmountStatus: row.sgdAmountStatus,
         linkage: row.linkage ?? null,
+        imageId: row.imageId,
         attention: false,
       })),
     [rows],
@@ -262,8 +263,8 @@ export function ReviewClient({
       <Card className="flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-4xl font-bold tabular-nums text-dark dark:text-white">{queue.total}</p>
-            <p className="mt-0.5 text-sm text-dark-5 dark:text-dark-6">{title}</p>
+            <p className="figure text-figure-xl text-dark dark:text-white">{queue.total}</p>
+            <p className="label-caps mt-2 text-dark-5 dark:text-dark-6">{title}</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Segmented
@@ -439,12 +440,14 @@ export function ReviewClient({
 }
 
 /**
- * What a row shows without opening, as plain text: the account, who owes it,
- * and one Why line. The category's colour is the row's only colour.
+ * What a row shows without opening, as plain text: the card (and the account,
+ * where no stripe shows it), who owes it, and one Why line.
  */
 function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account }) {
   const why = row.reviewStatus === "to_review" ? reviewReasonsText(row.reviewReasons) : "";
-  const accountText = account ? `${account.name}${row.card?.last4 ? ` ·· ${row.card.last4}` : ""}` : null;
+  const card = row.card?.last4 ? `Card ·· ${row.card.last4}` : null;
+  // The row's stripe is the account's colour; name it only when there is none.
+  const accountText = [account && !account.color ? account.name : null, card].filter(Boolean).join(" · ") || null;
   return (
     <span className="flex flex-col gap-0.5 text-xs text-dark-5 dark:text-dark-6">
       {accountText || row.reimbursable || row.reimbursementResolvedAt || row.reimbursementProposal ? (

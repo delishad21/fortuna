@@ -157,6 +157,14 @@ export interface TransactionTableProps {
   showToolbar?: boolean;
   /** Small badges under a row's description (foreign amount, estimate, who owes it). */
   renderRowAccessory?: (index: number, transaction: Transaction) => ReactNode;
+  /** Before a row's description: its category tile or merchant logo. */
+  renderRowLeading?: (index: number, transaction: Transaction) => ReactNode;
+  /**
+   * "cards": saved entries (To review) in the refreshed style: the table on a
+   * card with depth, quiet column labels and tinted category pickers.
+   * "sheet" (default): the staged import's spreadsheet.
+   */
+  look?: "sheet" | "cards";
   /** Leave out the "Needs review" filter (the page has its own meaning of it). */
   hideNeedsReviewFilter?: boolean;
   /** Rows that start open (by index). */
