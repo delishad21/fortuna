@@ -184,6 +184,11 @@ const UOB = process.env.UOB_ID || ids.UOB, DRAFT = process.env.DRAFT_ID || ids.D
 const THEME = process.env.SHOT_THEME || "dark";
 const ALL_WEB_PAGES = [
   ["dashboard", "/dashboard"],
+  // The dashboard's second tab (Statements or Overview, by workflow mode).
+  ["dashboard-statements", "/dashboard", async (page) => {
+    await page.getByRole("button", { name: /^(Statements|Overview)$/ }).first().click();
+    await settle(page, 1500);
+  }],
   ["transactions", "/transactions"],
   ["review", "/review"],
   ["staged-import", `/imports/drafts/${DRAFT}`],
@@ -258,6 +263,11 @@ async function mobileRun(browser) {
   const P = (n) => `mobile-${THEME}/${n}`;
   const open = async (name, go, ms = 2500) => step(name, async () => { await go(); await settle(page, ms); await shot(page, P(name)); });
   await step("home", async () => shot(page, P("home")));
+  await open("home-statements", () => page.getByRole("button", { name: /^(Statements|Overview)$/ }).first().click(), 2000);
+  await page.getByRole("button", { name: /^This month$/ }).first().click().catch(() => {});
+  await settle(page);
+  // SHOT_PAGES with only dashboard pages: the phone app's dashboard is enough.
+  if (process.env.SHOT_PAGES && process.env.SHOT_PAGES.split(",").every((n) => n.startsWith("dashboard"))) return context.close();
   await open("review", () => page.getByRole("button", { name: /^To review/ }).first().click());
   await open("staged-import", () => page.getByRole("button", { name: "Review all" }).first().click(), 3500);
   await back(); await settle(page); await back(); await settle(page);

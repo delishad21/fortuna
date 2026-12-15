@@ -1,5 +1,6 @@
 import {
   AnalyticsTransaction,
+  buildAccountBreakdown,
   buildCategoryBreakdown,
   formatDayKey,
   getEffectiveIn,
@@ -149,6 +150,16 @@ export const buildMonthToDate = (transactions: AnalyticsTransaction[], today: st
       previousSameDay: round(previousCategories.get(item.key)?.totalOut || 0),
       previousTotal: round(previousWholeCategories.get(item.key)?.totalOut || 0),
     }));
+  // Spending per account this month, for the dashboard's account strip.
+  const accounts = buildAccountBreakdown(soFar)
+    .filter((item) => item.totalOut > 0)
+    .map((item) => ({
+      key: item.key,
+      name: item.name,
+      color: item.color,
+      spent: round(item.totalOut),
+      transactionCount: item.transactionCount,
+    }));
 
   return {
     month,
@@ -170,6 +181,7 @@ export const buildMonthToDate = (transactions: AnalyticsTransaction[], today: st
     },
     change: round(spent - previousSpentSameDay),
     categories,
+    accounts,
   };
 };
 

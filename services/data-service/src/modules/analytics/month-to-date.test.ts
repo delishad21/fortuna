@@ -112,6 +112,27 @@ describe("month to date", () => {
       ],
     );
   });
+
+  it("totals this month's spending per account", () => {
+    const uob = { id: "acc-uob", name: "UOB One Card", color: "#1d4ed8" };
+    const result = buildMonthToDate(
+      [
+        at("2026-10-20", 500, food, { accountId: uob.id, account: uob }),
+        at("2026-11-02", 30, food, { accountId: uob.id, account: uob }),
+        at("2026-11-20", 12, transport, { accountId: uob.id, account: uob }),
+        at("2026-11-21", 8),
+        { ...at("2026-11-22", 0, food, { accountId: uob.id, account: uob }), amountIn: 100, amountOut: 0 },
+      ],
+      "2026-11-26",
+    );
+    assert.deepEqual(
+      result.accounts.map((item) => [item.key, item.name, item.color, item.spent, item.transactionCount]),
+      [
+        ["acc-uob", "UOB One Card", "#1d4ed8", 42, 3],
+        ["none", "No account", "#9ca3af", 8, 1],
+      ],
+    );
+  });
 });
 
 describe("account grouping", () => {

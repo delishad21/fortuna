@@ -47,7 +47,7 @@ export async function loadMonthToDate(userId: string, today: string) {
       currency,
       date: { gte: dayDate(monthToDateFrom(today)), lte: new Date(`${today}T23:59:59.999Z`) },
     },
-    include: { category: true },
+    include: { category: true, account: { select: { id: true, name: true, color: true } } },
   });
   const counted = asOwnSpending(
     transactions.filter((tx) => !tx.categoryId || !excluded.has(tx.categoryId)),
