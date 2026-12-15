@@ -467,6 +467,34 @@ Managing sources (`accounts:read` to read, `accounts:write` with
 | `POST` | `/api/agent/sources` | `{ kind, accountId \| cardId, senders, name?, subjectPatterns?, textPatterns?, identifiers?, channel?, enabled?, notes? }` |
 | `PATCH` / `DELETE` | `/api/agent/sources/:id` | Change or delete one. Deleting keeps its messages' reports. |
 
+### SimplyGo journeys (Fortuna's add-on)
+
+With the SimplyGo add-on on (Settings › SimplyGo, off by default), Fortuna
+signs in to the user's SimplyGo account and reads the last 2 days of each
+card's journey history about every 1–2 hours from 06:00 to 23:59, plus a
+06:15 pass for the day before. It writes one entry per journey, grouped from
+the legs as SimplyGo charges them, to the account of the card it was tapped
+with: externalId `simplygo:history:<first leg's key>` (twee's own scheme, so
+the journeys twee wrote are the same entries), or the
+`notif:sg.com.transitlink:…` id of a journey twee wrote from a phone alert,
+found by its card, first leg's time and fare. Assistants never write these.
+
+- `get_simplygo_status`: state, last and next check, last error, cards and
+  their links, BUS/MRT answer. `list_simplygo_cards`, `list_simplygo_journeys`
+  (`days`, `limit`). Read with transactions:write, transactions:review or
+  accounts:read; changing the add-on takes accounts:write.
+- Routes: `GET /api/agent/simplygo/status`, `/cards`, `/journeys`,
+  `/bus-mrt/past`; `POST /enabled`, `/stopped` (the kill switch),
+  `/sign-in`, `/code`, `/code/resend`, `/sign-out`, `/check`,
+  `/cards/:id` (`link`, `link_account`, `create`, `exclude`, `include`,
+  `unlink`), `/bus-mrt`, `/bus-mrt/apply-past`.
+- An EZ-Link card is a wallet account (institution EZ-Link): journeys are
+  spending; a top-up (from the history, or a bank or PayLah charge naming
+  EZ-Link) is Internal on both sides.
+- "Mark BUS/MRT charges from linked cards as Internal?" Yes adds one rule per
+  linked bank card's account (`BUS/MRT` → Internal), so emails, statements and
+  assistant entries follow it; reconcile still matches the bank's lines.
+
 ### Entry source and reconciliation
 
 Every transaction has `entrySource` (`assistant`, `manual`, `statement`,
