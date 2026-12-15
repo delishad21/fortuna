@@ -160,6 +160,12 @@ export function SettingsScreen({ navigation }: any) {
             onPress={() => navigation.navigate("Email")}
           />
           <ListItem
+            icon="bus-outline"
+            title="SimplyGo"
+            subtitle="Optional: your SimplyGo journeys, one entry per journey"
+            onPress={() => navigation.navigate("SimplyGo")}
+          />
+          <ListItem
             icon="book-outline"
             title="Classification instructions"
             subtitle="How you want things classified, for Fortuna's chat and your assistants"

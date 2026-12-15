@@ -67,6 +67,7 @@ import type { ParserOption } from "@/lib/parsers";
 import type { ApiTokenSummary } from "@/lib/apiTokens";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { EmailReaderPanel } from "@/components/settings/EmailReaderPanel";
+import { SimplyGoPanel } from "@/components/settings/SimplyGoPanel";
 import { WorkflowPanel } from "@/components/settings/WorkflowPanel";
 import type { WorkflowMode } from "@/lib/workflow";
 
@@ -113,11 +114,11 @@ export function SettingsClient({
   const [appliedClassificationSummary, setAppliedClassificationSummary] = useState<
     AppliedClassificationSummaryItem[]
   >(initialAppliedClassificationSummary);
-  const [activeTab, setActiveTab] = useState<"profile" | "rules" | "email" | "api" | "ai">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "rules" | "email" | "simplygo" | "api" | "ai">("profile");
   // Links such as /settings?tab=rules#instructions open on that tab.
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    if (tab === "profile" || tab === "rules" || tab === "email" || tab === "api" || tab === "ai") setActiveTab(tab);
+    if (tab === "profile" || tab === "rules" || tab === "email" || tab === "simplygo" || tab === "api" || tab === "ai") setActiveTab(tab);
   }, []);
   useEffect(()=>{if(new URLSearchParams(window.location.search).get("tab")==="ai")setActiveTab("ai");},[]);
 
@@ -527,6 +528,7 @@ export function SettingsClient({
           { key: "profile", label: "Profile & Preferences" },
           { key: "rules", label: "Rules" },
           { key: "email", label: "Email" },
+          { key: "simplygo", label: "SimplyGo" },
           { key: "api", label: "API Tokens" },
           { key: "ai", label: "AI Connection" },
         ]}
@@ -534,7 +536,7 @@ export function SettingsClient({
         onChange={setActiveTab}
       />
 
-      {activeTab === "ai" ? <div><ConnectionPanel/><MailConnectionPanel/></div> : activeTab === "email" ? <EmailReaderPanel /> : activeTab === "profile" ? (
+      {activeTab === "ai" ? <div><ConnectionPanel/><MailConnectionPanel/></div> : activeTab === "email" ? <EmailReaderPanel /> : activeTab === "simplygo" ? <SimplyGoPanel /> : activeTab === "profile" ? (
       <>
       <Card>
         <CardHeader className="flex flex-col gap-4">
