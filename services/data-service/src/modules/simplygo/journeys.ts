@@ -239,33 +239,128 @@ export function entryHash(entry: object): string {
   return createHash("sha256").update(JSON.stringify(entry)).digest("hex").slice(0, 32);
 }
 
-/** The cents of a journey's first leg, and its minute: what twee's notif: entries are matched by. */
-export const firstLegFacts = (j: Journey) => ({ time: j.legs[0].time, fareCents: j.legs[0].fareCents, card: j.legs[0].card });
-
 /** An alert's minute and the history's own clock may differ by this much (twee's MATCH_MINUTES). */
 export const MATCH_MINUTES = 3;
 
+/** A leg as an entry's metadata.assistant.simplygo.legs gives it: twee's (from alerts, perhaps without mode or card) or Fortuna's. */
+export interface EntryLeg {
+  ended?: unknown;
+  fare?: unknown;
+  mode?: unknown;
+  line?: unknown;
+  from?: unknown;
+  to?: unknown;
+  card?: unknown;
+}
+
+/** An entry already in Fortuna with SimplyGo legs: its day (Singapore) and legs. */
+export interface EntryLegs {
+  externalId: string;
+  date: string;
+  legs: EntryLeg[];
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : null);
+const squash = (stop: string) => stop.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Two names of one stop: "Redhill" and "Redhill Stn" share a word; "Blk 1" has none, so it's the same name. */
+export function sameStop(a: string, b: string): boolean {
+  return squash(a) === squash(b) || meets(a, b);
+}
+
+/** One bus service: the history names "145A" where the fare alert said "145". */
+export function sameLine(a: string | null, b: string | null): boolean {
+  if (!a || !b) return true;
+  const base = (line: string) => line.toLowerCase().replace(/[a-z]+$/, "");
+  return base(a) === base(b);
+}
+
+/** The cards differ only when both name the same kind of number and it differs. */
+function otherCard(a: Partial<Card> | null | undefined, b: Partial<Card> | null | undefined) {
+  if (!a || !b) return false;
+  return Boolean((a.can && b.can && a.can !== b.can) || (a.maskedPan && b.maskedPan && a.maskedPan.replace(/\D/g, "") !== b.maskedPan.replace(/\D/g, "")));
+}
+
+const sgtMinute = (date: string, hhmm: string) =>
+  Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)), Number(hhmm.slice(0, 2)), Number(hhmm.slice(3, 5))) - SGT;
+
 /**
- * Whether an entry twee wrote under a notification id is this journey: the same
- * day, its first leg ending within MATCH_MINUTES and costing the same, and the
- * same card when twee's leg names one.
+ * How far a history leg is from an entry's leg, in minutes, or null when they
+ * can't be the same ride: the same fare, mode and card (when the entry names
+ * them), a bus service of the same number, ending within MATCH_MINUTES of each
+ * other (the entry's day, or the next for a leg ending past midnight), at a stop of
+ * the same name at one end at least. Both ends meeting ranks first.
  */
-export function sameJourney(
-  facts: ReturnType<typeof firstLegFacts>,
-  entry: { date: string; time: string | null; firstLeg: { ended?: string; fare?: number; card?: Partial<Card> | null } | null },
-): boolean {
-  const leg = entry.firstLeg;
-  if (!leg || typeof leg.fare !== "number" || Math.round(leg.fare * 100) !== facts.fareCents) return false;
-  const day = dayOf(facts.time);
-  if (entry.date !== day) return false;
-  const hhmm = leg.ended ?? entry.time;
-  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return false;
-  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), Number(hhmm.slice(0, 2)), Number(hhmm.slice(3, 5))) - SGT;
-  if (Math.abs(at - facts.time) > MATCH_MINUTES * MINUTE) return false;
-  const card = leg.card;
-  if (card && (card.can || card.maskedPan)) {
-    if (card.can && facts.card.can && card.can !== facts.card.can) return false;
-    if (card.maskedPan && facts.card.maskedPan && card.maskedPan !== facts.card.maskedPan) return false;
+export function legDistance(leg: Leg, date: string, e: EntryLeg): number | null {
+  if (typeof e.fare !== "number" || Math.round(e.fare * 100) !== leg.fareCents) return null;
+  if (text(e.mode) && e.mode !== leg.mode) return null;
+  if (!sameLine(text(e.line), leg.line)) return null;
+  if (otherCard(e.card as Partial<Card> | null, leg.card)) return null;
+  const ended = text(e.ended);
+  if (!ended || !/^\d{2}:\d{2}$/.test(ended) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const at = sgtMinute(date, ended);
+  // A transfer past midnight is still on the day its journey began.
+  const next = ended < "04:00" ? Math.abs(at + 86_400_000 - leg.time) : Infinity;
+  const minutes = Math.min(Math.abs(at - leg.time), next) / MINUTE;
+  if (minutes > MATCH_MINUTES) return null;
+  const from = text(e.from);
+  const to = text(e.to);
+  if (!from && !to) return minutes + 1;
+  const ends = (from && sameStop(from, leg.from) ? 1 : 0) + (to && sameStop(to, leg.to) ? 1 : 0);
+  return ends ? minutes + (2 - ends) * 0.5 : null;
+}
+
+/** Where a journey's legs already are: the entries holding them, each with which of the journey's legs and how many legs it has. */
+export interface Found {
+  entries: Array<{ externalId: string; legs: number[]; of: number }>;
+}
+
+/**
+ * Each journey's legs that entries already hold, paired one to one, nearest
+ * first: two riders' identical legs pair with two entries' legs, and a leg in
+ * one entry is never also counted in another. Pure and order-independent.
+ */
+export function findInEntries(journeys: Journey[], entries: EntryLegs[]): Map<Journey, Found> {
+  const legs = journeys.flatMap((j, ji) => j.legs.map((leg, li) => ({ j: ji, l: li, leg })));
+  const slots = entries.flatMap((entry, ei) => entry.legs.map((leg, li) => ({ e: ei, l: li, leg })));
+  const pairs: Array<{ a: number; b: number; d: number }> = [];
+  legs.forEach((x, a) =>
+    slots.forEach((y, b) => {
+      const d = legDistance(x.leg, entries[y.e].date, y.leg);
+      if (d !== null) pairs.push({ a, b, d });
+    }),
+  );
+  pairs.sort((x, y) => x.d - y.d || legs[x.a].leg.time - legs[y.a].leg.time || legs[x.a].leg.key.localeCompare(legs[y.a].leg.key) || entries[slots[x.b].e].externalId.localeCompare(entries[slots[y.b].e].externalId) || slots[x.b].l - slots[y.b].l);
+  const takenA = new Set<number>();
+  const takenB = new Set<number>();
+  const out = new Map<Journey, Found>(journeys.map((j) => [j, { entries: [] }]));
+  for (const p of pairs) {
+    if (takenA.has(p.a) || takenB.has(p.b)) continue;
+    takenA.add(p.a);
+    takenB.add(p.b);
+    const { j, l } = legs[p.a];
+    const entry = entries[slots[p.b].e];
+    const found = out.get(journeys[j])!;
+    const into = found.entries.find((item) => item.externalId === entry.externalId);
+    if (into) into.legs.push(l);
+    else found.entries.push({ externalId: entry.externalId, legs: [l], of: entry.legs.length });
   }
-  return true;
+  for (const found of out.values()) for (const item of found.entries) item.legs.sort((a, b) => a - b);
+  return out;
+}
+
+/**
+ * What to do with a journey whose legs entries already hold: write it under
+ * that entry's id when one entry holds them all or some and nothing else
+ * (the journey is that entry, perhaps with legs it missed); leave it alone
+ * when its legs are in more than one entry, or the entry has legs this
+ * journey hasn't (the entry knows more: a leg the history didn't return).
+ * Never a new entry for a leg an entry already has.
+ */
+export function placeOf(found: Found | undefined): { externalId: string } | { skip: string } | null {
+  if (!found || !found.entries.length) return null;
+  if (found.entries.length > 1) return { skip: `its legs are already in ${found.entries.map((item) => item.externalId).join(", ")}` };
+  const [entry] = found.entries;
+  if (entry.legs.length < entry.of) return { skip: `${entry.externalId} already has its legs and more` };
+  return { externalId: entry.externalId };
 }

@@ -272,6 +272,146 @@ test("the journeys twee wrote are the same entries: its history ids, and its not
     }),
   ));
 
+/** An entry as twee wrote it from fare alerts (notif: id, legs without card or start), to the SimplyGo account; reviewed if asked. */
+async function tweeAlertEntry(db: PrismaClient, userId: string, externalId: string, legs: Array<Record<string, unknown> & { ended: string; fare: number; from: string; to: string }>, o: { reviewed?: boolean } = {}) {
+  const amount = Number(legs.reduce((n, leg) => n + leg.fare, 0).toFixed(2));
+  const written = await AssistantEntries.upsert(
+    userId,
+    CreateEntrySchema.parse({
+      externalId,
+      date: "2026-12-14",
+      time: legs[0].ended,
+      description: `SimplyGo: ${legs[0].from} - ${legs[legs.length - 1].to}`,
+      amountOut: amount,
+      currency: "SGD",
+      account: "SimplyGo",
+      metadata: { simplygo: { from: legs[0].from, to: legs[legs.length - 1].to, fare: amount, legs, groupedBy: "twee" } },
+    }),
+    { actorType: "assistant" },
+  );
+  if (o.reviewed) await db.transaction.update({ where: { id: written.transaction!.id }, data: { reviewStatus: "reviewed", reviewedAt: NOW } });
+  return written.transaction!.id;
+}
+
+const NOTIF_14_DEC = "notif:sg.com.transitlink:0|sg.com.transitlink|0|FCM-Notification:710608624|10598:1797209079094";
+/** 14 Dec's morning as twee's two fare alerts made it, and as it was reviewed. */
+const TWEE_14_DEC_LEGS = [
+  { to: "Redhill", fare: 1.98, from: "Lakeside", line: null, mode: "train", ended: "08:44" },
+  { to: "Blk 1", fare: 0.09, from: "Redhill Stn", line: "145", mode: "bus", ended: "08:56" },
+];
+const MORNING_TRAIN = trip("Rail", "Lakeside", "Redhill", "08:21 AM", "08:44 AM", "1.98");
+const morningBus = (service = "145") => trip("Bus", "Redhill Stn", "Blk 1", "08:45 AM", "08:56 AM", "0.09", service);
+
+/** A SimplyGo whose UOB card has these trips, and the EZ-Link card none. */
+function fakeSimplyGoWith(trips: unknown, o: { knownDevice?: boolean } = {}) {
+  const sg = fakeSimplyGo(o);
+  sg.state.trips[UOB_TOKEN] = trips;
+  sg.state.trips[EZLINK] = { transactions_by_date: [] };
+  return sg;
+}
+
+/** Signed in, the UOB card linked, with this history on it: what the first run wrote. */
+async function linkWith(db: PrismaClient, userId: string, cardId: string, trips: unknown) {
+  const sg = fakeSimplyGoWith(trips);
+  const status = await signedIn(db, userId, sg);
+  return (await linkCard(userId, status.cards[0].id, { action: "link", cardId }, { db, now: NOW })).written;
+}
+
+const simplygoEntries = (db: PrismaClient, userId: string) => db.transaction.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+
+test("14 Dec (fortu-c7e7): the history's train and bus are both in the reviewed entry twee made from alerts, so nothing new is written", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      for (const [name, trips] of [
+        // As the brief gives it, and as SimplyGo really answered: Bus "145A" where the alert said "145".
+        ["sg-14dec", day([{ type: "Journey", trips: [MORNING_TRAIN, morningBus()] }])],
+        ["sg-14dec-145a", day([{ type: "Journey", trips: [MORNING_TRAIN, morningBus("145A")] }])],
+        // Only the bus leg read: a journey whose start looks missing, which twee wrote as the $0.09 entry.
+        ["sg-14dec-bus", day([{ type: "Journey", trips: [morningBus("145A")] }])],
+        // The train's tap-out on SimplyGo's clock 5 minutes off the alert's: the bus still finds the entry.
+        ["sg-14dec-late", day([{ type: "Journey", trips: [trip("Rail", "Lakeside", "Redhill", "08:21 AM", "08:49 AM", "1.98"), morningBus()] }])],
+      ] as const) {
+        const { user, uobCard } = await setup(db, name);
+        const id = await tweeAlertEntry(db, user.id, NOTIF_14_DEC, TWEE_14_DEC_LEGS, { reviewed: true });
+        const written = await linkWith(db, user.id, uobCard.id, trips);
+        const entries = await simplygoEntries(db, user.id);
+        assert.deepEqual(entries.map((entry) => [entry.id, entry.externalId, entry.description, Number(entry.amountOut), entry.reviewStatus]), [[id, NOTIF_14_DEC, "SimplyGo: Lakeside - Blk 1", 2.07, "reviewed"]], name);
+        assert.deepEqual(entries[0].questions ?? [], [], name);
+        assert.equal(written.asked, 0, name);
+        if (name === "sg-14dec" || name === "sg-14dec-145a") assert.equal(written.adopted, 1, name);
+        else assert.equal(written.skipped, 1, name);
+      }
+    }),
+  ));
+
+const THREE_LEGS = [
+  trip("Rail", "Lakeside", "Redhill", "08:21 AM", "08:44 AM", "1.98"),
+  trip("Bus", "Redhill Stn", "Opp Blk 1", "08:45 AM", "08:56 AM", "0.09", "145"),
+  trip("Bus", "Blk 1", "Blk 3", "09:02 AM", "09:10 AM", "0.05", "61"),
+];
+/** The same journey from the alerts, the middle bus leg's alert missed. */
+const WITHOUT_MIDDLE = [
+  { to: "Redhill", fare: 1.98, from: "Lakeside", line: null, mode: "train", ended: "08:44" },
+  { to: "Blk 3", fare: 0.05, from: "Blk 1", line: "61", mode: "bus", ended: "09:10" },
+];
+
+test("a leg the alerts missed fills the unreviewed entry it belongs to; a reviewed one gets a question, never a second entry", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const open = await setup(db, "sg-middle");
+      const openId = await tweeAlertEntry(db, open.user.id, NOTIF_14_DEC, WITHOUT_MIDDLE);
+      const filled = await linkWith(db, open.user.id, open.uobCard.id, day([{ type: "Journey", trips: THREE_LEGS }]));
+      assert.equal(filled.adopted, 1);
+      const [entry, ...more] = await simplygoEntries(db, open.user.id);
+      assert.equal(more.length, 0);
+      assert.equal(entry.id, openId);
+      assert.equal(entry.externalId, NOTIF_14_DEC);
+      assert.equal(Number(entry.amountOut), 2.12);
+      assert.equal(entry.description, "SimplyGo: Lakeside - Blk 3");
+      assert.deepEqual((entry.metadata as any).assistant.simplygo.legs.map((leg: any) => [leg.ended, leg.fare]), [["08:44", 1.98], ["08:56", 0.09], ["09:10", 0.05]]);
+
+      const owned = await setup(db, "sg-middle-reviewed");
+      const ownedId = await tweeAlertEntry(db, owned.user.id, NOTIF_14_DEC, WITHOUT_MIDDLE, { reviewed: true });
+      const asked = await linkWith(db, owned.user.id, owned.uobCard.id, day([{ type: "Journey", trips: THREE_LEGS }]));
+      assert.equal(asked.kept, 1);
+      assert.equal(asked.asked, 1);
+      const [kept, ...none] = await simplygoEntries(db, owned.user.id);
+      assert.equal(none.length, 0);
+      assert.equal(kept.id, ownedId);
+      assert.equal(Number(kept.amountOut), 2.03);
+      assert.equal(kept.reviewStatus, "to_review");
+      assert.ok(kept.reviewReasons.includes("message_changed"));
+      assert.equal((kept.questions as any[]).length, 1);
+
+      // The next run asks nothing more and writes nothing new.
+      const again = await runUser(owned.user.id, deps(db, fakeSimplyGoWith(day([{ type: "Journey", trips: THREE_LEGS }]), { knownDevice: true }), new Date(NOW.getTime() + 2 * 3_600_000)));
+      assert.equal((again as any).counts.unchanged, 1);
+      assert.equal(await db.transaction.count({ where: { userId: owned.user.id } }), 1);
+    }),
+  ));
+
+test("two riders with identical legs on one card are still two journeys, when one of them is already an entry", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, uobCard } = await setup(db, "sg-two-riders");
+      const id = await tweeAlertEntry(db, user.id, NOTIF_14_DEC, TWEE_14_DEC_LEGS);
+      const journey = { type: "Journey", trips: [MORNING_TRAIN, morningBus()] };
+      const written = await linkWith(db, user.id, uobCard.id, day([journey, journey]));
+      assert.equal(written.adopted, 1);
+      assert.equal(written.skipped, 0);
+      const entries = await simplygoEntries(db, user.id);
+      assert.deepEqual(entries.map((entry) => [entry.description, Number(entry.amountOut)]), [["SimplyGo: Lakeside - Blk 1", 2.07], ["SimplyGo: Lakeside - Blk 1", 2.07]]);
+      assert.equal(entries[0].id, id);
+      assert.match(entries[1].externalId!, /^simplygo:history:/);
+
+      // And with no entry before them, two entries.
+      const fresh = await setup(db, "sg-two-riders-fresh");
+      const both = await linkWith(db, fresh.user.id, fresh.uobCard.id, day([journey, journey]));
+      assert.equal(both.written, 2);
+      assert.equal(await db.transaction.count({ where: { userId: fresh.user.id } }), 2);
+    }),
+  ));
+
 test("an EZ-Link card is a wallet: journeys are spending, its top-up is a transfer in, and the bank's charge for it is Internal", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {

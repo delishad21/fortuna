@@ -7,15 +7,16 @@ import {
   dayOf,
   entryHash,
   entryOf,
-  firstLegFacts,
+  findInEntries,
   groupByCard,
   historyIdOf,
   legOf,
-  sameJourney,
+  placeOf,
   topUpEntryOf,
   topUpIdOf,
   TWEE_NOTIF_PREFIX,
   type CardFacts,
+  type EntryLegs,
   type Journey,
   type Leg,
   type Target,
@@ -33,11 +34,16 @@ import { DAY, KEEP_DAYS } from "./schedule";
  * when it would change.
  *
  * The externalId is twee's: simplygo:history:<first leg's key>, so the
- * journeys twee wrote from the same history are the same entries. A journey
- * twee wrote under a phone notification's id (notif:sg.com.transitlink:…) is
- * found by its card, its first leg's time and fare (sameJourney), and keeps
- * that id. A card that isn't linked yet waits; its legs are kept, so linking
- * it later writes them.
+ * journeys twee wrote from the same history are the same entries. Any other
+ * journey is first looked for leg by leg in the SimplyGo entries already
+ * there (twee's notif:sg.com.transitlink:… ones, or one of these written
+ * before its legs regrouped): by fare, mode, bus service, card, stop names and
+ * the minute each ended (findInEntries). One entry holding its legs is that
+ * journey, and keeps its id: written again with the legs it missed, or, when
+ * the user owns it, left as it is with a question (fortu-2711). Legs that are
+ * in an entry with more, or in two, are left alone: never a second entry for a
+ * leg one already has (14 Dec's $0.09 bus leg, fortu-c7e7). A card that isn't
+ * linked yet waits; its legs are kept, so linking it later writes them.
  */
 
 export const SIMPLYGO_ACTOR: EntryActor = { actorType: "simplygo" };
@@ -52,6 +58,8 @@ export type WriteCounts = {
   removed: number;
   waiting: number;
   refused: number;
+  /** Journeys left unwritten as their legs are already in other entries. */
+  skipped: number;
   topUps: number;
 };
 
@@ -104,33 +112,27 @@ async function accountOfTarget(db: Db, userId: string, target: Target) {
 const money = (value: Prisma.Decimal | null) => (value == null ? null : Number(value));
 const dateText = (value: Date) => value.toISOString().slice(0, 10);
 
-/**
- * The id to write a journey under, the first time it's seen: twee's history id
- * when twee wrote it, else twee's notification id for the same journey, else
- * the history id. `taken` keeps one entry from being claimed by two journeys.
- */
-async function idFor(db: Db, userId: string, j: Journey, taken: Set<string>) {
-  const own = historyIdOf(j.legs[0].key);
-  const existing = await db.transaction.findFirst({ where: { userId, externalId: own }, select: { id: true } });
-  if (existing) return { externalId: own, adopted: true };
-  const facts = firstLegFacts(j);
-  const day = dayOf(facts.time);
-  const candidates = await db.transaction.findMany({
-    where: { userId, externalId: { startsWith: TWEE_NOTIF_PREFIX }, date: new Date(`${day}T00:00:00.000Z`) },
-    select: { externalId: true, metadata: true, date: true },
+const SIMPLYGO_IDS = [TWEE_NOTIF_PREFIX, historyIdOf("")];
+
+/** The SimplyGo entries on these days (and the day before, for a journey past midnight) with legs, but for those named. */
+async function entriesWithLegs(db: Db, userId: string, days: string[], except: Set<string>): Promise<EntryLegs[]> {
+  if (!days.length) return [];
+  const sorted = [...days].sort();
+  const from = new Date(new Date(`${sorted[0]}T00:00:00.000Z`).getTime() - DAY);
+  const rows = await db.transaction.findMany({
+    where: {
+      userId,
+      date: { gte: from, lte: new Date(`${sorted[sorted.length - 1]}T00:00:00.000Z`) },
+      OR: SIMPLYGO_IDS.map((prefix) => ({ externalId: { startsWith: prefix } })),
+    },
+    select: { externalId: true, date: true, metadata: true },
     orderBy: { createdAt: "asc" },
   });
-  for (const row of candidates) {
-    if (!row.externalId || taken.has(row.externalId)) continue;
-    const metadata = record(row.metadata);
-    const simplygo = record(record(metadata.assistant).simplygo);
-    const legs = Array.isArray(simplygo.legs) ? simplygo.legs : [];
-    const firstLeg = legs.length ? record(legs[0]) : null;
-    if (sameJourney(facts, { date: dateText(row.date), time: typeof metadata.time === "string" ? metadata.time : null, firstLeg })) {
-      return { externalId: row.externalId, adopted: true };
-    }
-  }
-  return { externalId: own, adopted: false };
+  return rows.flatMap((row) => {
+    if (!row.externalId || except.has(row.externalId)) return [];
+    const legs = record(record(record(row.metadata).assistant).simplygo).legs;
+    return Array.isArray(legs) && legs.length ? [{ externalId: row.externalId, date: dateText(row.date), legs: legs.map(record) }] : [];
+  });
 }
 
 /**
@@ -182,7 +184,7 @@ async function remember(db: Db, userId: string, firstLegKey: string, data: { ext
 
 /** Writes what changed. Never throws for one journey: a refusal is kept and the rest go on. */
 export async function writeJourneys(userId: string, now: Date, db: Db = prisma): Promise<WriteCounts> {
-  const counts: WriteCounts = { journeys: 0, written: 0, unchanged: 0, adopted: 0, kept: 0, asked: 0, removed: 0, waiting: 0, refused: 0, topUps: 0 };
+  const counts: WriteCounts = { journeys: 0, written: 0, unchanged: 0, adopted: 0, kept: 0, asked: 0, removed: 0, waiting: 0, refused: 0, skipped: 0, topUps: 0 };
   const cutoff = dayOf(now.getTime() - KEEP_DAYS * DAY);
   const [cards, rows, sent] = await Promise.all([
     db.simplyGoCard.findMany({ where: { userId } }),
@@ -191,22 +193,55 @@ export async function writeJourneys(userId: string, now: Date, db: Db = prisma):
   ]);
   const cardOf = new Map(cards.map((card) => [card.ref, card]));
   const sentOf = new Map(sent.map((row) => [row.firstLegKey, row]));
-  const taken = new Set(sent.map((row) => row.externalId));
   const journeys = groupByCard(rows.filter((row) => row.kind === "leg").map(legFromRow));
   counts.journeys = journeys.length;
 
+  // The journeys to write, and the id each was written under before (or twee's history id for it).
+  const writing: Array<{ j: Journey; card: SimplyGoCard; target: Target }> = [];
   for (const j of journeys) {
-    const first = j.legs[0];
-    const card = cardOf.get(first.cardRef);
+    const card = cardOf.get(j.legs[0].cardRef);
     const target = card ? targetOf(card) : null;
     if (!card || !target) {
       if (!card?.excluded) counts.waiting++;
       continue;
     }
-    if (!j.legs.some((leg) => leg.fareCents > 0)) continue;
+    if (j.legs.some((leg) => leg.fareCents > 0)) writing.push({ j, card, target });
+  }
+  const known = new Map<Journey, string>();
+  const unsent = writing.filter(({ j }) => !sentOf.has(j.legs[0].key));
+  const owned = unsent.length
+    ? await db.transaction.findMany({ where: { userId, externalId: { in: unsent.map(({ j }) => historyIdOf(j.legs[0].key)) } }, select: { externalId: true } })
+    : [];
+  const ownIds = new Set(owned.map((row) => row.externalId));
+  for (const { j } of writing) {
+    const prior = sentOf.get(j.legs[0].key)?.externalId ?? (ownIds.has(historyIdOf(j.legs[0].key)) ? historyIdOf(j.legs[0].key) : null);
+    if (prior) known.set(j, prior);
+  }
+  // The others: their legs looked for in the entries already there, but for the entries the journeys above have.
+  const rest = writing.filter(({ j }) => !known.has(j)).map(({ j }) => j);
+  const found = findInEntries(rest, await entriesWithLegs(db, userId, rest.map((j) => dayOf(j.legs[0].time)), new Set(known.values())));
+  const chosenIds = new Set<string>();
+
+  for (const { j, card, target } of writing) {
+    const first = j.legs[0];
     const prior = sentOf.get(first.key);
-    const chosen = prior ? { externalId: prior.externalId, adopted: false } : await idFor(db, userId, j, taken);
-    taken.add(chosen.externalId);
+    let chosen: { externalId: string; adopted: boolean };
+    if (known.has(j)) chosen = { externalId: known.get(j)!, adopted: !prior };
+    else {
+      const place = placeOf(found.get(j));
+      if (place && "skip" in place) {
+        console.info("SimplyGo journey not written:", { day: dayOf(first.time), legs: j.legs.length, reason: place.skip });
+        counts.skipped++;
+        continue;
+      }
+      chosen = place ? { externalId: place.externalId, adopted: true } : { externalId: historyIdOf(first.key), adopted: false };
+    }
+    if (chosenIds.has(chosen.externalId)) {
+      console.info("SimplyGo journey not written:", { day: dayOf(first.time), legs: j.legs.length, reason: `${chosen.externalId} is another journey's` });
+      counts.skipped++;
+      continue;
+    }
+    chosenIds.add(chosen.externalId);
     const entry = entryOf(j, target, cardFacts(card), chosen.externalId);
     const hash = entryHash(entry);
     if (prior?.hash === hash) {
@@ -236,7 +271,7 @@ export async function writeJourneys(userId: string, now: Date, db: Db = prisma):
     if (written.asked) counts.asked++;
   }
 
-  counts.removed = await removeMerged(db, userId, journeys, rows, sent);
+  counts.removed = await removeMerged(db, userId, journeys, rows, sent, chosenIds);
   counts.topUps = await writeTopUps(db, userId, rows, cardOf, sentOf, now);
   // Past the 60 days (and a margin), what was written is forgotten.
   await db.simplyGoEntry.deleteMany({ where: { userId, day: { lt: dayOf(now.getTime() - (KEEP_DAYS + 10) * DAY) } } });
@@ -246,14 +281,26 @@ export async function writeJourneys(userId: string, now: Date, db: Db = prisma):
 /**
  * A journey that is now part of an earlier one (its first leg was read late,
  * or relinking moved it): its entry goes, unless the user owns it (then it's
- * left and forgotten here; reconcile shows it).
+ * left and forgotten here; reconcile shows it), or a journey of this run took
+ * it over (`inUse`: the regrouped journey found its legs in it).
  */
-async function removeMerged(db: Db, userId: string, journeys: Journey[], rows: SimplyGoLeg[], sent: Array<{ firstLegKey: string; externalId: string; kind: string; transactionId: string | null }>) {
+async function removeMerged(
+  db: Db,
+  userId: string,
+  journeys: Journey[],
+  rows: SimplyGoLeg[],
+  sent: Array<{ firstLegKey: string; externalId: string; kind: string; transactionId: string | null }>,
+  inUse: Set<string>,
+) {
   const firsts = new Set(journeys.map((j) => j.legs[0].key));
   const present = new Set(rows.filter((row) => row.kind === "leg").map((row) => row.key));
   let removed = 0;
   for (const row of sent) {
     if (row.kind !== "journey" || firsts.has(row.firstLegKey) || !present.has(row.firstLegKey)) continue;
+    if (inUse.has(row.externalId)) {
+      await db.simplyGoEntry.deleteMany({ where: { userId, firstLegKey: row.firstLegKey } });
+      continue;
+    }
     const entry = await db.transaction.findFirst({
       where: { userId, externalId: row.externalId },
       select: { id: true, entrySource: true, reviewStatus: true, metadata: true },

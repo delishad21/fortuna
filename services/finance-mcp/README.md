@@ -477,7 +477,9 @@ the legs as SimplyGo charges them, to the account of the card it was tapped
 with: externalId `simplygo:history:<first leg's key>` (twee's own scheme, so
 the journeys twee wrote are the same entries), or the
 `notif:sg.com.transitlink:…` id of a journey twee wrote from a phone alert,
-found by its card, first leg's time and fare. Assistants never write these.
+found leg by leg (card, mode, bus service, stops, fare, end time). A leg an
+entry already has never becomes a second entry: a reviewed entry missing a
+leg gets a question instead. Assistants never write these.
 
 - `get_simplygo_status`: state, last and next check, last error, cards and
   their links, BUS/MRT answer. `list_simplygo_cards`, `list_simplygo_journeys`

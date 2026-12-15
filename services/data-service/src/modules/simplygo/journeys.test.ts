@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { entryHash, entryOf, externalIdOf, groupByCard, groupJourneys, legOf, sameJourney, firstLegFacts, stopWords, type Leg } from "./journeys";
+import { entryHash, entryOf, externalIdOf, groupByCard, groupJourneys, legOf, findInEntries, legDistance, placeOf, sameLine, sameStop, stopWords, type EntryLegs, type Leg } from "./journeys";
 import { JITTER, nextSlot, SLOTS, daysOf } from "./schedule";
 import type { Card } from "./protocol";
 
@@ -10,10 +10,10 @@ const at = (hhmm: string, day = 25, month = 10) => Date.UTC(2026, month, day, Nu
 const CARD: Card = { can: null, maskedPan: "5500 XXXX XXXX 4591" };
 let n = 0;
 /** A leg that ended at hh:mm: "Bus 145 A - B" or "A - B" (a train), as twee's fare alerts read. */
-const leg = (amount: string, route: string, time: string, o: { card?: string; day?: number } = {}): Leg => {
+const leg = (amount: string, route: string, time: string, o: { card?: string; day?: number; month?: number } = {}): Leg => {
   const bus = /^Bus (\S+) (.+)$/.exec(route);
   const [from, to] = (bus ? bus[2] : route).split(" - ");
-  const end = at(time, o.day);
+  const end = at(time, o.day, o.month);
   return legOf(
     { key: `k${String(++n).padStart(4, "0")}`, start: end - 8 * 60_000, end, mode: bus ? "bus" : "train", line: bus ? bus[1] : null, from, to, fareCents: Math.round(Number(amount) * 100), card: CARD },
     o.card ?? "lta-tok-1",
@@ -121,17 +121,85 @@ test("stop names meet through their distinctive words", () => {
   assert.ok(!meet("Orchard TEL", "Bishan NSEW"));
 });
 
-test("twee's notification entries are the same journey by first leg's minute (±3), fare and card", () => {
-  const journey = groupJourneys([leg("1.28", "Bus 145 Opp Blk 1 - Opp Redhill Stn", "17:44"), leg("0.66", "Redhill - Jurong East", "18:10")])[0];
-  const facts = firstLegFacts(journey);
-  const twee = (ended: string, fare = 1.28, card: Partial<Card> | null = null) => ({ date: "2026-11-25", time: ended, firstLeg: { ended, fare, card } });
-  assert.ok(sameJourney(facts, twee("17:44")));
-  assert.ok(sameJourney(facts, twee("17:46")));
-  assert.ok(!sameJourney(facts, twee("17:48")));
-  assert.ok(!sameJourney(facts, twee("17:44", 1.38)));
-  assert.ok(!sameJourney(facts, { ...twee("17:44"), date: "2026-11-24" }));
-  assert.ok(sameJourney(facts, twee("17:44", 1.28, CARD)));
-  assert.ok(!sameJourney(facts, twee("17:44", 1.28, { can: null, maskedPan: "4111 XXXX XXXX 1111" })));
+// 14 Dec 2026's morning as twee wrote it from two fare alerts (fortu-c7e7): no card, no start, Bus "145".
+const TWEE_14_DEC: EntryLegs = {
+  externalId: "notif:sg.com.transitlink:0|sg.com.transitlink|0|FCM-Notification:710608624|10598:1797209079094",
+  date: "2026-12-14",
+  legs: [
+    { to: "Redhill", fare: 1.98, from: "Lakeside", line: null, mode: "train", ended: "08:44" },
+    { to: "Blk 1", fare: 0.09, from: "Redhill Stn", line: "145", mode: "bus", ended: "08:56" },
+  ],
+};
+const dec14 = (amount: string, route: string, time: string) => leg(amount, route, time, { day: 14, month: 11 });
+
+test("a history leg is an entry's leg by fare, mode, bus service, card, stop name and the minute it ended (±3)", () => {
+  assert.ok(sameStop("Redhill", "Redhill Stn"));
+  assert.ok(sameStop("Blk 1", "blk  1"));
+  assert.ok(!sameStop("Blk 1", "Blk 425"));
+  assert.ok(sameLine("145", "145A"));
+  assert.ok(sameLine(null, "145"));
+  assert.ok(!sameLine("145", "14"));
+  const bus = dec14("0.09", "Bus 145A Redhill Stn - Blk 1", "08:56");
+  const entryLeg = TWEE_14_DEC.legs[1];
+  assert.equal(legDistance(bus, "2026-12-14", entryLeg), 0);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, ended: "08:59" }), 3);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, ended: "09:00" }), null);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, fare: 0.1 }), null);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, mode: "train" }), null);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, line: "961" }), null);
+  assert.equal(legDistance(bus, "2026-12-13", entryLeg), null);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, from: "Opp Blk 2", to: "Blk 3" }), null);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, card: CARD }), 0);
+  assert.equal(legDistance(bus, "2026-12-14", { ...entryLeg, card: { can: null, maskedPan: "4111 XXXX XXXX 1111" } }), null);
+  // twee's first alert-built entries named neither mode nor stops' service.
+  assert.equal(legDistance(bus, "2026-12-14", { ended: "08:56", fare: 0.09, from: "Redhill Stn", to: "Blk 1" }), 0);
+});
+
+test("14 Dec: both history legs are in twee's entry, so the journey is that entry, whatever part of it was read", () => {
+  const train = dec14("1.98", "Lakeside - Redhill", "08:44");
+  const bus = dec14("0.09", "Bus 145A Redhill Stn - Blk 1", "08:56");
+  const whole = groupJourneys([train, bus]);
+  assert.equal(whole.length, 1);
+  assert.deepEqual(placeOf(findInEntries(whole, [TWEE_14_DEC]).get(whole[0])), { externalId: TWEE_14_DEC.externalId });
+  // Only the bus leg read (the train fell outside the read, or its clock was off): a start-missing journey, which twee wrote as a new entry.
+  const busOnly = groupJourneys([bus]);
+  assert.equal(busOnly[0].startMissing, true);
+  assert.ok("skip" in (placeOf(findInEntries(busOnly, [TWEE_14_DEC]).get(busOnly[0])) as object));
+  // The train's end 5 minutes off: the bus still finds the entry, which has more than it.
+  const late = groupJourneys([dec14("1.98", "Lakeside - Redhill", "08:49"), bus]);
+  assert.ok("skip" in (placeOf(findInEntries(late, [TWEE_14_DEC]).get(late[0])) as object));
+  // Nothing there yet: a new entry.
+  assert.equal(placeOf(findInEntries(whole, []).get(whole[0])), null);
+});
+
+test("an entry's legs pair one to one: two riders' identical journeys find one entry, not both", () => {
+  const legs = [
+    dec14("1.98", "Lakeside - Redhill", "08:44"),
+    dec14("1.98", "Lakeside - Redhill", "08:44"),
+    dec14("0.09", "Bus 145 Redhill Stn - Blk 1", "08:56"),
+    dec14("0.09", "Bus 145 Redhill Stn - Blk 1", "08:56"),
+  ];
+  const journeys = groupJourneys(legs);
+  const found = findInEntries(journeys, [TWEE_14_DEC]);
+  const places = journeys.map((j) => placeOf(found.get(j)));
+  assert.deepEqual(places.filter(Boolean), [{ externalId: TWEE_14_DEC.externalId }]);
+  assert.equal(places.filter((p) => p === null).length, 1);
+});
+
+test("a leg in two entries, or an entry that's only part of the journey, is placed as the entries allow", () => {
+  const train = dec14("1.98", "Lakeside - Redhill", "08:44");
+  const middle = dec14("0.30", "Redhill - Outram Park", "08:52");
+  const bus = dec14("0.09", "Bus 145 Outram Park - Blk 1", "09:05");
+  const [journey] = groupJourneys([train, middle, bus]);
+  assert.equal(journey.legs.length, 3);
+  const twoLegs: EntryLegs = { externalId: "e1", date: "2026-12-14", legs: [{ ended: "08:44", fare: 1.98, from: "Lakeside", to: "Redhill" }, { ended: "09:05", fare: 0.09, from: "Outram Park", to: "Blk 1" }] };
+  // The middle leg missed: the journey is that entry, with it filled in.
+  assert.deepEqual(placeOf(findInEntries([journey], [twoLegs]).get(journey)), { externalId: "e1" });
+  const split: EntryLegs[] = [
+    { externalId: "e1", date: "2026-12-14", legs: [twoLegs.legs[0]] },
+    { externalId: "e2", date: "2026-12-14", legs: [twoLegs.legs[1]] },
+  ];
+  assert.ok("skip" in (placeOf(findInEntries([journey], split).get(journey)) as object));
 });
 
 test("the schedule: every 1–2 hours from 06:00 to 23:59, the 06:15 pass reading yesterday too, each jittered", () => {
