@@ -70,7 +70,6 @@ export function CategoriesScreen({ navigation }: any) {
   return (
     <Screen refreshControl={<RefreshControl refreshing={result.loading && !!result.data} onRefresh={result.reload} />}>
       <Heading
-        title="Categories"
         right={<Button title="Add" compact icon="add" onPress={() => navigation.navigate("Category", {})} />}
       />
       <State {...result} />

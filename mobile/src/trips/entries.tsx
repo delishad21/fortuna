@@ -1,3 +1,4 @@
+import { entryCount } from "../../../frontend/shared/glossary";
 import { TripCategoryChoice, useTripCategories } from "./category";
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, View } from "react-native";
@@ -152,8 +153,7 @@ export function TripEntriesScreen({ route, navigation }: any) {
         ListHeaderComponent={
           <View style={[styles.stack, { marginBottom: 6 }]}>
             <Heading
-              title="Trip activity"
-              subtitle={`${t?.name || ""} · ${list.total} entries`}
+              subtitle={[t?.name, list.loaded ? entryCount(list.total) : null].filter(Boolean).join(" · ")}
               right={
                 !viewer ? (
                   <View style={[styles.row, { gap: 8 }]}>

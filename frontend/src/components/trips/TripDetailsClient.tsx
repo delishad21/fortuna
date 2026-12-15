@@ -1,4 +1,5 @@
 "use client";
+import { PAGES } from "@/lib/glossary";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -54,7 +55,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
 
   useEffect(() => {
     setHeaderConfig({
-      title: "Trips",
+      title: PAGES.trips,
       showBack: true,
       backHref: "/trips",
     });

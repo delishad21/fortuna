@@ -1,4 +1,5 @@
 "use client";
+import { PAGES } from "@/lib/glossary";
 
 import { useEffect, useMemo } from "react";
 import Link from "next/link";
@@ -77,7 +78,7 @@ export function TripOverviewClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: "Trips",
+      title: PAGES.trips,
       showBack: true,
       backHref: "/trips",
     });

@@ -1,4 +1,5 @@
 "use client";
+import { PAGES } from "@/lib/glossary";
 
 import { cn } from "@/lib/utils";
 import Link from "next/link";
@@ -26,19 +27,19 @@ const menuItems = [
   {
     section: "Main",
     items: [
-      { title: "Dashboard", icon: LayoutDashboard, url: "/dashboard" },
-      { title: "Imports", icon: Upload, url: "/imports" },
-      { title: "Transactions", icon: Receipt, url: "/transactions" },
-      { title: "To review", icon: ListChecks, url: "/review" },
-      { title: "Trips", icon: Plane, url: "/trips" },
-      { title: "Analytics", icon: BarChart3, url: "/analytics" },
-      { title: "Reimbursements", icon: HandCoins, url: "/reimbursements" },
-      { title: "Chat", icon: MessageSquare, url: "/chat" },
+      { title: PAGES.dashboard, icon: LayoutDashboard, url: "/dashboard" },
+      { title: PAGES.imports, icon: Upload, url: "/imports" },
+      { title: PAGES.transactions, icon: Receipt, url: "/transactions" },
+      { title: PAGES.review, icon: ListChecks, url: "/review" },
+      { title: PAGES.trips, icon: Plane, url: "/trips" },
+      { title: PAGES.analytics, icon: BarChart3, url: "/analytics" },
+      { title: PAGES.reimbursements, icon: HandCoins, url: "/reimbursements" },
+      { title: PAGES.chat, icon: MessageSquare, url: "/chat" },
     ],
   },
   {
     section: "Other",
-    items: [{ title: "Settings", icon: Settings, url: "/settings" }],
+    items: [{ title: PAGES.settings, icon: Settings, url: "/settings" }],
   },
 ];
 

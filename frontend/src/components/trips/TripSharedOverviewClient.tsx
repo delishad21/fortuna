@@ -1,4 +1,5 @@
 "use client";
+import { PAGES } from "@/lib/glossary";
 
 import { useEffect } from "react";
 import { formatTripDay } from "@/lib/tripDates";
@@ -44,7 +45,7 @@ export function TripSharedOverviewClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: "Trips",
+      title: PAGES.trips,
       showBack: true,
       backHref: "/trips",
     });

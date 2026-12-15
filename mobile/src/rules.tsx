@@ -400,7 +400,7 @@ export function LearnedScreen({ navigation }: any) {
       .catch(notice);
   return (
     <Screen refreshControl={<RefreshControl refreshing={patterns.loading && !!patterns.data} onRefresh={patterns.reload} />}>
-      <Heading title="Learned from your history" subtitle={learnedSummary(all)} />
+      <Heading subtitle={learnedSummary(all)} />
       <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
         Patterns Fortuna picked up from entries you reviewed. Rules and the AI come first; these only fill the gaps.
       </Txt>

@@ -1151,11 +1151,16 @@ export function Footer({ children, inTab = false }: any) {
     </SafeAreaView>
   );
 }
+/**
+ * A screen's heading row. The header above already names the screen, so a
+ * screen gives a title only when it says something the header doesn't (a
+ * count, the thing shown); otherwise just its subtitle and actions.
+ */
 export function Heading({ title, subtitle, right }: any) {
   return (
     <View style={[styles.between, { alignItems: "center" }]}>
       <View style={{ flex: 1, gap: 2 }}>
-        <Txt style={styles.title}>{title}</Txt>
+        {!!title && <Txt style={styles.title}>{title}</Txt>}
         {!!subtitle && (
           <Txt muted size={13}>
             {subtitle}

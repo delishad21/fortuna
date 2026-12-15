@@ -1,3 +1,4 @@
+import { PAGES, RULES, TABS } from "../frontend/shared/glossary";
 import { ChatTransactionScreen } from "./src/chat/TransactionScreen";
 import { ChatScreen } from "./src/chat/ChatScreen";
 import { ChatConversationScreen } from "./src/chat/ConversationScreen";
@@ -81,11 +82,11 @@ import { CategoriesScreen, CategoryScreen } from "./src/categories";
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 const TAB_TITLES: Record<string, string> = {
-  Home: "Dashboard",
-  Transactions: "Transactions",
-  Import: "Imports",
-  Trips: "Trips",
-  Chat: "Chat",
+  Home: PAGES.dashboard,
+  Transactions: PAGES.transactions,
+  Import: PAGES.imports,
+  Trips: PAGES.trips,
+  Chat: PAGES.chat,
 };
 const TAB_ICONS: Record<string, [string, string]> = {
   Home: ["home", "home-outline"],
@@ -256,7 +257,7 @@ function Login() {
   );
 }
 const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
-  Settings: [SettingsScreen, "Settings"],
+  Settings: [SettingsScreen, PAGES.settings],
   SettingsAccounts: [AccountsScreen, sectionTitle("accounts")],
   SettingsCategories: [CategoriesScreen, sectionTitle("categories")],
   Category: [CategoryScreen, "Category"],
@@ -268,9 +269,9 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   ChatApproval: [ChatApprovalScreen, "Approval"],
   ChatTransaction: [ChatTransactionScreen, "Transaction"],
   AIConnection: [AIConnectionScreen, "AI connection"],
-  Analytics: [AnalyticsScreen, "Analytics"],
-  Review: [ReviewScreen, "To review"],
-  Reimbursements: [ReimbursementsScreen, "Reimbursements"],
+  Analytics: [AnalyticsScreen, PAGES.analytics],
+  Review: [ReviewScreen, PAGES.review],
+  Reimbursements: [ReimbursementsScreen, PAGES.reimbursements],
   Transaction: [TransactionScreen, "Transaction"],
   Split: [SplitScreen, "Split"],
   LinkPicker: [LinkPickerScreen, "Reimbursement links"],
@@ -278,7 +279,7 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   ImportDetail: [ImportDetailScreen, "Statement"],
   Trip: [TripScreen, "Trip"],
   TripEditor: [TripEditorScreen, "Trip details"],
-  TripEntries: [TripEntriesScreen, "Trip activity"],
+  TripEntries: [TripEntriesScreen, TABS.trip.transactions],
   TripEntry: [TripEntryScreen, "Entry"],
   TripFundings: [FundingListScreen, "Funding"],
   Funding: [FundingScreen, "Funding"],
@@ -302,7 +303,7 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   SimplyGo: [SimplyGoScreen, "SimplyGo"],
   Instructions: [InstructionsScreen, "Instructions"],
   ManageEditor: [ManageEditorScreen, "Edit"],
-  Patterns: [LearnedScreen, "Learned"],
+  Patterns: [LearnedScreen, RULES.learned],
   RuleEditor: [RuleEditorScreen, "Rule"],
   Tokens: [TokensScreen, "API tokens"],
   Phones: [PhonesScreen, "Signed-in phones"],

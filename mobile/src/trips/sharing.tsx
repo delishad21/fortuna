@@ -58,7 +58,6 @@ export function MembersScreen({ route, navigation }: any) {
   return (
     <Screen refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void trip.reload(); void members.reload(); }} />}>
       <Heading
-        title="Members"
         subtitle={shared ? undefined : "Not shared yet"}
       />
       {shared && role !== "owner" && (

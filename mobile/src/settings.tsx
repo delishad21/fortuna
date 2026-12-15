@@ -84,7 +84,6 @@ export function ProfileScreen({ navigation }: any) {
   const user = useResource("getCurrentUser");
   return (
     <Screen>
-      <Heading title="Your profile" />
       <State {...user} />
       {user.data && (
         <Card>
@@ -113,7 +112,7 @@ export function PasswordScreen({ navigation }: any) {
   const { call } = useApi();
   return (
     <Screen>
-      <Heading title="Change password" subtitle="Use at least 8 characters." />
+      <Heading subtitle="Use at least 8 characters." />
       <Card>
         <Form
           submit="Change password"
@@ -303,7 +302,7 @@ export function PhonesScreen() {
   const phones = (result.data || []).filter((t: any) => isPhoneSession(t) && tokenStatus(t) === "Active");
   return (
     <Screen refreshControl={<RefreshControl refreshing={result.loading && !!result.data} onRefresh={result.reload} />}>
-      <Heading title="Signed-in phones" subtitle="Phones where you're signed in to the Fortuna app." />
+      <Heading subtitle="Phones where you're signed in to the Fortuna app." />
       <State {...result} />
       {result.data &&
         (phones.length ? (
@@ -390,7 +389,6 @@ export function TokensScreen() {
   return (
     <Screen refreshControl={<RefreshControl refreshing={result.loading && !!result.data} onRefresh={result.reload} />}>
       <Heading
-        title="API tokens"
         subtitle="For an assistant such as Hermes. Give each one its own token."
         right={<Button title="New token" compact icon="add" onPress={() => setCreating(true)} />}
       />

@@ -95,7 +95,6 @@ export function FundingListScreen({ route, navigation }: any) {
   return (
     <Screen refreshControl={<RefreshControl refreshing={fundings.loading && !!fundings.data} onRefresh={() => { void fundings.reload(); void outs.reload(); void analytics.reload(); }} />}>
       <Heading
-        title="Funding"
         right={
           !viewer ? (
             <ActionMenu
@@ -687,7 +686,7 @@ export function FundingReviewScreen({ route, navigation }: any) {
         ) : undefined
       }
     >
-      <Heading title="Funding review" subtitle={queue.length ? `Reviewing ${Math.min(index, queue.length - 1) + 1} of ${queue.length}` : undefined} />
+      <Heading subtitle={queue.length ? `Reviewing ${Math.min(index, queue.length - 1) + 1} of ${queue.length}` : undefined} />
       <State {...fundings} />
       {fundings.data && !queue.length && (
         <Card>

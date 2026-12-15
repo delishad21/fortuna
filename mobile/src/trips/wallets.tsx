@@ -48,7 +48,7 @@ export function WalletsScreen({ route, navigation }: any) {
   const accountOf = (id: string) => (wallets.data || []).find((w: any) => w.id === id)?.accountName;
   return (
     <Screen refreshControl={<RefreshControl refreshing={summaries.loading && !!summaries.data} onRefresh={() => { void summaries.reload(); void wallets.reload(); }} />}>
-      <Heading title="Wallets" subtitle={t?.name} />
+      <Heading subtitle={t?.name} />
       <ViewerBanner trip={t} />
       {!viewer && (
         <View style={styles.row}>
@@ -586,7 +586,6 @@ export function WalletAccountsScreen() {
   return (
     <Screen>
       <Heading
-        title="Wallet accounts"
         right={<Button title="Add" compact icon="add" onPress={() => open(null)} />}
       />
       <State {...accounts} />

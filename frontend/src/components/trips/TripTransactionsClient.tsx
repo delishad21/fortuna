@@ -1,4 +1,5 @@
 "use client";
+import { PAGES } from "@/lib/glossary";
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import {
@@ -958,7 +959,7 @@ export function TripTransactionsClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: "Trips",
+      title: PAGES.trips,
       showBack: true,
       backHref: "/trips",
     });

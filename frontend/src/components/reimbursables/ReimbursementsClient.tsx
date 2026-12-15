@@ -31,7 +31,6 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
 
   return (
     <main className="space-y-5">
-      <h1 className="text-2xl font-bold text-dark dark:text-white">Reimbursements</h1>
       {message && <p role="alert">{message}</p>}
       <div className="grid items-start gap-5 xl:grid-cols-2">
         {(["owed", "unused"] as const).map(side => (

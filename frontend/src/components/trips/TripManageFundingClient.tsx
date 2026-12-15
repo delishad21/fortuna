@@ -1,4 +1,5 @@
 "use client";
+import { PAGES } from "@/lib/glossary";
 
 import { formatTripDay } from "@/lib/tripDates";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
@@ -644,7 +645,7 @@ export function TripManageFundingClient({
 
   useEffect(() => {
     setHeaderConfig({
-      title: "Trips",
+      title: PAGES.trips,
       showBack: true,
       backHref: "/trips",
     });

@@ -374,7 +374,6 @@ export function PeopleScreen({ route, navigation }: any) {
   return (
     <Screen refreshControl={<RefreshControl refreshing={balances.loading && !!balances.data} onRefresh={balances.reload} />}>
       <Heading
-        title="People"
         right={!viewer ? <Button title="Add" compact icon="person-add-outline" onPress={() => { setName(""); setEditing({}); }} /> : undefined}
       />
       <ViewerBanner trip={t} />
@@ -503,7 +502,7 @@ export function SettleScreen({ route, navigation }: any) {
         </>
       }
     >
-      <Heading title="Settle up" subtitle={person ? `With ${person.name}` : undefined} />
+      <Heading subtitle={person ? `With ${person.name}` : undefined} />
       <State {...entries} />
       <Card>
         <Choice
@@ -646,7 +645,7 @@ export function ShareCostScreen({ route, navigation }: any) {
         </>
       }
     >
-      <Heading title="Share cost" subtitle={`${item.label || item.description} · ${money(total, item.localCurrency)}`} />
+      <Heading subtitle={`${item.label || item.description} · ${money(total, item.localCurrency)}`} />
       <State {...members} />
       {members.data && eligible.length === 0 && (
         <Banner tone="amber" icon="people-outline" message="No other active editors on this trip to share with." />

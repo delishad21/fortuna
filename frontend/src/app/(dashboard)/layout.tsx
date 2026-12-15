@@ -5,46 +5,32 @@ import { Header } from "@/components/Layouts/Header";
 import { SidebarProvider } from "@/components/Layouts/sidebar-context";
 import { HeaderProvider } from "@/components/Layouts/header-context";
 import { usePathname } from "next/navigation";
+import { PAGES } from "@/lib/glossary";
 
-const pageConfig: Record<
-  string,
-  { title: string; subtitle?: string; showBack?: boolean; backHref?: string }
-> = {
-  "/chat": { title: "Chat" },
-  "/dashboard": {
-    title: "Dashboard",
-  },
-  "/import": {
-    title: "Import Transactions",
-  },
-  "/imports": {
-    title: "Imports",
-  },
-  "/transactions": {
-    title: "Transactions",
-  },
-  "/review": {
-    title: "To review",
-  },
-  "/review/staged": {
-    title: "To review",
-  },
-  "/trips": {
-    title: "Trips",
-  },
-  "/analytics": {
-    title: "Analytics",
-  },
-  "/reimbursements": {
-    title: "Reimbursements",
-  },
-  "/categories": {
-    title: "Categories",
-  },
-  "/settings": {
-    title: "Settings",
-  },
-};
+type PageConfig = { title: string; subtitle?: string; showBack?: boolean; backHref?: string };
+
+/**
+ * The top bar's title: the page's name from the glossary, at every width.
+ * Pages don't repeat it in an H1; a page's own heading names the thing it
+ * shows (a statement, a trip, a transaction).
+ */
+const SECTIONS: Array<[prefix: string, config: PageConfig]> = [
+  ["/dashboard", { title: PAGES.dashboard }],
+  ["/imports", { title: PAGES.imports }],
+  ["/import", { title: PAGES.imports }],
+  ["/transactions", { title: PAGES.transactions }],
+  ["/review", { title: PAGES.review }],
+  ["/trips/", { title: "Trip", showBack: true, backHref: "/trips" }],
+  ["/trips", { title: PAGES.trips }],
+  ["/analytics", { title: PAGES.analytics }],
+  ["/reimbursements", { title: PAGES.reimbursements }],
+  ["/chat", { title: PAGES.chat }],
+  ["/settings", { title: PAGES.settings }],
+];
+
+const pageConfig = (pathname: string): PageConfig =>
+  SECTIONS.find(([prefix]) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`))?.[1] ??
+  { title: PAGES.dashboard };
 
 export default function DashboardLayout({
   children,
@@ -52,16 +38,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const config =
-    pageConfig[pathname] ||
-    (pathname.startsWith("/settings/") ? pageConfig["/settings"] : null) ||
-    (pathname.startsWith("/trips/")
-      ? {
-          title: "Trip",
-          showBack: true,
-          backHref: "/trips",
-        }
-      : pageConfig["/dashboard"]);
+  const config = pageConfig(pathname);
 
   return (
     <SidebarProvider>

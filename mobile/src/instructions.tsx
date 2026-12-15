@@ -105,7 +105,7 @@ export function InstructionsScreen() {
   };
   return (
     <Screen refreshControl={<RefreshControl refreshing={instructions.loading && !!instructions.data} onRefresh={instructions.reload} />}>
-      <Heading title="Instructions" right={<Button title="Add" compact icon="add" onPress={() => setEditing({})} />} />
+      <Heading right={<Button title="Add" compact icon="add" onPress={() => setEditing({})} />} />
       <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
         How you want things classified, in your words. Fortuna's chat and your other assistants all follow these, each only where it applies.
       </Txt>
