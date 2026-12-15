@@ -66,19 +66,18 @@ import {
   ProfileScreen,
   PasswordScreen,
   WorkflowScreen,
-  SpendingTotalsScreen,
-  ManageScreen,
   ManageEditorScreen,
   TokensScreen,
+  PhonesScreen,
 } from "./src/settings";
 import {
   SettingsScreen,
-  CategoriesSettingsScreen,
   RulesSettingsScreen,
   ConnectionsSettingsScreen,
   AccountSettingsScreen,
   sectionTitle,
 } from "./src/settingsSections";
+import { CategoriesScreen, CategoryScreen } from "./src/categories";
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 const TAB_TITLES: Record<string, string> = {
@@ -259,7 +258,8 @@ function Login() {
 const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Settings: [SettingsScreen, "Settings"],
   SettingsAccounts: [AccountsScreen, sectionTitle("accounts")],
-  SettingsCategories: [CategoriesSettingsScreen, sectionTitle("categories")],
+  SettingsCategories: [CategoriesScreen, sectionTitle("categories")],
+  Category: [CategoryScreen, "Category"],
   SettingsRules: [RulesSettingsScreen, sectionTitle("rules")],
   SettingsConnections: [ConnectionsSettingsScreen, sectionTitle("connections")],
   SettingsAccount: [AccountSettingsScreen, sectionTitle("account")],
@@ -298,15 +298,14 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Profile: [ProfileScreen, "Profile"],
   Password: [PasswordScreen, "Password"],
   Workflow: [WorkflowScreen, "How you use Fortuna"],
-  SpendingTotals: [SpendingTotalsScreen, "Spending totals"],
   Account: [AccountScreen, "Account"],
   SimplyGo: [SimplyGoScreen, "SimplyGo"],
   Instructions: [InstructionsScreen, "Instructions"],
-  Manage: [ManageScreen, "Organize"],
   ManageEditor: [ManageEditorScreen, "Edit"],
   Patterns: [LearnedScreen, "Learned"],
   RuleEditor: [RuleEditorScreen, "Rule"],
-  Tokens: [TokensScreen, "Tokens & sessions"],
+  Tokens: [TokensScreen, "API tokens"],
+  Phones: [PhonesScreen, "Signed-in phones"],
 };
 function Navigation() {
   const { ready, session } = useApi();

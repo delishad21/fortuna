@@ -11,6 +11,7 @@ import { WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { SETTINGS_SECTIONS, type SettingsSectionKey } from "../../frontend/shared/settingsSections";
 import { useWorkflow } from "./workflow";
 import { SETTINGS_SECTION_SCREENS } from "./settingsRoutes";
+import { isPhoneSession } from "../../frontend/shared/apiTokenScopes";
 
 const SECTION_ICONS: Record<SettingsSectionKey, any> = {
   accounts: "card-outline",
@@ -53,23 +54,6 @@ export function SettingsScreen({ navigation }: any) {
   );
 }
 
-/** Settings › Categories. */
-export function CategoriesSettingsScreen({ navigation }: any) {
-  return (
-    <Screen>
-      <Group>
-        <ListItem icon="pricetags-outline" title="Categories" subtitle="Your categories and trip-only categories" onPress={() => navigation.navigate("Manage", { kind: "categories" })} />
-        <ListItem
-          icon="eye-off-outline"
-          title="Spending totals"
-          subtitle="Categories left out of analytics, and reimbursable spending"
-          onPress={() => navigation.navigate("SpendingTotals")}
-        />
-      </Group>
-    </Screen>
-  );
-}
-
 /** Settings › Rules & AI lives in rules.tsx. */
 export { RulesSettingsScreen } from "./rules";
 
@@ -108,12 +92,16 @@ export function ConnectionsSettingsScreen({ navigation }: any) {
   );
 }
 
-/** Settings › Account: profile, how you use Fortuna, appearance, password and tokens. */
+/** Settings › Account: profile, how you use Fortuna, appearance, password, signed-in phones and API tokens. */
 export function AccountSettingsScreen({ navigation }: any) {
   const { mode, setMode } = useTheme();
   const workflow = useWorkflow();
   const user = useResource("getCurrentUser");
+  const tokens = useResource("getApiTokens");
   const u = user.data;
+  const active = (tokens.data || []).filter((t: any) => !t.revokedAt && !(t.expiresAt && new Date(t.expiresAt) < new Date()));
+  const phones = active.filter(isPhoneSession);
+  const apiTokens = active.filter((t: any) => !isPhoneSession(t));
   return (
     <Screen>
       <Card onPress={() => navigation.navigate("Profile")} accessibilityLabel="Edit profile" style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
@@ -139,12 +127,25 @@ export function AccountSettingsScreen({ navigation }: any) {
           subtitle={`${WORKFLOW_OPTIONS.find((o) => o.value === workflow.mode)?.label}${workflow.chosen ? "" : " (not chosen yet)"}`}
           onPress={() => navigation.navigate("Workflow")}
         />
-        <ListItem icon="key-outline" title="Change password" onPress={() => navigation.navigate("Password")} />
-        <ListItem icon="phone-portrait-outline" title="API tokens & sessions" onPress={() => navigation.navigate("Tokens")} />
       </Group>
       <Section title="Appearance">
         <Segmented values={["system", "light", "dark"]} labels={{ system: "System", light: "Light", dark: "Dark" }} value={mode} onChange={setMode} />
       </Section>
+      <Group>
+        <ListItem icon="lock-closed-outline" title="Password" value="Change" onPress={() => navigation.navigate("Password")} />
+        <ListItem
+          icon="phone-portrait-outline"
+          title="Signed-in phones"
+          value={tokens.data ? String(phones.length) : undefined}
+          onPress={() => navigation.navigate("Phones")}
+        />
+        <ListItem
+          icon="key-outline"
+          title="API tokens"
+          value={tokens.data ? (apiTokens.length ? apiTokens.map((t: any) => t.name).join(", ") : "None") : undefined}
+          onPress={() => navigation.navigate("Tokens")}
+        />
+      </Group>
     </Screen>
   );
 }

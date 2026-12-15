@@ -370,7 +370,6 @@ test("mobile authentication, financial workflows and phone navigation", async ({
       fullPage: true,
     });
     await page.getByRole("button", { name: /^Categories/ }).first().click();
-    await page.getByRole("button", { name: /^Categories/ }).last().click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page
       .getByLabel("Name", { exact: true })
