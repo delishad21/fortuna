@@ -244,9 +244,20 @@ function TransactionTableComponent({
   const [isTableReady, setIsTableReady] = useState(false);
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const rowVirtualizerMeasureRef = useRef<(() => void) | null>(null);
-  const { columnWidths, handleResizeStart } = useColumnResize(
+  const { columnWidths, handleResizeStart, fitTo } = useColumnResize(
     DEFAULT_COLUMN_WIDTHS,
   );
+  // Narrower screens (To review at 1440 px, beside the sidebar) shrink the
+  // text columns rather than push In and Out out of view.
+  useEffect(() => {
+    const container = tableContainerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    const fit = () => fitTo(container.clientWidth);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [fitTo]);
   const { internalCategoryId, reimbursementCategoryId, displayCategories } =
     useMemo(() => {
       const internalCategory = categories.find(

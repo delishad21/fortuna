@@ -33,4 +33,26 @@ export const MIN_COLUMN_WIDTHS: Record<keyof typeof DEFAULT_COLUMN_WIDTHS, numbe
   amountOut: 110,
 };
 
-export type ColumnWidths = typeof DEFAULT_COLUMN_WIDTHS;
+export type ColumnWidths = { [K in keyof typeof DEFAULT_COLUMN_WIDTHS]: number };
+
+/** The columns that give up width first when the table is narrower than their total, most flexible first. */
+const SHRINK_ORDER: Array<keyof ColumnWidths> = ["description", "label", "category", "date"];
+
+/**
+ * Widths that fit in `available` pixels: the description, then the label,
+ * category and date give up width down to their minimums, so the amount
+ * columns stay in view. Widths that already fit come back unchanged.
+ */
+export function fitColumnWidths(widths: ColumnWidths, available: number): ColumnWidths {
+  const total = Object.values(widths).reduce((sum, width) => sum + width, 0);
+  let excess = total - Math.floor(available);
+  if (!(available > 0) || excess <= 0) return widths;
+  const fitted: Record<keyof ColumnWidths, number> = { ...widths };
+  for (const key of SHRINK_ORDER) {
+    const give = Math.min(excess, Math.max(0, fitted[key] - MIN_COLUMN_WIDTHS[key]));
+    fitted[key] -= give;
+    excess -= give;
+    if (excess <= 0) break;
+  }
+  return fitted as ColumnWidths;
+}

@@ -4,6 +4,7 @@ import {
   NEXT_COLUMN,
   MIN_COLUMN_WIDTH,
   MIN_COLUMN_WIDTHS,
+  fitColumnWidths,
 } from "../config/columns";
 
 export function useColumnResize(defaultWidths: ColumnWidths) {
@@ -76,8 +77,14 @@ export function useColumnResize(defaultWidths: ColumnWidths) {
     document.removeEventListener("mouseup", handleResizeEnd);
   }, [handleResizeMove]);
 
+  /** Shrinks the columns to fit the table's width (from a resize observer); never grows them. */
+  const fitTo = useCallback((available: number) => {
+    setColumnWidths((prev) => fitColumnWidths(prev, available));
+  }, []);
+
   return {
     columnWidths,
     handleResizeStart,
+    fitTo,
   };
 }
