@@ -78,7 +78,8 @@ agentAnalyticsRouter.get("/spending", requireApiToken(["analytics:read"]), async
 /**
  * The month so far, as the dashboard shows it: spent and received to today,
  * today and this week (from Monday), last month to the same day and in
- * total, the month-end projection at this pace, and spending per category.
+ * total, and spending per category, from reviewed entries only; `waiting` is
+ * what entries still to review spend.
  * `today=YYYY-MM-DD` sets the calendar date (defaults to today in Singapore).
  */
 agentAnalyticsRouter.get("/month-to-date", requireApiToken(["analytics:read"]), async (request, response) => {

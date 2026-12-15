@@ -13,19 +13,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowRight, CheckCircle2, FileText, Upload, X } from "lucide-react";
+import { FileText, Upload, X } from "lucide-react";
 import { getDashboardOverview } from "@/app/actions/analytics";
 import { setWorkflowMode } from "@/app/actions/user";
-import { DailyOverview, type DailyOverviewData } from "@/components/analytics/DailyOverview";
+import { DailyOverview, ReviewBanner, type DailyOverviewData } from "@/components/analytics/DailyOverview";
 import { WORKFLOW_OPTIONS, localToday, type WorkflowMode } from "@/lib/workflow";
-import { updateTransaction } from "@/app/actions/transactions";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { CategorySelect } from "@/components/ui/CategorySelect";
-import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
-import { stagedReviewHref } from "@/lib/stagedDrafts";
 import { PageTabs } from "@/components/ui/PageTabs";
-import { ImportSummaryCard } from "@/components/analytics/ImportSummaryCard";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import {
   BarList,
@@ -41,15 +36,10 @@ import {
   MonthSwitcher,
   SectionCard,
   StatCard,
-  TransactionRows,
   formatCurrency,
-  formatDay,
   formatMonth,
-  type CompactTransaction,
 } from "@/components/analytics/parts";
 import { cn } from "@/lib/utils";
-
-type Category = { id: string; name: string; color: string };
 
 type OverviewData = {
   selectedMonth: string | null;
@@ -79,49 +69,24 @@ type CoverageAccount = {
   missingMonths: string[];
 };
 
+/** What the dashboard still uses from GET /api/analytics/dashboard-review. */
 type ReviewData = {
-  reviewQueue: {
-    uncategorized: CompactTransaction[];
-    newMerchants: Array<{ key: string; name: string; totalOut?: number; totalIn?: number; transactionCount?: number }>;
-    newMerchantsMonth?: string | null;
-  };
-  stagedImports?: Array<{ id: string; filename: string; rowCount: number; updatedAt: string }>;
   coverage?: { months: string[]; accounts: CoverageAccount[] };
-  importSummaries: Array<{
-    key: string;
-    filename: string;
-    parserId: string | null;
-    importedAt: string | null;
-    latestTransactionDate: string;
-    totalIn: number;
-    totalOut: number;
-    net: number;
-    transactionCount: number;
-  }>;
-  dataHealth: {
-    transactionCount: number;
-    categorizedCount: number;
-    uncategorizedCount: number;
-    categorizedPercent: number;
-    ruleCount: number;
-  };
 };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-type DashboardTab = "month" | "overview" | "review";
+type DashboardTab = "month" | "overview";
 
 export function DashboardClient({
   initialOverview,
   initialReview,
   initialDaily,
-  categories,
   accounts = [],
 }: {
   initialOverview: OverviewData;
   initialReview: ReviewData;
   initialDaily: DailyOverviewData;
-  categories: Category[];
   accounts?: AccountInfo[];
 }) {
   const router = useRouter();
@@ -132,11 +97,6 @@ export function DashboardClient({
   const [savingMode, setSavingMode] = useState(false);
   const [overview, setOverview] = useState(initialOverview);
   const [loadingMonth, setLoadingMonth] = useState(false);
-  const [uncategorized, setUncategorized] = useState(initialReview.reviewQueue.uncategorized);
-  const categorisedNow = initialReview.reviewQueue.uncategorized.length - uncategorized.length;
-  const uncategorizedCount = Math.max(initialReview.dataHealth.uncategorizedCount - categorisedNow, 0);
-  const stagedImports = initialReview.stagedImports || [];
-  const reviewCount = uncategorizedCount + stagedImports.length;
 
   const changeMonth = async (month: string) => {
     setLoadingMonth(true);
@@ -164,7 +124,6 @@ export function DashboardClient({
 
   const monthTab = { key: "month" as const, label: "This month" };
   const overviewTab = { key: "overview" as const, label: mode === "daily" ? "Statements" : "Overview" };
-  const reviewTab = { key: "review" as const, label: `Review${reviewCount ? ` (${reviewCount})` : ""}` };
 
   return (
     <div className="flex flex-col gap-6">
@@ -198,24 +157,23 @@ export function DashboardClient({
         </Card>
       ) : null}
 
+      <ReviewBanner attention={initialDaily.attention} />
+
       <PageTabs
-        tabs={mode === "daily" ? [monthTab, overviewTab, reviewTab] : [overviewTab, monthTab, reviewTab]}
+        tabs={mode === "daily" ? [monthTab, overviewTab] : [overviewTab, monthTab]}
         activeTab={activeTab}
         onChange={setActiveTab}
       />
 
       {activeTab === "month" ? (
-        <DailyOverview data={initialDaily} onOpenReviewTab={() => setActiveTab("review")} />
-      ) : activeTab === "overview" ? (
-        <OverviewTab overview={overview} loading={loadingMonth} onMonthChange={changeMonth} accounts={accounts} />
+        <DailyOverview data={initialDaily} />
       ) : (
-        <ReviewTab
-          data={initialReview}
-          categories={categories}
-          uncategorized={uncategorized}
-          setUncategorized={setUncategorized}
-          uncategorizedCount={uncategorizedCount}
-          categorisedNow={categorisedNow}
+        <OverviewTab
+          overview={overview}
+          loading={loadingMonth}
+          onMonthChange={changeMonth}
+          accounts={accounts}
+          coverage={initialReview.coverage}
         />
       )}
     </div>
@@ -272,11 +230,13 @@ function OverviewTab({
   loading,
   onMonthChange,
   accounts,
+  coverage,
 }: {
   overview: OverviewData;
   loading: boolean;
   onMonthChange: (month: string) => void;
   accounts: AccountInfo[];
+  coverage?: ReviewData["coverage"];
 }) {
   const trend = useMemo(
     () => overview.trend.map((item) => ({ ...item, label: formatMonth(item.month, "MMM") })),
@@ -422,192 +382,8 @@ function OverviewTab({
           )}
         </SectionCard>
       </div>
-    </div>
-  );
-}
-
-function ReviewTab({
-  data,
-  categories: initialCategories,
-  uncategorized,
-  setUncategorized,
-  uncategorizedCount,
-  categorisedNow,
-}: {
-  data: ReviewData;
-  categories: Category[];
-  uncategorized: CompactTransaction[];
-  setUncategorized: React.Dispatch<React.SetStateAction<CompactTransaction[]>>;
-  uncategorizedCount: number;
-  categorisedNow: number;
-}) {
-  const [categories, setCategories] = useState(initialCategories);
-  // The transaction whose "New category" was pressed.
-  const [newCategoryFor, setNewCategoryFor] = useState<CompactTransaction | null>(null);
-  const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
-  const health = data.dataHealth;
-  const categorisedPercent = health.transactionCount
-    ? Math.round(((health.categorizedCount + categorisedNow) / health.transactionCount) * 100)
-    : 0;
-  const stagedImports = data.stagedImports || [];
-  const coverage = data.coverage;
-  const newMerchants = data.reviewQueue.newMerchants;
-  const visibleUncategorized = showAll ? uncategorized : uncategorized.slice(0, 10);
-
-  const categorise = async (tx: CompactTransaction, categoryId: string) => {
-    if (!categoryId) return;
-    setError(null);
-    setSavingIds((prev) => new Set(prev).add(tx.id));
-    try {
-      await updateTransaction(tx.id, { categoryId });
-      setUncategorized((prev) => prev.filter((item) => item.id !== tx.id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update category");
-    } finally {
-      setSavingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(tx.id);
-        return next;
-      });
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-6">
-      {error ? <div className="rounded-lg bg-red/10 px-4 py-3 text-sm text-red">{error}</div> : null}
-      <NewCategoryModal
-        isOpen={!!newCategoryFor}
-        onClose={() => setNewCategoryFor(null)}
-        onCreated={async (category) => {
-          setCategories((current) => withCategory(current, category));
-          if (newCategoryFor) await categorise(newCategoryFor, category.id);
-        }}
-        onError={setError}
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="p-5">
-          <p className="text-sm font-medium text-dark-5 dark:text-dark-6">Categorised</p>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-dark dark:text-white">{categorisedPercent}%</p>
-          <div className="mt-2 h-1.5 rounded-full bg-gray-2 dark:bg-dark-3">
-            <div className="h-1.5 rounded-full bg-primary" style={{ width: `${categorisedPercent}%` }} />
-          </div>
-        </Card>
-        <StatCard label="Without a category" value={String(uncategorizedCount)} tone={uncategorizedCount ? "bad" : "default"} sub={`of ${health.transactionCount} transactions`} />
-        <StatCard label="Staged imports" value={String(stagedImports.length)} tone={stagedImports.length ? "primary" : "default"} sub={stagedImports.length ? "Waiting to be committed" : "Nothing waiting"} />
-        <StatCard label="Import rules" value={String(health.ruleCount)} sub={<Link href="/settings/rules"><span className="text-primary">Manage rules</span></Link>} />
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
-        <SectionCard
-          title={`Without a category${uncategorizedCount ? ` (${uncategorizedCount})` : ""}`}
-          action={
-            uncategorized.length > 10 ? (
-              <button type="button" onClick={() => setShowAll((value) => !value)} className="text-sm font-medium text-primary">
-                {showAll ? "Show fewer" : `Show all ${uncategorized.length}`}
-              </button>
-            ) : null
-          }
-        >
-          {uncategorized.length === 0 ? (
-            <div className="flex items-center gap-3 rounded-lg bg-green/5 p-4">
-              <CheckCircle2 className="size-6 shrink-0 text-green" />
-              <p className="text-sm text-dark dark:text-white">Every transaction has a category.</p>
-            </div>
-          ) : (
-            <>
-              <p className="mb-2 text-xs text-dark-5 dark:text-dark-6">Tab into a category and type its first letters to pick it.</p>
-              <TransactionRows
-                transactions={visibleUncategorized}
-                renderAside={(tx) => (
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className={cn("hidden text-sm font-semibold tabular-nums sm:inline", tx.amountIn > 0 ? "text-green" : "text-red")}>
-                      {tx.amountIn > 0 ? `+${formatCurrency(tx.amountIn)}` : `-${formatCurrency(tx.amountOut)}`}
-                    </span>
-                    <div className="w-44">
-                      <CategorySelect
-                        value=""
-                        categories={categories}
-                        onChange={(categoryId) => void categorise(tx, categoryId)}
-                        onAddClick={() => setNewCategoryFor(tx)}
-                        disabled={savingIds.has(tx.id)}
-                        excludeReserved
-                        emptyLabel={savingIds.has(tx.id) ? "Saving…" : "Choose category"}
-                        triggerProps={{ className: "py-2" }}
-                      />
-                    </div>
-                  </div>
-                )}
-              />
-            </>
-          )}
-        </SectionCard>
-
-        <div className="flex flex-col gap-6">
-          <SectionCard title="Staged imports">
-            {stagedImports.length === 0 ? (
-              <EmptyText>No imports waiting to be committed.</EmptyText>
-            ) : (
-              <div className="divide-y divide-stroke dark:divide-stroke-dark">
-                {stagedImports.map((draft) => (
-                  <Link key={draft.id} href={stagedReviewHref([draft.id])} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-dark dark:text-white">{draft.filename}</p>
-                      <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
-                        {plural(draft.rowCount, "row")} · staged {formatDay(draft.updatedAt)}
-                      </p>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
-                      Review <ArrowRight className="size-4" />
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </SectionCard>
-
-          <SectionCard title={`New merchants${data.reviewQueue.newMerchantsMonth ? ` in ${formatMonth(data.reviewQueue.newMerchantsMonth, "MMMM")}` : ""}`}>
-            {newMerchants.length === 0 ? (
-              <EmptyText>No first-time merchants this month.</EmptyText>
-            ) : (
-              <div className="divide-y divide-stroke dark:divide-stroke-dark">
-                {newMerchants.map((merchant) => (
-                  <div key={merchant.key} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-dark dark:text-white">{merchant.name}</p>
-                      {merchant.transactionCount ? <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{plural(merchant.transactionCount, "transaction")}</p> : null}
-                    </div>
-                    {merchant.totalOut ? <span className="shrink-0 text-sm font-semibold tabular-nums text-red">-{formatCurrency(merchant.totalOut)}</span> : null}
-                  </div>
-                ))}
-              </div>
-            )}
-          </SectionCard>
-        </div>
-      </div>
 
       {coverage && coverage.accounts.length > 0 ? <CoverageCard coverage={coverage} /> : null}
-
-      <SectionCard
-        title="Recent imports"
-        action={
-          <Link href="/imports?tab=history">
-            <Button variant="secondary" size="sm" rightIcon={<ArrowRight className="size-4" />}>View all</Button>
-          </Link>
-        }
-      >
-        {data.importSummaries.length === 0 ? (
-          <EmptyText>No imported files yet.</EmptyText>
-        ) : (
-          <div className="space-y-3">
-            {data.importSummaries.slice(0, 4).map((item) => (
-              <ImportSummaryCard key={item.key} item={item} />
-            ))}
-          </div>
-        )}
-      </SectionCard>
     </div>
   );
 }

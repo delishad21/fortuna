@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Bar,
   BarChart,
@@ -18,13 +19,9 @@ import { Card } from "@/components/ui/Card";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { Select } from "@/components/ui/Select";
-import { ExpandableTransactionList } from "@/components/transactions/ExpandableTransactionList";
-import { TransactionCard, type TransactionCardTransaction } from "@/components/transactions/TransactionCard";
 import {
   BarList,
   ChartTooltip,
-  accountMaps,
-  toCardTransaction,
   barSizeFor,
   Delta,
   EmptyText,
@@ -53,21 +50,12 @@ type RunningPeriod = {
   asOf: string;
   elapsedDays: number;
   totalDays: number;
-  projected: { totalOut: number | null; totalIn: number | null };
 } | null;
 
+/** Entries still waiting for review: left out of every figure on the page. */
+type Waiting = { count: number; amountOut: number; amountIn: number };
+
 type BreakdownBy = "category" | "merchant" | "account" | "card";
-
-type Account = { accountIdentifier: string; label?: string | null; color: string };
-
-type Ordering = "newest" | "oldest" | "largest" | "smallest";
-
-const orderingOptions: Array<{ value: Ordering; label: string }> = [
-  { value: "newest", label: "Newest first" },
-  { value: "oldest", label: "Oldest first" },
-  { value: "largest", label: "Largest amount" },
-  { value: "smallest", label: "Smallest amount" },
-];
 
 type Totals = { totalIn: number; totalOut: number; net: number; transactionCount: number };
 
@@ -99,9 +87,11 @@ type ReportData = {
     accountId?: string | null;
     cardId?: string | null;
   };
-  period: { start: string; end: string };
+  /** `from` and `to` are the period's calendar days. */
+  period: { start: string; end: string; from?: string; to?: string };
   partial?: RunningPeriod;
   summary: Totals;
+  waiting?: Waiting;
   previousPeriod?: { start: string; end: string; sameDays?: boolean; summary: Totals };
   chartSeries: SeriesPoint[];
   timeSeries?: SeriesPoint[];
@@ -133,6 +123,7 @@ type InsightsData = {
   importedMonths: string[];
   currentMonth?: string | null;
   partial?: RunningPeriod;
+  waiting?: Waiting;
   monthlySummary: Totals & {
     previousMonth: string | null;
     previousTotalOut: number | null;
@@ -150,18 +141,6 @@ type InsightsData = {
   hasTransactions: boolean;
 };
 
-type OverviewInsightsData = {
-  importedMonths: string[];
-  currentMonth?: string | null;
-  summary: Totals;
-  monthlyTrend: Array<{ month: string; partial?: boolean; projectedOut?: number | null } & Totals>;
-  topCategories: Array<{ key: string; name: string; color?: string; totalIn: number; totalOut: number; transactionCount: number }>;
-  topMerchants: Array<{ key: string; name: string; totalOut: number; transactionCount: number }>;
-  recurringMerchants: RecurringPayment[];
-  anomalies: Transaction[];
-  hasTransactions: boolean;
-};
-
 type Metric = "spending" | "income" | "inOut" | "net";
 type Interval = "month" | "day";
 type Preset = "month" | "last3" | "last12" | "ytd" | "custom";
@@ -169,32 +148,38 @@ type Preset = "month" | "last3" | "last12" | "ytd" | "custom";
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const metricOptions: Array<{ value: Metric; label: string }> = [
-  { value: "spending", label: "Spending" },
-  { value: "income", label: "Income" },
-  { value: "inOut", label: "Both" },
-  { value: "net", label: "Net" },
+  { value: "spending", label: "Show spending" },
+  { value: "income", label: "Show income" },
+  { value: "inOut", label: "Show income and spending" },
+  { value: "net", label: "Show net flow" },
 ];
 
 const presetOptions: Array<{ value: Preset; label: string }> = [
-  { value: "month", label: "Month" },
+  { value: "month", label: "One month" },
   { value: "last3", label: "3 months" },
   { value: "last12", label: "12 months" },
   { value: "ytd", label: "Year to date" },
   { value: "custom", label: "Custom" },
 ];
 
+/** "+$X waiting for review", linking to To review; nothing when no entries wait. */
+function WaitingLine({ amount, count }: { amount: number; count: number }) {
+  if (count === 0) return null;
+  return (
+    <Link href="/review" className="mt-0.5 block text-primary hover:underline">
+      +{formatCurrency(amount)} waiting for review
+    </Link>
+  );
+}
+
 export function AnalyticsClient({
-  initialOverview,
   initialReport,
   initialInsights,
-  accounts = [],
 }: {
-  initialOverview: OverviewInsightsData;
   initialReport: ReportData;
   initialInsights: InsightsData;
-  accounts?: Account[];
 }) {
-  const [activeTab, setActiveTab] = useState<"reports" | "insights" | "overall">("reports");
+  const [activeTab, setActiveTab] = useState<"reports" | "insights">("reports");
   const [insights, setInsights] = useState(initialInsights);
   const [insightsLoading, setInsightsLoading] = useState(false);
 
@@ -213,36 +198,32 @@ export function AnalyticsClient({
         tabs={[
           { key: "reports", label: "Reports" },
           { key: "insights", label: "Month insights" },
-          { key: "overall", label: "All time" },
         ]}
         activeTab={activeTab}
         onChange={setActiveTab}
       />
 
       {activeTab === "reports" ? (
-        <ReportsTab initialReport={initialReport} accounts={accounts} />
-      ) : activeTab === "insights" ? (
-        <InsightsTab insights={insights} loading={insightsLoading} loadInsights={loadInsights} />
+        <ReportsTab initialReport={initialReport} />
       ) : (
-        <OverallTab overview={initialOverview} />
+        <InsightsTab insights={insights} loading={insightsLoading} loadInsights={loadInsights} />
       )}
     </div>
   );
 }
 
-function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; accounts: Account[] }) {
+function ReportsTab({ initialReport }: { initialReport: ReportData }) {
   const [report, setReport] = useState(initialReport);
   const [loading, setLoading] = useState(false);
   const [custom, setCustom] = useState(false);
   const [breakdownBy, setBreakdownBy] = useState<BreakdownBy>("category");
-  const [shownTransactions, setShownTransactions] = useState(25);
-  const [ordering, setOrdering] = useState<Ordering>("newest");
 
-  const metric = (report.controls.metric as Metric) || "inOut";
+  const metric = (report.controls.metric as Metric) || "spending";
   const interval: Interval = report.controls.groupBy === "day" ? "day" : "month";
   const preset: Preset = custom ? "custom" : ((report.controls.range as Preset) || "month");
-  const dateFrom = isoDay(report.period.start);
-  const dateTo = isoDay(report.period.end);
+  // The server's calendar days; the raw dates can shift a day across timezones.
+  const dateFrom = report.period.from ?? isoDay(report.period.start);
+  const dateTo = report.period.to ?? isoDay(report.period.end);
 
   type Next = Partial<{
     month: string;
@@ -278,11 +259,14 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
           today: localToday(),
         }),
       );
-      setShownTransactions(25);
     } finally {
       setLoading(false);
     }
   };
+
+  /** A custom range of two months or less reads best day by day. */
+  const intervalFor = (from: string, to: string): Interval =>
+    (Date.parse(to) - Date.parse(from)) / 86400000 <= 62 ? "day" : "month";
 
   const choosePreset = (value: Preset) => {
     if (value === "custom") {
@@ -370,12 +354,20 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
     <div className={cn("flex flex-col gap-6", loading && "[&>*:not(:first-child)]:opacity-60")}>
       <Card className="flex flex-col gap-4 p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <Segmented options={presetOptions} value={preset} onChange={choosePreset} disabled={loading} />
+          <div className="w-40">
+            <Select
+              value={preset}
+              options={presetOptions}
+              onChange={(value) => choosePreset(value as Preset)}
+              disabled={loading}
+              buttonClassName="w-full min-w-0"
+            />
+          </div>
           {preset === "custom" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="w-44"><DatePicker variant="field" value={dateFrom} onChange={(value) => void load({ dateFrom: value }, true)} /></div>
+              <div className="w-44"><DatePicker variant="field" value={dateFrom} onChange={(value) => void load({ dateFrom: value, interval: intervalFor(value, dateTo) }, true)} /></div>
               <span className="text-sm text-dark-5 dark:text-dark-6">to</span>
-              <div className="w-44"><DatePicker variant="field" value={dateTo} onChange={(value) => void load({ dateTo: value }, true)} /></div>
+              <div className="w-44"><DatePicker variant="field" value={dateTo} onChange={(value) => void load({ dateTo: value, interval: intervalFor(dateFrom, value) }, true)} /></div>
             </div>
           ) : (
             <MonthSwitcher
@@ -386,26 +378,21 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
               currentMonth={report.currentMonth}
             />
           )}
+          <div className="w-60">
+            <Select
+              value={metric}
+              options={metricOptions}
+              onChange={(value) => void load({ metric: value as Metric })}
+              disabled={loading}
+              buttonClassName="w-full min-w-0"
+            />
+          </div>
           <span className="text-sm text-dark-5 dark:text-dark-6">
             {formatDay(dateFrom, "d MMM yyyy")} – {formatDay(dateTo, "d MMM yyyy")}
-            {partial
-              ? ` · Day ${partial.elapsedDays} of ${partial.totalDays}${
-                  partial.projected.totalOut !== null ? ` · projected ${formatCurrency(partial.projected.totalOut)} spending at this pace` : ""
-                }`
-              : ""}
+            {partial ? ` · day ${partial.elapsedDays} of ${partial.totalDays}` : ""}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Segmented options={metricOptions} value={metric} onChange={(value) => void load({ metric: value })} disabled={loading} />
-          <Segmented
-            options={[
-              { value: "month", label: "Monthly" },
-              { value: "day", label: "Daily" },
-            ]}
-            value={interval}
-            onChange={(value) => void load({ interval: value })}
-            disabled={loading}
-          />
           <div className="w-52">
             <Select
               value={report.controls.categoryId || ""}
@@ -482,7 +469,12 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
           label="Spending"
           value={formatCurrency(report.summary.totalOut)}
           tone="bad"
-          sub={hasPrevious ? <Delta value={report.summary.totalOut - previous.totalOut} previous={previous.totalOut} suffix={previousSuffix} /> : "No previous period to compare"}
+          sub={
+            <>
+              <div>{hasPrevious ? <Delta value={report.summary.totalOut - previous.totalOut} previous={previous.totalOut} suffix={previousSuffix} /> : "No previous period to compare"}</div>
+              <WaitingLine amount={report.waiting?.amountOut ?? 0} count={report.waiting?.count ?? 0} />
+            </>
+          }
         />
         <StatCard
           label="Net flow"
@@ -523,7 +515,7 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
         </div>
       </SectionCard>
 
-      <div className="grid gap-6 xl:grid-cols-[2fr_3fr]">
+      <div>
         <SectionCard
           title={`${metric === "inOut" ? "Spending" : metricWord} by ${breakdownBy}`}
           action={
@@ -561,41 +553,6 @@ function ReportsTab({ initialReport, accounts }: { initialReport: ReportData; ac
           )}
         </SectionCard>
 
-        <SectionCard
-          title={`Transactions (${report.transactions.length})`}
-          action={
-            <div className="w-44">
-              <Select
-                value={ordering}
-                options={orderingOptions}
-                onChange={(value) => setOrdering(value as Ordering)}
-                buttonClassName="w-full min-w-0"
-              />
-            </div>
-          }
-        >
-          {report.transactions.length === 0 ? (
-            <EmptyText>No transactions match this report.</EmptyText>
-          ) : (
-            <>
-              <ReportTransactionCards
-                transactions={report.transactions}
-                ordering={ordering}
-                limit={shownTransactions}
-                accounts={accounts}
-              />
-              {report.transactions.length > shownTransactions ? (
-                <button
-                  type="button"
-                  onClick={() => setShownTransactions((count) => count + 50)}
-                  className="mt-3 w-full rounded-lg border border-stroke py-2 text-sm font-medium text-primary hover:bg-gray-2 dark:border-stroke-dark dark:hover:bg-dark-3"
-                >
-                  Show more ({report.transactions.length - shownTransactions} left)
-                </button>
-              ) : null}
-            </>
-          )}
-        </SectionCard>
       </div>
     </div>
   );
@@ -647,48 +604,6 @@ function SeriesChart({
         )}
       </BarChart>
     </ResponsiveContainer>
-  );
-}
-
-function ReportTransactionCards({
-  transactions,
-  ordering,
-  limit,
-  accounts,
-}: {
-  transactions: Transaction[];
-  ordering: Ordering;
-  limit: number;
-  accounts: Account[];
-}) {
-  const { colors: accountColorMap, names: accountNameMap } = accountMaps(accounts);
-  const amountOf = (tx: Transaction) =>
-    Math.max(Number(tx.originalAmountIn ?? tx.amountIn) || 0, Number(tx.originalAmountOut ?? tx.amountOut) || 0);
-  const sorted = [...transactions].sort((a, b) => {
-    if (ordering === "largest") return amountOf(b) - amountOf(a);
-    if (ordering === "smallest") return amountOf(a) - amountOf(b);
-    const byDate = isoDay(a.date).localeCompare(isoDay(b.date));
-    return ordering === "oldest" ? byDate : -byDate;
-  });
-  const cards: TransactionCardTransaction[] = sorted.slice(0, limit).map(toCardTransaction);
-
-  // Date orders group by day like the Transactions page; amount orders are a flat list.
-  if (ordering === "newest" || ordering === "oldest") {
-    return <ExpandableTransactionList transactions={cards} accountColorMap={accountColorMap} accountNameMap={accountNameMap} showAvatars />;
-  }
-  return (
-    <div className="space-y-3">
-      {cards.map((card) => (
-        <TransactionCard
-          key={card.id}
-          transaction={card}
-          accountColor={card.accountIdentifier ? accountColorMap[card.accountIdentifier] : undefined}
-          accountName={card.accountIdentifier ? accountNameMap[card.accountIdentifier] : undefined}
-          showDate
-          showAvatar
-        />
-      ))}
-    </div>
   );
 }
 
@@ -749,9 +664,6 @@ function InsightsTab({
       {insights.partial ? (
         <p className="-mt-3 text-sm text-dark-5 dark:text-dark-6">
           So far: day {insights.partial.elapsedDays} of {insights.partial.totalDays}
-          {insights.partial.projected.totalOut !== null
-            ? ` · projected ${formatCurrency(insights.partial.projected.totalOut)} spending at this pace`
-            : ""}
           {previousLabel ? ` · compared with the same days of ${previousLabel} and earlier months` : ""}
         </p>
       ) : null}
@@ -761,7 +673,12 @@ function InsightsTab({
           label="Spending"
           value={formatCurrency(summary.totalOut)}
           tone="bad"
-          sub={summary.spendingDelta !== null && previousLabel ? <Delta value={summary.spendingDelta} previous={summary.previousTotalOut} suffix={`vs ${previousLabel}`} /> : "No earlier month to compare"}
+          sub={
+            <>
+              <div>{summary.spendingDelta !== null && previousLabel ? <Delta value={summary.spendingDelta} previous={summary.previousTotalOut} suffix={`vs ${previousLabel}`} /> : "No earlier month to compare"}</div>
+              <WaitingLine amount={insights.waiting?.amountOut ?? 0} count={insights.waiting?.count ?? 0} />
+            </>
+          }
         />
         <StatCard
           label="3-month average"
@@ -841,73 +758,6 @@ function InsightsTab({
       <SectionCard title="Recurring payments">
         <RecurringList items={insights.recurringMerchants} />
       </SectionCard>
-    </div>
-  );
-}
-
-function OverallTab({ overview }: { overview: OverviewInsightsData }) {
-  if (!overview.hasTransactions) {
-    return <Card><EmptyText>Import statements to see all-time analytics.</EmptyText></Card>;
-  }
-  const months = overview.importedMonths.length;
-  const trend: SeriesPoint[] = overview.monthlyTrend.map((item) => ({ ...item, key: item.month, label: item.month }));
-  const first = overview.importedMonths[overview.importedMonths.length - 1];
-  const last = overview.importedMonths[0];
-  const running = overview.monthlyTrend.find((item) => item.partial);
-
-  return (
-    <div className="flex flex-col gap-6">
-      <p className="text-sm text-dark-5 dark:text-dark-6">
-        {plural(months, "month")} of statements{first && last ? `, ${formatMonth(first)} – ${formatMonth(last)}` : ""}
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Income" value={formatCurrency(overview.summary.totalIn)} tone="good" sub={months ? `${formatCurrency(overview.summary.totalIn / months)} a month on average` : undefined} />
-        <StatCard label="Spending" value={formatCurrency(overview.summary.totalOut)} tone="bad" sub={months ? `${formatCurrency(overview.summary.totalOut / months)} a month on average` : undefined} />
-        <StatCard
-          label="Net flow"
-          value={formatCurrency(overview.summary.net, { signed: true })}
-          tone={overview.summary.net >= 0 ? "good" : "bad"}
-          sub={overview.summary.totalIn > 0 ? `${Math.round((overview.summary.net / overview.summary.totalIn) * 100)}% of income kept` : undefined}
-        />
-        <StatCard label="Transactions" value={String(overview.summary.transactionCount)} />
-      </div>
-
-      <SectionCard title="Income and spending, last 12 months">
-        <div className="h-[320px]">
-          <SeriesChart data={trend} metric="inOut" interval="month" />
-        </div>
-        {running ? (
-          <p className="mt-2 text-xs text-dark-5 dark:text-dark-6">
-            {formatMonth(running.month, "MMMM")} is so far
-            {running.projectedOut ? `; ${formatCurrency(running.projectedOut)} spending projected at this pace` : ""}.
-          </p>
-        ) : null}
-      </SectionCard>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <SectionCard title="Top categories">
-          <BarList
-            valueTone="bad"
-            rows={overview.topCategories
-              .filter((item) => item.totalOut > 0)
-              .map((item) => ({ key: item.key, name: item.name, color: item.color, value: item.totalOut, helper: plural(item.transactionCount, "transaction") }))}
-          />
-        </SectionCard>
-        <SectionCard title="Top merchants">
-          <BarList
-            valueTone="bad"
-            rows={overview.topMerchants
-              .filter((item) => item.totalOut > 0)
-              .map((item) => ({ key: item.key, name: item.name, color: "#5750F1", value: item.totalOut, helper: plural(item.transactionCount, "transaction") }))}
-          />
-        </SectionCard>
-        <SectionCard title="Recurring payments">
-          <RecurringList items={overview.recurringMerchants} />
-        </SectionCard>
-        <SectionCard title="Unusually large">
-          {overview.anomalies.length === 0 ? <EmptyText>Nothing unusually large.</EmptyText> : <TransactionRows transactions={overview.anomalies} />}
-        </SectionCard>
-      </div>
     </div>
   );
 }

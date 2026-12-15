@@ -79,14 +79,24 @@ test("the daily dashboard, the running month in reports and the agent agree on m
       const mtd = daily.body.monthToDate;
       // Assistant entries make a user who hasn't chosen a daily tracker.
       assert.deepEqual(daily.body.workflow, { mode: "daily", chosen: false });
-      assert.equal(mtd.spent, 50);
-      assert.equal(mtd.weekSpent, 20);
+      // Only reviewed entries count; the $20 assistant entry still to review is waiting.
+      assert.equal(mtd.spent, 30);
+      assert.equal(mtd.weekSpent, 0);
       assert.equal(mtd.todaySpent, 0);
       assert.equal(mtd.previous.spentSameDay, 50);
       assert.equal(mtd.previous.spentTotal, 550);
-      assert.equal(mtd.projected, 57.69);
-      assert.equal(daily.body.recent[0].entrySource, "assistant");
-      assert.equal(daily.body.recent[0].account.name, "Card ending 4591");
+      assert.equal("projected" in mtd, false);
+      assert.deepEqual(mtd.waiting, {
+        count: 1,
+        amountOut: 20,
+        today: { count: 0, amountOut: 0 },
+        week: { count: 1, amountOut: 20 },
+      });
+      assert.deepEqual(mtd.categories.map((item: any) => [item.name, item.spent]), [["Food", 30]]);
+      // Latest entries are reviewed ones only.
+      assert.equal(daily.body.recent[0].entrySource, "statement");
+      assert.equal(daily.body.recent[0].account.name, "DBS Multiplier");
+      assert.ok(daily.body.recent.every((item: any) => item.reviewStatus === "reviewed"));
       assert.deepEqual(daily.body.attention.autoCreatedAccounts.map((item: any) => [item.id, item.transactionCount]), [[auto.id, 1]]);
       assert.equal(daily.body.attention.toReview, 1);
       assert.equal(daily.body.attention.uncategorizedCount, 1);
@@ -107,13 +117,13 @@ test("the daily dashboard, the running month in reports and the agent agree on m
       assert.equal(report.status, 200, JSON.stringify(report.body));
       assert.equal(report.body.importedMonths[0], "2026-11");
       assert.equal(report.body.partial.elapsedDays, 26);
-      assert.equal(report.body.summary.totalOut, 50);
+      assert.equal("projected" in report.body.partial, false);
+      assert.deepEqual([report.body.period.from, report.body.period.to], ["2026-11-01", "2026-11-30"]);
+      assert.equal(report.body.summary.totalOut, 30);
+      assert.deepEqual(report.body.waiting, { count: 1, amountOut: 20, amountIn: 0 });
       assert.equal(report.body.previousPeriod.sameDays, true);
       assert.equal(report.body.previousPeriod.summary.totalOut, 50);
-      assert.deepEqual(report.body.breakdown.map((item: any) => [item.name, item.totalOut]), [
-        ["DBS Multiplier", 30],
-        ["Card ending 4591", 20],
-      ]);
+      assert.deepEqual(report.body.breakdown.map((item: any) => [item.name, item.totalOut]), [["DBS Multiplier", 30]]);
       const filtered = await get(`/api/analytics/report?userId=${user.id}&today=2026-11-26&month=2026-11&accountId=${bank.id}`);
       assert.equal(filtered.body.summary.totalOut, 30);
 
@@ -121,6 +131,16 @@ test("the daily dashboard, the running month in reports and the agent agree on m
       const insights = await get(`/api/analytics/insights?userId=${user.id}&today=2026-11-26`);
       assert.equal(insights.body.selectedMonth, "2026-11");
       assert.equal(insights.body.monthlySummary.previousTotalOut, 50);
+      assert.equal(insights.body.monthlySummary.totalOut, 30);
+      assert.deepEqual(insights.body.waiting, { count: 1, amountOut: 20, amountIn: 0 });
+
+      // Reviewing the entry moves it from waiting into the totals.
+      await db.transaction.updateMany({ where: { userId: user.id, reviewStatus: "to_review" }, data: { reviewStatus: "reviewed" } });
+      const reviewed = (await get(`/api/analytics/daily-overview?userId=${user.id}&today=2026-11-26`)).body.monthToDate;
+      assert.equal(reviewed.spent, 50);
+      assert.equal(reviewed.waiting.count, 0);
+      assert.equal(reviewed.waiting.amountOut, 0);
+      await db.transaction.updateMany({ where: { userId: user.id, entrySource: "assistant" }, data: { reviewStatus: "to_review" } });
 
       // The statement dashboard still leads with the last completed month.
       const statements = await get(`/api/analytics/dashboard-overview?userId=${user.id}&today=2026-11-26`);

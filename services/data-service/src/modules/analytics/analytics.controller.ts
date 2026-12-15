@@ -405,6 +405,13 @@ const serializeForCard = (tx: CardTransaction) => ({
   sgdAmountStatus: tx.sgdAmountStatus ?? "known",
 });
 
+/** Entries waiting for review: how many, and what they spend and bring in. */
+const summarizeWaitingRows = (transactions: AnalyticsTransaction[]) => ({
+  count: transactions.length,
+  amountOut: Number(transactions.reduce((sum, tx) => sum + getAnalyticsEffectiveOut(tx), 0).toFixed(2)),
+  amountIn: Number(transactions.reduce((sum, tx) => sum + getAnalyticsEffectiveIn(tx), 0).toFixed(2)),
+});
+
 /** No category, or the placeholder category literally named "Uncategorized". */
 const isUncategorized = (tx: { categoryId?: string | null; category?: { name: string } | null }) =>
   !tx.categoryId || tx.category?.name.trim().toLowerCase() === "uncategorized";
@@ -478,10 +485,11 @@ const findLatestImportedMonth = async (userId: string, today: string) => {
     }),
     getAnalyticsPreferences(userId),
   ]);
-  const allTransactions = filterAnalyticsExcludedCategories(
-    rawTransactions,
-    preferences,
-  );
+  // Analytics count reviewed entries only, like the dashboard; the rest is
+  // waiting for review and shown next to the totals.
+  const counted = filterAnalyticsExcludedCategories(rawTransactions, preferences);
+  const allTransactions = counted.filter((tx) => tx.reviewStatus === "reviewed");
+  const waitingTransactions = counted.filter((tx) => tx.reviewStatus !== "reviewed");
   const importedMonthGroups = getImportedMonthGroups(allTransactions);
   const currentMonth = today.slice(0, 7);
   // The running month can be analysed "so far" as soon as it has anything in
@@ -498,6 +506,7 @@ const findLatestImportedMonth = async (userId: string, today: string) => {
   const completedMonth = months.find((monthKey) => monthKey < currentMonth) || null;
   return {
     allTransactions,
+    waitingTransactions,
     preferences,
     importedMonthGroups,
     monthGroups,
@@ -736,9 +745,11 @@ analyticsRouter.get("/dashboard-overview", async (req: Request, res: Response) =
 /**
  * GET /api/analytics/daily-overview
  * The dashboard for daily tracking: today and this week, the month so far
- * against last month at the same day with a month-end projection, category
- * progress, the latest entries, and what needs attention. `today` is the
- * client's calendar date (YYYY-MM-DD); it defaults to today in Singapore.
+ * against last month at the same day, category progress, the latest entries,
+ * and what needs attention. Totals, categories and the latest entries count
+ * reviewed entries only; `monthToDate.waiting` is what's still to review.
+ * `today` is the client's calendar date (YYYY-MM-DD); it defaults to today in
+ * Singapore.
  */
 analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
   try {
@@ -754,7 +765,7 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
         resolveWorkflowMode(userId),
         loadMonthToDate(userId, today),
         prisma.transaction.findMany({
-          where: { userId },
+          where: { userId, reviewStatus: "reviewed" },
           include: LEDGER_INCLUDE,
           orderBy: [{ date: "desc" }, { createdAt: "desc" }],
           take: 12,
@@ -1055,6 +1066,7 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
       where: {
         userId: userId as string,
         date: { gte: start, lte: end },
+        reviewStatus: "reviewed",
       },
       include: LEDGER_INCLUDE,
       orderBy: { date: "asc" },
@@ -1090,7 +1102,10 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
       include: LEDGER_INCLUDE,
       orderBy: { date: "asc" },
     });
-    const transactions = filtered(rawTransactions);
+    // Reviewed entries make the report; the rest is waiting for review.
+    const periodTransactions = filtered(rawTransactions);
+    const transactions = periodTransactions.filter((tx) => tx.reviewStatus === "reviewed");
+    const waitingTransactions = periodTransactions.filter((tx) => tx.reviewStatus !== "reviewed");
 
     // The period just before this one, for "vs previous period": the same
     // number of whole months when the range is month-aligned, else the same
@@ -1109,7 +1124,7 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
     // last month to the same day.
     const startKey = localDayKey(start);
     const endKey = localDayKey(end);
-    const partial = partialPeriod(startKey, endKey, today, summary);
+    const partial = partialPeriod(startKey, endKey, today);
     const comparedEnd = partial
       ? (() => {
           const sameDay =
@@ -1126,6 +1141,7 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
         where: {
           userId: userId as string,
           date: { gte: previousStart, lte: comparedEnd },
+          reviewStatus: "reviewed",
           ...categoryWhere,
         },
         include: LEDGER_INCLUDE,
@@ -1210,10 +1226,13 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
         accountId: accountId || null,
         cardId: cardId || null,
       },
-      period: { start, end },
-      /** Set while the period is still running: how far in, and its totals at this pace. */
+      /** `from` and `to` are the period's calendar days, as the apps should show them. */
+      period: { start, end, from: startKey, to: endKey },
+      /** Set while the period is still running: how far in. */
       partial,
       summary,
+      /** Entries in the period (and filters) still waiting for review: not in the totals above. */
+      waiting: summarizeWaitingRows(waitingTransactions),
       /** Reimbursable spending, apart from (or, with the setting, inside) the totals. */
       reimbursable: buildReimbursableSummary(transactions, preferences.countReimbursableAsOwn),
       previousPeriod: {
@@ -1241,6 +1260,7 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
       merchantBreakdown: withMetricPercent(merchantBreakdown),
       accountBreakdown: withMetricPercent(accountBreakdown),
       cardBreakdown: withMetricPercent(cardBreakdown),
+      /** The reviewed entries, for Export CSV. */
       transactions: [...transactions].reverse().map(serializeForCard),
       categories: availableCategories.map((item) => ({ id: item.key, name: item.name, color: item.color })),
       merchants: availableMerchants.map((item) => ({ key: item.key, name: item.name })),
@@ -1271,19 +1291,12 @@ analyticsRouter.get("/overview", async (req: Request, res: Response) => {
     const categoryBreakdown = buildAnalyticsCategoryBreakdown(allTransactions);
     const merchantBreakdown = buildMerchantBreakdown(allTransactions);
     const monthsAscending = [...monthGroups].reverse();
-    // The running month is in the trend "so far", with its projection.
-    const monthlyTrend = monthsAscending.slice(-12).map(([monthKey, monthTransactions]) => {
-      const summary = summarizeTransactions(monthTransactions);
-      return {
-        month: monthKey,
-        ...summary,
-        partial: monthKey === currentMonth,
-        projectedOut:
-          monthKey === currentMonth
-            ? partialPeriod(`${monthKey}-01`, sameDayIn(monthKey, 31), today, summary)?.projected.totalOut ?? null
-            : null,
-      };
-    });
+    // The running month is in the trend "so far".
+    const monthlyTrend = monthsAscending.slice(-12).map(([monthKey, monthTransactions]) => ({
+      month: monthKey,
+      ...summarizeTransactions(monthTransactions),
+      partial: monthKey === currentMonth,
+    }));
     const averageOut = allTransactions.length
       ? allTransactions.reduce((sum, tx) => sum + getAnalyticsEffectiveOut(tx), 0) / allTransactions.length
       : 0;
@@ -1321,7 +1334,7 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
     }
 
     const today = resolveToday(req.query.today);
-    const [{ allTransactions, importedMonthGroups, monthGroups, months, currentMonth, latestMonth }, workflow] =
+    const [{ allTransactions, waitingTransactions, importedMonthGroups, monthGroups, months, currentMonth, latestMonth }, workflow] =
       await Promise.all([findLatestImportedMonth(userId as string, today), resolveWorkflowMode(userId as string)]);
     const defaultMonth = workflow.mode === "daily" && currentMonth ? currentMonth : latestMonth;
     const selectedMonth = (month as string | undefined) || defaultMonth;
@@ -1344,7 +1357,7 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
       : [];
     const currentSummary = summarizeTransactions(selectedTransactions);
     const partial = isPartial && selectedMonth
-      ? partialPeriod(`${selectedMonth}-01`, sameDayIn(selectedMonth, 31), today, currentSummary)
+      ? partialPeriod(`${selectedMonth}-01`, sameDayIn(selectedMonth, 31), today)
       : null;
     const previousSummary = previousMonth ? summarizeTransactions(previousMonth[1]) : null;
     const threeMonthAverage = priorThree.length
@@ -1388,6 +1401,10 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
       currentMonth,
       /** Set while the selected month is running; comparisons then use the same days of earlier months. */
       partial,
+      /** The selected month's entries still waiting for review: not in the numbers here. */
+      waiting: summarizeWaitingRows(
+        selectedMonth ? waitingTransactions.filter((tx) => formatMonthKey(tx.date) === selectedMonth) : [],
+      ),
       monthlySummary: {
         ...currentSummary,
         previousMonth: previousMonth ? previousMonth[0] : null,

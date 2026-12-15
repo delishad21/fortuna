@@ -1,10 +1,10 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { CheckCircle2, ChevronRight, Plus } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { TransactionCard } from "@/components/transactions/TransactionCard";
 import {
   Delta,
   EmptyText,
@@ -13,12 +13,13 @@ import {
   formatCurrency,
   formatDay,
   formatMonth,
-  toCardTransaction,
   type CardSource,
 } from "@/components/analytics/parts";
 import type { WorkflowMode } from "@/lib/workflow";
 import { statementDay } from "@/lib/entrySource";
-import { cn } from "@/lib/utils";
+
+/** Entries still waiting for review: how many, and what they spend. */
+type WaitingTotals = { count: number; amountOut: number };
 
 export type DailyOverviewData = {
   workflow: { mode: WorkflowMode; chosen: boolean };
@@ -36,7 +37,8 @@ export type DailyOverviewData = {
     weekSpent: number;
     previous: { month: string; sameDay: string; spentSameDay: number; spentTotal: number; hasData: boolean };
     change: number;
-    projected: number | null;
+    /** Entries not reviewed yet, left out of every figure above: the month so far, today and this week. */
+    waiting: WaitingTotals & { today: WaitingTotals; week: WaitingTotals };
     categories: Array<{
       key: string;
       name: string;
@@ -71,16 +73,15 @@ export type DailyOverviewData = {
 
 const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 
-/** The dashboard for daily tracking: today, this week and the month so far. */
-export function DailyOverview({
-  data,
-  onOpenReviewTab,
-}: {
-  data: DailyOverviewData;
-  onOpenReviewTab: () => void;
-}) {
+/**
+ * The dashboard for daily tracking: today, this week and the month so far.
+ * Every figure counts reviewed entries only; what's still to review is shown
+ * next to it as "+$X waiting for review".
+ */
+export function DailyOverview({ data }: { data: DailyOverviewData }) {
   const mtd = data.monthToDate;
   const previous = mtd.previous;
+  const waiting = mtd.waiting;
   const monthName = formatMonth(mtd.month, "MMMM");
   const previousName = formatMonth(previous.month, "MMM");
 
@@ -103,31 +104,36 @@ export function DailyOverview({
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Today" value={formatCurrency(mtd.todaySpent)} tone={mtd.todaySpent ? "bad" : "default"} sub={formatDay(mtd.today, "EEE d MMM")} />
-        <StatCard label="This week" value={formatCurrency(mtd.weekSpent)} sub={`Since ${formatDay(mtd.weekStart, "EEE d MMM")}`} />
+        <StatCard
+          label="Today"
+          value={formatCurrency(mtd.todaySpent)}
+          tone={mtd.todaySpent ? "bad" : "default"}
+          sub={<StatSub main={formatDay(mtd.today, "EEE d MMM")} waiting={waiting.today} />}
+        />
+        <StatCard
+          label="This week"
+          value={formatCurrency(mtd.weekSpent)}
+          sub={<StatSub main={`Since ${formatDay(mtd.weekStart, "EEE d MMM")}`} waiting={waiting.week} />}
+        />
         <StatCard
           label={`${monthName} so far`}
           value={formatCurrency(mtd.spent)}
           tone="bad"
           sub={
-            previous.hasData ? (
-              <Delta value={mtd.change} previous={previous.spentSameDay} suffix={`vs 1–${formatDay(previous.sameDay)}`} />
-            ) : (
-              `Day ${mtd.dayOfMonth} of ${mtd.daysInMonth}`
-            )
+            <StatSub
+              main={
+                previous.hasData ? (
+                  <Delta value={mtd.change} previous={previous.spentSameDay} suffix={`vs 1–${formatDay(previous.sameDay)}`} />
+                ) : (
+                  `Day ${mtd.dayOfMonth} of ${mtd.daysInMonth}`
+                )
+              }
+              waiting={waiting}
+              long
+            />
           }
         />
-        <StatCard
-          label="Projected month-end"
-          value={mtd.projected === null ? "—" : formatCurrency(mtd.projected)}
-          sub={
-            mtd.projected !== null && previous.hasData ? (
-              <Delta value={mtd.projected - previous.spentTotal} previous={previous.spentTotal} suffix={`vs all of ${previousName}`} />
-            ) : (
-              "At the pace so far"
-            )
-          }
-        />
+        <StatCard label="Income so far" value={formatCurrency(mtd.income)} tone={mtd.income ? "good" : "default"} sub={`In ${monthName}`} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
@@ -140,24 +146,24 @@ export function DailyOverview({
           }
         >
           {data.recent.length === 0 ? (
-            <EmptyText>No entries yet.</EmptyText>
+            <EmptyText>No reviewed entries yet.</EmptyText>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-stroke dark:divide-stroke-dark">
               {data.recent.map((tx) => (
-                <TransactionCard key={tx.id} transaction={toCardTransaction(tx)} showDate showAvatar />
+                <LatestEntry key={tx.id} tx={tx} />
               ))}
             </div>
           )}
         </SectionCard>
 
         <div className="flex flex-col gap-6">
-          <NeedsAttention attention={data.attention} onOpenReviewTab={onOpenReviewTab} />
+          <NeedsAttention attention={data.attention} />
           <SectionCard title={`Categories in ${monthName}`}>
             {mtd.categories.length === 0 ? (
-              <EmptyText>No spending this month yet.</EmptyText>
+              <EmptyText>No reviewed spending this month yet.</EmptyText>
             ) : (
               <div className="space-y-3">
-                {mtd.categories.slice(0, 10).map((item) => (
+                {mtd.categories.map((item) => (
                   <CategoryProgress key={item.key} item={item} showPrevious={previous.hasData} previousName={previousName} />
                 ))}
               </div>
@@ -166,6 +172,66 @@ export function DailyOverview({
         </div>
       </div>
     </div>
+  );
+}
+
+/** A stat card's sub-line, with "+$X waiting for review" under it when anything is waiting. */
+function StatSub({ main, waiting, long }: { main: ReactNode; waiting: WaitingTotals; long?: boolean }) {
+  return (
+    <>
+      <div>{main}</div>
+      {waiting.count > 0 ? (
+        <Link href="/review" className="mt-0.5 block text-primary hover:underline">
+          +{formatCurrency(waiting.amountOut)} waiting{long ? " for review" : ""}
+        </Link>
+      ) : null}
+    </>
+  );
+}
+
+/** One line per entry: label, then date · category · account, and the amount. */
+function LatestEntry({ tx }: { tx: CardSource }) {
+  const amountIn = Number(tx.originalAmountIn ?? tx.amountIn) || 0;
+  const amountOut = Number(tx.originalAmountOut ?? tx.amountOut) || 0;
+  const details = [formatDay(tx.date), tx.category?.name || "Uncategorized", tx.account?.name].filter(Boolean).join(" · ");
+  return (
+    <div className="flex items-center justify-between gap-3 py-2.5">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-dark dark:text-white">{tx.label || tx.description}</p>
+        <p className="mt-0.5 truncate text-xs text-dark-5 dark:text-dark-6">{details}</p>
+      </div>
+      <span className={amountIn > 0 ? "shrink-0 text-sm font-semibold tabular-nums text-green" : "shrink-0 text-sm font-semibold tabular-nums text-dark dark:text-white"}>
+        {amountIn > 0 ? `+${formatCurrency(amountIn)}` : `-${formatCurrency(amountOut)}`}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * One banner for everything waiting for review, at the top of the dashboard.
+ * Hidden when nothing is.
+ */
+export function ReviewBanner({ attention }: { attention: DailyOverviewData["attention"] }) {
+  if (attention.toReview === 0) return null;
+  const accounts = attention.autoCreatedAccounts.length;
+  const sgd = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
+  const details = [
+    accounts > 0 && plural(accounts, "new account"),
+    sgd.missing > 0 && `${plural(sgd.missing, "foreign purchase")} without an SGD amount`,
+    sgd.missing === 0 && sgd.estimated > 0 && plural(sgd.estimated, "estimated SGD amount"),
+  ].filter(Boolean);
+  return (
+    <Link href="/review">
+      <Card className="flex items-center justify-between gap-3 p-4 transition hover:border-primary">
+        <p className="min-w-0 text-sm">
+          <span className="font-semibold text-dark dark:text-white">{plural(attention.toReview, "entry", "entries")} waiting for review</span>
+          {details.length ? <span className="text-dark-5 dark:text-dark-6"> · {details.join(" · ")}</span> : null}
+        </p>
+        <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
+          Review <ArrowRight className="size-4" />
+        </span>
+      </Card>
+    </Link>
   );
 }
 
@@ -182,7 +248,6 @@ function CategoryProgress({
   const scale = Math.max(item.previousTotal, item.spent, 0.01);
   const width = Math.min((item.spent / scale) * 100, 100);
   const marker = showPrevious && item.previousTotal > 0 ? Math.min((item.previousSameDay / scale) * 100, 100) : null;
-  const over = item.previousSameDay > 0 && item.spent > item.previousSameDay;
   return (
     <div>
       <div className="flex items-center justify-between gap-3 text-sm">
@@ -202,60 +267,21 @@ function CategoryProgress({
           />
         ) : null}
       </div>
-      <p className={cn("mt-1 text-xs", over ? "text-red" : "text-dark-5 dark:text-dark-6")}>
+      <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
         {showPrevious
-          ? `${formatCurrency(item.spent)} so far · ${formatCurrency(item.previousSameDay)} by this day in ${previousName}${
-              item.previousTotal ? ` · ${formatCurrency(item.previousTotal)} in all` : ""
-            }`
+          ? `${formatCurrency(item.previousSameDay)} by this day in ${previousName}`
           : plural(item.transactionCount, "transaction")}
       </p>
     </div>
   );
 }
 
-function NeedsAttention({
-  attention,
-  onOpenReviewTab,
-}: {
-  attention: DailyOverviewData["attention"];
-  onOpenReviewTab: () => void;
-}) {
-  const accounts = attention.autoCreatedAccounts;
+/** Statement problems only; everything to review is in the banner at the top. */
+function NeedsAttention({ attention }: { attention: DailyOverviewData["attention"] }) {
   const unreconciled = attention.unreconciledPastMonths;
   const notOnStatement = attention.notOnStatement ?? { count: 0, groups: [] };
   const overdue = attention.overdueStatements ?? [];
-  const sgdAmounts = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
   const rows = [
-    attention.toReview > 0 && {
-      key: "review",
-      title: `${plural(attention.toReview, "entry", "entries")} to review`,
-      helper: "Check the category and account Fortuna chose",
-      href: "/review",
-    },
-    sgdAmounts.missing + sgdAmounts.estimated > 0 && {
-      key: "sgd-amounts",
-      title:
-        sgdAmounts.missing > 0
-          ? `${plural(sgdAmounts.missing, "foreign purchase")} without an SGD amount`
-          : `${plural(sgdAmounts.estimated, "estimated SGD amount")} to confirm`,
-      helper:
-        sgdAmounts.missing > 0
-          ? `Not counted in your spending yet${sgdAmounts.estimated ? ` · ${sgdAmounts.estimated} more estimated` : ""}`
-          : "From the bank's app, or the statement fills them in",
-      href: "/review",
-    },
-    accounts.length > 0 && {
-      key: "accounts",
-      title: `${plural(accounts.length, "new account")} to confirm`,
-      helper: accounts.map((account) => account.name).slice(0, 3).join(", "),
-      href: "/review",
-    },
-    attention.uncategorizedCount > 0 && {
-      key: "uncategorised",
-      title: `${plural(attention.uncategorizedCount, "transaction")} without a category`,
-      helper: "Pick categories in the Review tab",
-      onClick: onOpenReviewTab,
-    },
     notOnStatement.count > 0 && {
       key: "not-on-statement",
       title: `${plural(notOnStatement.count, "entry", "entries")} missing from their statement`,
@@ -286,37 +312,26 @@ function NeedsAttention({
       helper: "Waiting in Imports",
       href: "/imports",
     },
-  ].filter(Boolean) as Array<{ key: string; title: string; helper: string; href?: string; onClick?: () => void }>;
+  ].filter(Boolean) as Array<{ key: string; title: string; helper: string; href: string }>;
 
   return (
-    <SectionCard title="Needs attention">
+    <SectionCard title="Statements">
       {rows.length === 0 ? (
         <div className="flex items-center gap-3 rounded-lg bg-green/5 p-4">
           <CheckCircle2 className="size-6 shrink-0 text-green" />
-          <p className="text-sm text-dark dark:text-white">Nothing needs attention.</p>
+          <p className="text-sm text-dark dark:text-white">Statements are up to date.</p>
         </div>
       ) : (
         <div className="divide-y divide-stroke dark:divide-stroke-dark">
-          {rows.map((row) => {
-            const content = (
-              <>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-dark dark:text-white">{row.title}</p>
-                  {row.helper ? <p className="mt-0.5 truncate text-xs text-dark-5 dark:text-dark-6">{row.helper}</p> : null}
-                </div>
-                <ChevronRight className="size-4 shrink-0 text-primary" />
-              </>
-            );
-            return row.href ? (
-              <Link key={row.key} href={row.href} className="flex items-center justify-between gap-3 py-2.5">
-                {content}
-              </Link>
-            ) : (
-              <button key={row.key} type="button" onClick={row.onClick} className="flex w-full items-center justify-between gap-3 py-2.5 text-left">
-                {content}
-              </button>
-            );
-          })}
+          {rows.map((row) => (
+            <Link key={row.key} href={row.href} className="flex items-center justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-dark dark:text-white">{row.title}</p>
+                {row.helper ? <p className="mt-0.5 truncate text-xs text-dark-5 dark:text-dark-6">{row.helper}</p> : null}
+              </div>
+              <ChevronRight className="size-4 shrink-0 text-primary" />
+            </Link>
+          ))}
         </div>
       )}
     </SectionCard>

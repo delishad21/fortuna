@@ -40,8 +40,9 @@ export async function getDashboardOverview(month?: string, today?: string) {
 
 /**
  * The daily-tracking dashboard: today, this week, the month so far against
- * last month at the same day with a projection, category progress, recent
- * entries and what needs attention, plus the workflow preference.
+ * last month at the same day, category progress and recent entries (reviewed
+ * entries only, with what's waiting for review), what needs attention, and
+ * the workflow preference.
  */
 export async function getDailyOverview(today?: string) {
   return fetchAnalytics(`/api/analytics/daily-overview${queryString({ today })}`);

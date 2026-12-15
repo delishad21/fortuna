@@ -9,9 +9,10 @@ import {
 
 /**
  * The running month: what is spent so far, against last month at the same
- * day, and where it is heading. The dashboard, the analytics screens and the
- * agent endpoint (GET /api/agent/analytics/month-to-date) all use these
- * numbers, so the assistant and the apps agree.
+ * day. The dashboard, the analytics screens and the agent endpoint
+ * (GET /api/agent/analytics/month-to-date) all use these numbers, so the
+ * assistant and the apps agree. They count reviewed entries only; what is
+ * still waiting for review is reported next to them (buildWaiting).
  *
  * Transaction dates are calendar days stored as midnight UTC, so every key
  * here is a plain "YYYY-MM-DD" and "today" is the user's calendar date.
@@ -82,40 +83,39 @@ const between = (transactions: AnalyticsTransaction[], from: string, to: string)
   });
 
 /**
- * Month-end projection at the pace so far: spending per elapsed day times the
- * days in the month. Null until a day has passed with spending.
+ * How far a period that contains today has run. Null for periods entirely in
+ * the past or the future.
  */
-export const projectMonthEnd = (spentSoFar: number, dayOfMonth: number, totalDays: number) =>
-  dayOfMonth > 0 && spentSoFar > 0 ? round((spentSoFar / dayOfMonth) * totalDays) : null;
-
-/**
- * How far a period that contains today has run, and its totals scaled to the
- * whole period. Null for periods entirely in the past or the future.
- */
-export const partialPeriod = (
-  start: string,
-  end: string,
-  today: string,
-  totals: { totalIn: number; totalOut: number },
-) => {
+export const partialPeriod = (start: string, end: string, today: string) => {
   if (today < start || today > end) return null;
   const length = (from: string, to: string) => Math.round((dayDate(to).getTime() - dayDate(from).getTime()) / 86400000) + 1;
-  const elapsedDays = length(start, today);
-  const totalDays = length(start, end);
+  return { asOf: today, elapsedDays: length(start, today), totalDays: length(start, end) };
+};
+
+/** Entries still waiting for review: how many, and what they spend. */
+export const summarizeWaiting = (transactions: AnalyticsTransaction[]) => ({
+  count: transactions.length,
+  amountOut: sumOut(transactions),
+});
+
+/**
+ * What is waiting for review today, this week and this month so far (the
+ * month at the top level), from entries not reviewed yet.
+ */
+export const buildWaiting = (transactions: AnalyticsTransaction[], today: string) => {
+  const month = summarizeWaiting(between(transactions, `${today.slice(0, 7)}-01`, today));
   return {
-    asOf: today,
-    elapsedDays,
-    totalDays,
-    projected: {
-      totalOut: projectMonthEnd(totals.totalOut, elapsedDays, totalDays),
-      totalIn: totals.totalIn > 0 ? round((totals.totalIn / elapsedDays) * totalDays) : null,
-    },
+    ...month,
+    today: summarizeWaiting(between(transactions, today, today)),
+    week: summarizeWaiting(between(transactions, weekStartKey(today), today)),
   };
 };
 
+export type Waiting = ReturnType<typeof buildWaiting>;
+
 /**
  * Month-to-date numbers from the transactions of this month and last month
- * (already filtered to what analytics counts).
+ * (already filtered to what analytics counts: reviewed entries only).
  */
 export const buildMonthToDate = (transactions: AnalyticsTransaction[], today: string) => {
   const month = today.slice(0, 7);
@@ -169,7 +169,6 @@ export const buildMonthToDate = (transactions: AnalyticsTransaction[], today: st
       hasData: previousWhole.length > 0,
     },
     change: round(spent - previousSpentSameDay),
-    projected: projectMonthEnd(spent, dayOfMonth, totalDays),
     categories,
   };
 };

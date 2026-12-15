@@ -303,7 +303,7 @@ Fortuna work through one queue.
 | `GET` | `/api/agent/parser-factory/definitions` | parser:develop | Parser definitions and versions. |
 | `POST` | `/api/agent/parser-factory/definitions/:definitionId/versions/:versionId/activate` | parser:approve | `{ confirmed: true }` |
 | `GET` | `/api/agent/analytics/spending?groupBy=category\|month\|merchant\|account&from=&to=&category=&limit=` | analytics:read | Money out per group. |
-| `GET` | `/api/agent/analytics/month-to-date?today=` | analytics:read | The dashboard's month so far: `spent`, `todaySpent`, `weekSpent` (from Monday), `previous.spentSameDay` and `spentTotal`, `projected` (month-end at this pace) and `categories`. `today` defaults to today in Singapore. |
+| `GET` | `/api/agent/analytics/month-to-date?today=` | analytics:read | The dashboard's month so far: `spent`, `todaySpent`, `weekSpent` (from Monday), `previous.spentSameDay` and `spentTotal`, and `categories`, from reviewed entries only; `waiting` (`count`, `amountOut`, plus `today` and `week`) is what entries still to review spend. `today` defaults to today in Singapore. |
 
 `account` in the review routes is an Account id, a statement identifier or an
 account name; accounts without a statement identifier are found by id or name.

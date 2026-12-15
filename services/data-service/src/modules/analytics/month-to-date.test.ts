@@ -4,7 +4,7 @@ import {
   buildMonthToDate,
   monthToDateFrom,
   partialPeriod,
-  projectMonthEnd,
+  buildWaiting,
   resolveToday,
   sameDayIn,
   todayKey,
@@ -47,16 +47,32 @@ describe("month to date", () => {
     assert.equal(monthToDateFrom("2026-03-02"), "2026-02-01");
   });
 
-  it("projects at the pace so far", () => {
-    assert.equal(projectMonthEnd(300, 10, 30), 900);
-    assert.equal(projectMonthEnd(0, 10, 30), null);
-    assert.deepEqual(partialPeriod("2026-11-01", "2026-11-30", "2026-11-10", { totalIn: 0, totalOut: 100 }), {
+  it("says how far a running period is, with no projection", () => {
+    assert.deepEqual(partialPeriod("2026-11-01", "2026-11-30", "2026-11-10"), {
       asOf: "2026-11-10",
       elapsedDays: 10,
       totalDays: 30,
-      projected: { totalOut: 300, totalIn: null },
     });
-    assert.equal(partialPeriod("2026-10-01", "2026-10-31", "2026-11-10", { totalIn: 0, totalOut: 100 }), null);
+    assert.equal(partialPeriod("2026-10-01", "2026-10-31", "2026-11-10"), null);
+  });
+
+  it("sums what is waiting for review today, this week and this month", () => {
+    const waiting = buildWaiting(
+      [
+        at("2026-10-30", 99), // last month
+        at("2026-11-02", 30),
+        at("2026-11-23", 20, transport),
+        at("2026-11-26", 15),
+        { ...at("2026-11-25", 0), amountIn: 3000, amountOut: 0 },
+      ],
+      "2026-11-26",
+    );
+    assert.deepEqual(waiting, {
+      count: 4,
+      amountOut: 65,
+      today: { count: 1, amountOut: 15 },
+      week: { count: 3, amountOut: 35 },
+    });
   });
 
   it("compares the month so far with last month to the same day", () => {
@@ -87,7 +103,7 @@ describe("month to date", () => {
       hasData: true,
     });
     assert.equal(result.change, 15);
-    assert.equal(result.projected, 75);
+    assert.equal("projected" in result, false);
     assert.deepEqual(
       result.categories.map((item) => [item.name, item.icon, item.spent, item.previousSameDay, item.previousTotal]),
       [
