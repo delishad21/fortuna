@@ -153,7 +153,9 @@ export function AccountsScreen({ navigation }: any) {
       key={a.id}
       left={<AccountThumb account={a} />}
       title={a.name}
-      subtitle={[a.institution, typeLabel(a.type), a.cards.length ? plural(a.cards.length, "card") : null].filter(Boolean).join(" · ")}
+      subtitle={[a.institution, typeLabel(a.type), a.cards.length ? plural(a.cards.length, "card") : null, a.statementCycle?.label]
+        .filter(Boolean)
+        .join(" · ")}
       onPress={() => navigation.navigate("Account", { id: a.id })}
     />
   );
@@ -272,6 +274,11 @@ export function AccountScreen({ route, navigation }: any) {
           <Txt muted size={13}>
             {[account.institution, typeLabel(account.type), plural(account.transactionCount, "transaction")].filter(Boolean).join(" · ")}
           </Txt>
+          {!!account.statementCycle && (
+            <Txt muted size={13}>
+              {account.statementCycle.label}
+            </Txt>
+          )}
         </View>
         {account.archived && <Pill label="Archived" />}
         <ActionMenu

@@ -20,7 +20,9 @@ import { EntrySourceBadge } from "@/components/transactions/EntrySourceBadge";
 import { ReviewBadge } from "@/components/transactions/ReviewBadge";
 import { AssistantDecision } from "@/components/review/AssistantDecision";
 import {
-  reconciledLabel,
+  statementStatusDetail,
+  statementStatusLabel,
+  type StatementStatus,
   entrySourceLabel,
   reviewReasonsText,
   classificationLabel,
@@ -67,6 +69,7 @@ export interface TransactionCardTransaction {
   entrySource?: string | null;
   reconciled?: boolean | null;
   reconciledAt?: string | null;
+  statementStatus?: StatementStatus | null;
   /** to_review while an assistant entry waits for review. */
   reviewStatus?: string | null;
   reviewReasons?: string[] | null;
@@ -362,6 +365,7 @@ export function TransactionCard({
                   <EntrySourceBadge
                     entrySource={transaction.entrySource}
                     reconciled={transaction.reconciled}
+                    statementStatus={transaction.statementStatus}
                   />
                 )}
                 {toReview && <ReviewBadge reasons={transaction.reviewReasons} />}
@@ -580,11 +584,16 @@ export function TransactionCard({
               <div>
                 <div className="text-dark-5 dark:text-dark-6">Statement</div>
                 <div className="font-medium text-dark dark:text-white mt-0.5">
-                  {reconciledLabel(transaction.reconciled)}
+                  {statementStatusLabel(transaction.statementStatus, transaction.reconciled)}
                   {transaction.reconciled && transaction.reconciledAt
                     ? ` on ${formatDate(transaction.reconciledAt)}`
                     : ""}
                 </div>
+                {statementStatusDetail(transaction.statementStatus) ? (
+                  <div className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
+                    {statementStatusDetail(transaction.statementStatus)}
+                  </div>
+                ) : null}
               </div>
             )}
 

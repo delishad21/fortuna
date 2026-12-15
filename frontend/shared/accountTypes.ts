@@ -47,6 +47,18 @@ export interface Account {
   identifiers: Array<{ id: string; identifier: string }>;
   cards: AccountCard[];
   transactionCount: number;
+  /** Its statement cycle, from the statements imported; null before the first. */
+  statementCycle?: StatementCycleInfo | null;
+}
+
+export interface StatementCycleInfo {
+  /** The usual closing day of the month, or "end". */
+  closingDay: number | "end";
+  latestClosing: string;
+  nextClosing: string;
+  statements: number;
+  /** "Statement closes ~21st; next ~21 Dec" */
+  label: string;
 }
 
 /** A card as people read it: "Nickname ·· 1234" or "Visa ·· 1234". */

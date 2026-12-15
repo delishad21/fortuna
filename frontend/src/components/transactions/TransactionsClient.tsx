@@ -37,9 +37,10 @@ import {
 } from "@/app/actions/transactions";
 import { createCategory } from "@/app/actions/categories";
 import {
-  reconciledParam,
+  statementParam,
   reviewStatusParam,
   type ReconciledFilter,
+  type StatementStatus,
   type ReviewFilter,
 } from "@/lib/entrySource";
 import type { CardNetwork } from "@/lib/accountTypes";
@@ -57,6 +58,7 @@ interface Transaction {
   entrySource?: string | null;
   reconciled?: boolean | null;
   reconciledAt?: string | null;
+  statementStatus?: StatementStatus | null;
   reviewStatus?: string | null;
   reviewReasons?: string[] | null;
   imageId?: string | null;
@@ -283,7 +285,7 @@ export function TransactionsClient({
     dateOrder: filters.dateOrder,
     accountIdentifier: filters.accountIdentifier || undefined,
     entrySource: filters.entrySource ? [filters.entrySource] : undefined,
-    reconciled: reconciledParam(filters.reconciled),
+    statement: statementParam(filters.reconciled),
     reviewStatus: reviewStatusParam(filters.reviewStatus),
   });
 
@@ -323,7 +325,7 @@ export function TransactionsClient({
         entrySource: currentFilters.entrySource
           ? [currentFilters.entrySource]
           : undefined,
-        reconciled: reconciledParam(currentFilters.reconciled),
+        statement: statementParam(currentFilters.reconciled),
         reviewStatus: reviewStatusParam(currentFilters.reviewStatus),
         limit: itemsPerPage,
         offset,

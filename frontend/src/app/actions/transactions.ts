@@ -159,6 +159,8 @@ export async function getTransactions(filters?: {
   accountIdentifier?: string;
   entrySource?: string[];
   reconciled?: boolean;
+  /** reconciled | waiting (for a statement not issued yet) | unreconciled. */
+  statement?: "reconciled" | "waiting" | "unreconciled";
   reviewStatus?: "to_review" | "reviewed";
   limit?: number;
   offset?: number;
@@ -193,6 +195,7 @@ export async function getTransactions(filters?: {
     ...(filters?.reconciled !== undefined && {
       reconciled: String(filters.reconciled),
     }),
+    ...(filters?.statement && { statement: filters.statement }),
     ...(filters?.reviewStatus && { reviewStatus: filters.reviewStatus }),
     ...(filters?.limit && { limit: filters.limit.toString() }),
     ...(filters?.offset && { offset: filters.offset.toString() }),
@@ -355,6 +358,7 @@ export interface TransactionFilterPayload {
   accountIdentifier?: string;
   entrySource?: string[];
   reconciled?: boolean;
+  statement?: "reconciled" | "waiting" | "unreconciled";
   reviewStatus?: "to_review" | "reviewed";
 }
 

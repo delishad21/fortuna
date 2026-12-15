@@ -70,8 +70,10 @@ import {
   ENTRY_SOURCES,
   ENTRY_SOURCE_LABELS,
   entrySourceLabel,
-  reconciledLabel,
-  reconciledParam,
+  RECONCILED_FILTER_OPTIONS,
+  statementParam,
+  statementStatusDetail,
+  statementStatusLabel,
   reviewStatusParam,
   reviewReasonsText,
   classificationLabel,
@@ -84,7 +86,9 @@ const toQuery = (filters: any, search: string) => {
   if (q.dateTo) q.dateTo = `${q.dateTo}T23:59:59`;
   if (!q.categoryIds?.length) delete q.categoryIds;
   q.entrySource = q.entrySource ? [q.entrySource] : undefined;
-  q.reconciled = reconciledParam(q.reconciled);
+  // "waiting" (for a statement not issued yet) and "unreconciled" (the rest) go as ?statement=.
+  q.statement = statementParam(q.reconciled);
+  delete q.reconciled;
   q.reviewStatus = reviewStatusParam(q.reviewStatus);
   return Object.fromEntries(
     Object.entries(q).filter(([, v]) => v !== "" && v != null),
@@ -200,8 +204,8 @@ function FilterSheet({ visible, onClose, filters, onApply, categories, accounts 
       />
       <Section title="Reconciled">
         <Segmented
-          values={["", "reconciled", "unreconciled"]}
-          labels={{ "": "All", reconciled: "Reconciled", unreconciled: "Not yet" }}
+          values={["", "reconciled", "waiting", "unreconciled"]}
+          labels={{ "": "All", reconciled: "Reconciled", waiting: "Waiting", unreconciled: "Not yet" }}
           value={draft.reconciled || ""}
           onChange={(reconciled) => set({ reconciled: reconciled || undefined })}
         />
@@ -446,7 +450,7 @@ export function TransactionsScreen({ navigation, route }: any) {
                   <Pill
                     icon="checkmark-circle-outline"
                     tone="purple"
-                    label={filters.reconciled === "reconciled" ? "Reconciled" : "Not reconciled"}
+                    label={RECONCILED_FILTER_OPTIONS.find((option) => option.value === filters.reconciled)?.label ?? "Not reconciled"}
                   />
                 )}
                 {filters.reviewStatus && (
@@ -738,7 +742,7 @@ export function TransactionScreen({ navigation, route }: any) {
           {kind === "reimbursement" && <Pill tone="green" label="Reimbursement" />}
           {reimbursedBy.length > 0 && <Pill tone="green" label="Reimbursed" />}
           {t.metadata?.splitFromTransactionId && <Pill tone="amber" label="Split" />}
-          {!!t.entrySource && <EntrySourcePill entrySource={t.entrySource} reconciled={t.reconciled} />}
+          {!!t.entrySource && <EntrySourcePill entrySource={t.entrySource} reconciled={t.reconciled} statementStatus={t.statementStatus} />}
           {t.reviewStatus === "to_review" && <Pill tone="amber" label="To review" />}
           {isEstimated(t) && <Pill tone="amber" label="Estimated" />}
           {isAmountMissing(t) && <Pill tone="amber" label="No SGD amount" />}
@@ -853,7 +857,7 @@ export function TransactionScreen({ navigation, route }: any) {
                   ? t.reconciledAt
                     ? `Yes · ${fmtDate(t.reconciledAt)}`
                     : "Yes"
-                  : reconciledLabel(false)
+                  : [statementStatusLabel(t.statementStatus), statementStatusDetail(t.statementStatus)].filter(Boolean).join(" · ")
               }
             />
           )}

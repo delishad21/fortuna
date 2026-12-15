@@ -17,6 +17,7 @@ import {
   type CardSource,
 } from "@/components/analytics/parts";
 import type { WorkflowMode } from "@/lib/workflow";
+import { statementDay } from "@/lib/entrySource";
 import { cn } from "@/lib/utils";
 
 export type DailyOverviewData = {
@@ -52,7 +53,15 @@ export type DailyOverviewData = {
     toReview: number;
     autoCreatedAccounts: Array<{ id: string; name: string; transactionCount: number }>;
     uncategorizedCount: number;
+    /** Past-month entries on accounts with no statement imported yet. */
     unreconciledPastMonths: { count: number; months: Array<{ month: string; count: number }> };
+    /** Entries an imported statement should show but doesn't, by account and statement. */
+    notOnStatement?: {
+      count: number;
+      groups: Array<{ accountId: string; accountName: string; statementStart: string; statementClosing: string; count: number }>;
+    };
+    /** Statements past their expected closing (plus a grace period) and not imported yet. */
+    overdueStatements?: Array<{ accountId: string; accountName: string; expectedClosing: string; waiting: number; label: string }>;
     stagedImports: number;
     /** Foreign purchases with no SGD amount yet (left out of the totals) and with an estimated one. */
     sgdAmounts?: { missing: number; estimated: number };
@@ -213,6 +222,8 @@ function NeedsAttention({
 }) {
   const accounts = attention.autoCreatedAccounts;
   const unreconciled = attention.unreconciledPastMonths;
+  const notOnStatement = attention.notOnStatement ?? { count: 0, groups: [] };
+  const overdue = attention.overdueStatements ?? [];
   const sgdAmounts = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
   const rows = [
     attention.toReview > 0 && {
@@ -245,6 +256,21 @@ function NeedsAttention({
       helper: "Pick categories in the Review tab",
       onClick: onOpenReviewTab,
     },
+    notOnStatement.count > 0 && {
+      key: "not-on-statement",
+      title: `${plural(notOnStatement.count, "entry", "entries")} missing from their statement`,
+      helper: notOnStatement.groups
+        .slice(0, 3)
+        .map((group) => `${group.accountName}, closing ${statementDay(group.statementClosing)} (${group.count})`)
+        .join(", "),
+      href: "/transactions",
+    },
+    ...overdue.map((item) => ({
+      key: `overdue-${item.accountId}`,
+      title: item.label,
+      helper: `${plural(item.waiting, "entry", "entries")} waiting for it`,
+      href: "/imports",
+    })),
     unreconciled.count > 0 && {
       key: "unreconciled",
       title: `${plural(unreconciled.count, "entry", "entries")} from past months not on a statement`,

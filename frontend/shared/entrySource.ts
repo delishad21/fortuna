@@ -12,14 +12,58 @@ export const ENTRY_SOURCE_LABELS: Record<EntrySource, string> = {
 export const entrySourceLabel = (source: string | null | undefined) =>
   ENTRY_SOURCE_LABELS[source as EntrySource] ?? ENTRY_SOURCE_LABELS.manual;
 
-/** Filter values for the reconciled state; "all" sends no filter. */
-export type ReconciledFilter = "all" | "reconciled" | "unreconciled";
+/**
+ * Filter values for the statement state; "all" sends no filter. "waiting" is
+ * for a statement not issued yet; "unreconciled" is the rest of what no
+ * statement has confirmed.
+ */
+export type ReconciledFilter = "all" | "reconciled" | "waiting" | "unreconciled";
+
+export const RECONCILED_FILTER_OPTIONS: Array<{ value: ReconciledFilter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "reconciled", label: "Reconciled" },
+  { value: "waiting", label: "Waiting for statement" },
+  { value: "unreconciled", label: "Not reconciled" },
+];
+
+/** The data service's ?statement= filter. */
+export const statementParam = (
+  filter: ReconciledFilter | string | null | undefined,
+): "reconciled" | "waiting" | "unreconciled" | undefined =>
+  filter === "reconciled" || filter === "waiting" || filter === "unreconciled" ? filter : undefined;
 
 export const reconciledParam = (filter: ReconciledFilter | undefined) =>
   filter === "reconciled" ? true : filter === "unreconciled" ? false : undefined;
 
 export const reconciledLabel = (reconciled: boolean | null | undefined) =>
   reconciled ? "Reconciled" : "Not reconciled";
+
+/** Where an entry stands against its account's statements (the data service's statementStatus). */
+export type StatementStatus =
+  | { state: "reconciled" }
+  | { state: "waiting"; expectedClosing: string }
+  | { state: "missing"; statementStart: string; statementClosing: string }
+  | { state: "unreconciled" };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "21 Dec" from "2026-12-21". */
+export const statementDay = (value: string) => {
+  const [, month, day] = value.slice(0, 10).split("-").map(Number);
+  return month && day ? `${day} ${MONTHS[month - 1]}` : value;
+};
+
+/** "Reconciled", "Waiting for statement (closes ~21 Dec)" or "Not reconciled". */
+export const statementStatusLabel = (status: StatementStatus | null | undefined, reconciled?: boolean | null) => {
+  if (reconciled || status?.state === "reconciled") return "Reconciled";
+  if (status?.state === "waiting") return `Waiting for statement (closes ~${statementDay(status.expectedClosing)})`;
+  return "Not reconciled";
+};
+
+/** The line under it in an entry's detail, when there's more to say. */
+export const statementStatusDetail = (status: StatementStatus | null | undefined) =>
+  status?.state === "missing"
+    ? `Not on the statement closing ${statementDay(status.statementClosing)}, which covers its date`
+    : null;
 
 /** Assistant entries wait for review; everything else is saved as reviewed. */
 export const REVIEW_STATUSES = ["to_review", "reviewed"] as const;

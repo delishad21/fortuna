@@ -518,6 +518,11 @@ function AccountPanel({
               {account.identifiers.map((item) => item.identifier).join(", ")}
             </div>
           )}
+          {account.statementCycle && (
+            <div className="mt-1 truncate text-xs text-dark-5 dark:text-dark-6">
+              {account.statementCycle.label}
+            </div>
+          )}
         </div>
         {expanded ? (
           <ChevronDown className="h-4 w-4 text-dark-5 dark:text-dark-6" />

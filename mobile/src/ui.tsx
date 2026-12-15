@@ -30,7 +30,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { entrySourceLabel, reconciledLabel } from "../../frontend/shared/entrySource";
+import { entrySourceLabel, statementStatusLabel, type StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 
 const light = {
@@ -1457,13 +1457,28 @@ export function ListItem({
     </Pressable>
   );
 }
-/** A transaction's entry source, with a tick when a statement has reconciled it. */
-export function EntrySourcePill({ entrySource, reconciled }: { entrySource: string; reconciled?: boolean | null }) {
+/**
+ * A transaction's entry source, with a tick when a statement has reconciled
+ * it, or a clock while it waits for a statement not issued yet.
+ */
+export function EntrySourcePill({
+  entrySource,
+  reconciled,
+  statementStatus,
+}: {
+  entrySource: string;
+  reconciled?: boolean | null;
+  statementStatus?: StatementStatus | null;
+}) {
+  const waiting = !reconciled && statementStatus?.state === "waiting";
   return (
-    <View accessible accessibilityLabel={`${entrySourceLabel(entrySource)}, ${reconciledLabel(reconciled).toLowerCase()}`}>
+    <View
+      accessible
+      accessibilityLabel={`${entrySourceLabel(entrySource)}, ${statementStatusLabel(statementStatus, reconciled).toLowerCase()}`}
+    >
       <Pill
         label={entrySourceLabel(entrySource)}
-        icon={reconciled ? "checkmark-circle" : "ellipse-outline"}
+        icon={reconciled ? "checkmark-circle" : waiting ? "time-outline" : "ellipse-outline"}
         tone={reconciled ? "green" : "neutral"}
       />
     </View>
@@ -2263,7 +2278,7 @@ export function TransactionRow({
             {badges.slice(0, 2).map((b) => (
               <Pill key={b.label} label={b.label} tone={b.tone} />
             ))}
-            {!!source && <EntrySourcePill entrySource={item.entrySource} reconciled={item.reconciled} />}
+            {!!source && <EntrySourcePill entrySource={item.entrySource} reconciled={item.reconciled} statementStatus={item.statementStatus} />}
           </View>
         )}
       </View>

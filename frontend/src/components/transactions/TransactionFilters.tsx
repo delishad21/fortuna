@@ -12,6 +12,7 @@ import { monthOfRange, monthOptions, monthRange } from "@/lib/months";
 import {
   ENTRY_SOURCES,
   ENTRY_SOURCE_LABELS,
+  RECONCILED_FILTER_OPTIONS,
   type ReconciledFilter,
   type ReviewFilter,
 } from "@/lib/entrySource";
@@ -397,11 +398,7 @@ export function TransactionFilters({
                       onChange={(value) =>
                         updateFilter("reconciled", value as ReconciledFilter)
                       }
-                      options={[
-                        { value: "all", label: "All" },
-                        { value: "reconciled", label: "Reconciled" },
-                        { value: "unreconciled", label: "Not Reconciled" },
-                      ]}
+                      options={RECONCILED_FILTER_OPTIONS}
                       className="mt-1 w-full"
                       buttonClassName="w-full"
                     />

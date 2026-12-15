@@ -42,6 +42,7 @@ import { TransactionThumb } from "./images";
 import { useWorkflow } from "./workflow";
 import { localToday, WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
+import { statementDay } from "../../frontend/shared/entrySource";
 
 /** "2026-10" → "2026-11" */
 const nextMonth = (month: string) => {
@@ -386,6 +387,8 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
   const projectionChange = m.projected != null && previous.hasData ? m.projected - previous.spentTotal : null;
   const categories = (m.categories || []) as any[];
   const unreconciled = attention.unreconciledPastMonths;
+  const notOnStatement = attention.notOnStatement ?? { count: 0, groups: [] };
+  const overdue = attention.overdueStatements ?? [];
   const sgdAmounts = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
   const monthStart = `${m.month}-01`;
   const dayBefore = (() => {
@@ -445,6 +448,32 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
         onPress={onShowReview}
       />
     ),
+    notOnStatement.count > 0 && (
+      <ListItem
+        key="not-on-statement"
+        icon="document-text-outline"
+        tone="amber"
+        title="Missing from their statement"
+        subtitle={notOnStatement.groups
+          .slice(0, 3)
+          .map((group: any) => `${group.accountName}, closing ${statementDay(group.statementClosing)} (${group.count})`)
+          .join(", ")}
+        value={String(notOnStatement.count)}
+        chevron
+        onPress={() => navigation.navigate("Transactions", { filters: { reconciled: "unreconciled" } })}
+      />
+    ),
+    ...overdue.map((item: any) => (
+      <ListItem
+        key={`overdue-${item.accountId}`}
+        icon="time-outline"
+        tone="amber"
+        title={item.label}
+        subtitle={`${item.waiting} ${item.waiting === 1 ? "entry" : "entries"} waiting for it`}
+        chevron
+        onPress={() => navigation.navigate("Import")}
+      />
+    )),
     unreconciled.count > 0 && (
       <ListItem
         key="unreconciled"
