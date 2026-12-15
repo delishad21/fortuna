@@ -26,6 +26,8 @@ export interface ImportRule {
   /** Saved rules also carry where they came from, their scope, examples and hit stats; new ones don't yet. */
   origin?: PublicRule["origin"];
   reason?: string | null;
+  accountId?: string | null;
+  cardId?: string | null;
   account?: PublicRule["account"];
   card?: PublicRule["card"];
   exampleTransactionIds?: string[];
@@ -33,6 +35,7 @@ export interface ImportRule {
   hitCount?: number;
   lastHitAt?: string | null;
   undoneAt?: string | null;
+  acknowledgedAt?: string | null;
 }
 
 export interface ImportRulePayload {
@@ -48,6 +51,9 @@ export interface ImportRulePayload {
   setCategoryName?: string | null;
   markInternal?: boolean;
   sortOrder?: number;
+  /** Scope to an account (any source) or one of its cards. */
+  accountId?: string | null;
+  cardId?: string | null;
   amountMin?: number | null;
   amountMax?: number | null;
 }

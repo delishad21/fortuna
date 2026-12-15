@@ -84,38 +84,8 @@ export function CategoriesSettingsScreen({ navigation }: any) {
   );
 }
 
-/** Settings › Rules & AI. */
-export function RulesSettingsScreen({ navigation }: any) {
-  const user = useResource("getCurrentUser");
-  const patterns = useResource("getClassificationPatterns");
-  const u = user.data;
-  return (
-    <Screen>
-      <Group>
-        <ListItem
-          icon="book-outline"
-          title="Classification instructions"
-          subtitle="How you want things classified, for Fortuna's chat and your assistants"
-          onPress={() => navigation.navigate("Instructions")}
-        />
-        <ListItem icon="git-branch-outline" title="Import rules" onPress={() => navigation.navigate("Manage", { kind: "rules" })} />
-        <ListItem
-          icon="bulb-outline"
-          title="Learned rules"
-          subtitle={patterns.data ? `${patterns.data.length} learned · ${patterns.data.filter((p: any) => p.status === "auto_apply").length} auto-apply` : "Patterns learned from your labels"}
-          onPress={() => navigation.navigate("Patterns")}
-        />
-        <ListItem
-          icon="sparkles-outline"
-          title="Auto-labeling"
-          subtitle={u ? (u.autoLabelEnabled ? `Auto-apply at ${Math.round(u.autoLabelThreshold * 100)}% confidence` : "Suggestions only") : undefined}
-          onPress={() => navigation.navigate("AutoLabel")}
-        />
-        <ListItem icon="chatbubbles-outline" title="AI connection" onPress={() => navigation.navigate("AIConnection")} />
-      </Group>
-    </Screen>
-  );
-}
+/** Settings › Rules & AI lives in rules.tsx. */
+export { RulesSettingsScreen } from "./rules";
 
 /** Settings › Connections: the services Fortuna reads entries from. */
 export function ConnectionsSettingsScreen({ navigation }: any) {

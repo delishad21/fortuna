@@ -31,6 +31,7 @@ import { SourcesScreen } from "./src/sources";
 import { EmailScreen } from "./src/email";
 import { SimplyGoScreen } from "./src/simplygo";
 import { InstructionsScreen } from "./src/instructions";
+import { LearnedScreen, RuleEditorScreen } from "./src/rules";
 import {
   TransactionsScreen,
   TransactionScreen,
@@ -66,11 +67,9 @@ import {
   ProfileScreen,
   PasswordScreen,
   WorkflowScreen,
-  AutoLabelScreen,
   SpendingTotalsScreen,
   ManageScreen,
   ManageEditorScreen,
-  PatternsScreen,
   TokensScreen,
 } from "./src/settings";
 import {
@@ -302,7 +301,6 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Profile: [ProfileScreen, "Profile"],
   Password: [PasswordScreen, "Password"],
   Workflow: [WorkflowScreen, "How you use Fortuna"],
-  AutoLabel: [AutoLabelScreen, "Auto-labeling"],
   SpendingTotals: [SpendingTotalsScreen, "Spending totals"],
   Accounts: [AccountsScreen, "Accounts"],
   Account: [AccountScreen, "Account"],
@@ -312,7 +310,8 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Instructions: [InstructionsScreen, "Instructions"],
   Manage: [ManageScreen, "Organize"],
   ManageEditor: [ManageEditorScreen, "Edit"],
-  Patterns: [PatternsScreen, "Learned rules"],
+  Patterns: [LearnedScreen, "Learned"],
+  RuleEditor: [RuleEditorScreen, "Rule"],
   Tokens: [TokensScreen, "Tokens & sessions"],
 };
 function Navigation() {

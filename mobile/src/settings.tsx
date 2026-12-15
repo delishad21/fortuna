@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Platform, Pressable, RefreshControl, Switch, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, useResource } from "./api";
@@ -8,7 +8,6 @@ import {
   BRAND,
   Button,
   Card,
-  Chips,
   confirm,
   Empty,
   Field,
@@ -16,22 +15,17 @@ import {
   Form,
   Group,
   Heading,
-  humanize,
   IconBubble,
   Input,
   ListItem,
-  money,
   MultiSelect,
   notice,
   Pill,
-  plural,
   Screen,
   Section,
   Choice,
   Segmented,
   Sheet,
-  Stat,
-  StatGrid,
   State,
   styles,
   toast,
@@ -39,10 +33,8 @@ import {
   Txt,
   useTheme,
 } from "./ui";
-import { accountDisplay } from "../../frontend/shared/accounts";
 import { CATEGORY_ICONS, categoryIconKey, categoryIonicon } from "../../frontend/shared/categoryIcons";
 import { WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
-import { ruleOriginLabel, ruleScopeText } from "../../frontend/shared/reviewTypes";
 import { useWorkflow } from "./workflow";
 
 const SCOPES = [
@@ -171,75 +163,6 @@ export function WorkflowScreen() {
     </Screen>
   );
 }
-/** Settings › Rules & AI › Auto-labeling: auto-apply learned suggestions, and the PayLah switch. */
-export function AutoLabelScreen() {
-  const { call } = useApi();
-  const user = useResource("getCurrentUser");
-  const paylah = useResource("getPaylahInternalPreferenceState");
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [threshold, setThreshold] = useState("");
-  useEffect(() => {
-    if (user.data && enabled === null) {
-      setEnabled(user.data.autoLabelEnabled);
-      setThreshold(String(user.data.autoLabelThreshold));
-    }
-  }, [user.data, enabled]);
-  return (
-    <Screen>
-      <Heading title="Auto-labeling" />
-      <State {...user} />
-      {user.data && (
-        <Section title="Auto-labeling" hint="Fortuna suggests labels and categories from patterns it has learned. Auto-apply fills them in when it's confident enough.">
-          <Card>
-            <View style={styles.between}>
-              <Txt style={{ flex: 1 }}>Automatically apply suggestions</Txt>
-              <Switch accessibilityLabel="Automatically apply suggestions" value={!!enabled} onValueChange={setEnabled} />
-            </View>
-            <Input label="Minimum confidence (0 to 1)" value={threshold} keyboardType="decimal-pad" onChangeText={setThreshold} />
-            <Chips values={["0.5", "0.7", "0.8", "0.9"]} value={threshold} onChange={setThreshold} />
-            <Button
-              title="Save auto-labeling"
-              compact
-              onPress={() => {
-                const n = Number(threshold);
-                if (!(n >= 0 && n <= 1)) return notice(new Error("Confidence must be between 0 and 1"));
-                void call("updateAutoLabelSettings", !!enabled, n)
-                  .then(() => toast("Auto-labeling saved"))
-                  .catch(notice);
-              }}
-            />
-          </Card>
-        </Section>
-      )}
-      {paylah.data && (
-        <Section title="PayLah">
-          <Card>
-            <View style={styles.between}>
-              <View style={{ flex: 1 }}>
-                <Txt>Treat PayLah transfers as internal</Txt>
-                <Txt muted size={12}>
-                  Turning this on also updates earlier DBS statements.
-                </Txt>
-              </View>
-              <Switch
-                accessibilityLabel="Treat PayLah transfers as internal"
-                value={!!paylah.data.enabled}
-                onValueChange={(v) =>
-                  void call("setPaylahInternalPreference", v)
-                    .then((r: any) => {
-                      toast(v && r?.updatedCount ? `Marked ${r.updatedCount} earlier rows internal` : "PayLah preference saved");
-                      return paylah.reload();
-                    })
-                    .catch(notice)
-                }
-              />
-            </View>
-          </Card>
-        </Section>
-      )}
-    </Screen>
-  );
-}
 /** Settings › Categories › Spending totals: categories analytics leaves out, and reimbursable spending. */
 export function SpendingTotalsScreen() {
   const { call } = useApi();
@@ -302,113 +225,14 @@ export function SpendingTotalsScreen() {
     </Screen>
   );
 }
-/** An import rule: what it matches and sets, where it came from, how often it's used, and an on/off switch. */
-function RuleRow({ rule, onOpen, onChanged }: { rule: any; onOpen: () => void; onChanged: () => Promise<any> | void }) {
-  const { call } = useApi();
-  const [showExamples, setShowExamples] = useState(false);
-  const examples: any[] = rule.examples || [];
-  const scope = ruleScopeText(rule);
-  const used = rule.hitCount
-    ? `Used ${plural(rule.hitCount, "time")}${rule.lastHitAt ? `, last on ${fmtDate(rule.lastHitAt)}` : ""}`
-    : null;
-  return (
-    <View>
-      <ListItem
-        icon={rule.markInternal ? "swap-horizontal-outline" : "git-branch-outline"}
-        tone={rule.enabled ? "purple" : "neutral"}
-        title={rule.name}
-        subtitle={
-          <View style={{ gap: 2 }}>
-            <Txt muted size={13} numberOfLines={2}>
-              {`${rule.matchType === "always" ? "Always" : `“${rule.matchValue}”`} → ${[
-                rule.setLabel && `label ${rule.setLabel}`,
-                rule.setCategoryName,
-                rule.markInternal && "internal",
-              ]
-                .filter(Boolean)
-                .join(", ") || "no change"}${rule.parserId ? ` · ${rule.parserId}` : ""}`}
-            </Txt>
-            <Txt muted size={12}>
-              {[ruleOriginLabel(rule.origin), scope].filter(Boolean).join(" · ")}
-            </Txt>
-            {!!rule.reason && (
-              <Txt muted size={12} numberOfLines={3}>
-                {rule.reason}
-              </Txt>
-            )}
-            {!!used && (
-              <Txt muted size={12}>
-                {used}
-              </Txt>
-            )}
-          </View>
-        }
-        right={
-          <View style={[styles.row, { gap: 6 }]}>
-            {!!rule.undoneAt && <Pill label="Undone" tone="amber" />}
-            <Switch
-              accessibilityLabel={`${rule.name} on`}
-              value={!!rule.enabled}
-              onValueChange={(enabled) =>
-                void call("updateImportRule", rule.id, { enabled })
-                  .then(() => {
-                    toast(enabled ? "Rule on" : "Rule off");
-                    return onChanged();
-                  })
-                  .catch(notice)
-              }
-            />
-          </View>
-        }
-        onPress={onOpen}
-      />
-      {examples.length > 0 && (
-        <View style={{ paddingLeft: 46, paddingRight: 14, paddingBottom: 10, gap: 4 }}>
-          <Button
-            title={showExamples ? "Hide examples" : plural(examples.length, "example")}
-            compact
-            ghost
-            style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
-            onPress={() => setShowExamples(!showExamples)}
-          />
-          {showExamples &&
-            examples.map((e) => (
-              <View key={e.id} style={[styles.between, { gap: 8 }]}>
-                <Txt size={13} numberOfLines={1} style={{ flex: 1 }}>
-                  {fmtDate(e.date, false)} · {e.label || e.description}
-                  {e.category ? ` · ${e.category}` : ""}
-                </Txt>
-                <Txt mono size={13} muted>
-                  {e.amountIn ? `+${money(e.amountIn)}` : `-${money(e.amountOut || 0)}`}
-                </Txt>
-              </View>
-            ))}
-        </View>
-      )}
-    </View>
-  );
-}
 const configs: Record<string, { title: string; get: string; noun: string; subtitle: string }> = {
   categories: { title: "Categories", get: "getCategories", noun: "category", subtitle: "Regular categories also appear on trips. Trip-only categories stay off the main ledger." },
-  rules: { title: "Import rules", get: "getImportRules", noun: "rule", subtitle: "Applied in priority order to rows as statements import." },
 };
 export function ManageScreen({ route, navigation }: any) {
   const { kind } = route.params;
   const config = configs[kind];
-  const { call } = useApi();
   const result = useResource(config.get, ...(kind === "categories" ? [{ scope: "management" }] : []));
-  const [bootstrapped, setBootstrapped] = useState(false);
-  useEffect(() => {
-    if (kind !== "rules" || bootstrapped) return;
-    setBootstrapped(true);
-    void call("bootstrapDefaultImportRules")
-      .then(() => result.reload())
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind]);
-  const rows = [...(result.data || [])].sort((a: any, b: any) =>
-    kind === "rules" ? Number(a.sortOrder) - Number(b.sortOrder) : 0,
-  );
+  const rows: any[] = result.data || [];
   return (
     <Screen refreshControl={<RefreshControl refreshing={result.loading && !!result.data} onRefresh={result.reload} />}>
       <Heading
@@ -423,24 +247,15 @@ export function ManageScreen({ route, navigation }: any) {
         </Card>
       )}
       <Group>
-        {rows.map((item: any) =>
-          kind === "categories" ? (
-            <ListItem
-              key={item.id}
-              left={<IconBubble icon={categoryIonicon(item)} color={item.color} size={32} />}
-              title={item.name}
-              right={item.tripOnly ? <Pill label="Trip" tone="blue" /> : undefined}
-              onPress={() => navigation.navigate("ManageEditor", { kind, item })}
-            />
-          ) : (
-            <RuleRow
-              key={item.id}
-              rule={item}
-              onOpen={() => navigation.navigate("ManageEditor", { kind, item })}
-              onChanged={result.reload}
-            />
-          ),
-        )}
+        {rows.map((item: any) => (
+          <ListItem
+            key={item.id}
+            left={<IconBubble icon={categoryIonicon(item)} color={item.color} size={32} />}
+            title={item.name}
+            right={item.tripOnly ? <Pill label="Trip" tone="blue" /> : undefined}
+            onPress={() => navigation.navigate("ManageEditor", { kind, item })}
+          />
+        ))}
       </Group>
     </Screen>
   );
@@ -449,9 +264,6 @@ export function ManageEditorScreen({ route, navigation }: any) {
   const { kind, item } = route.params;
   const { call } = useApi();
   const cats = useResource("getCategories", { scope: kind === "categories" ? "management" : "main" });
-  const parsers = useResource(kind === "rules" ? "getAvailableParsers" : "", "bank");
-  const accounts = useResource(kind === "rules" ? "getAccountNumbers" : "");
-  const parserRows = Array.isArray(parsers.data) ? parsers.data : parsers.data?.parsers || [];
   const [tripOnly, setTripOnly] = useState(Boolean(item?.tripOnly));
   const [target, setTarget] = useState("");
   const needsMove = kind === "categories" && item?.inUse;
@@ -460,46 +272,14 @@ export function ManageEditorScreen({ route, navigation }: any) {
       { key: "name", label: "Name", required: true },
       { key: "color", label: "Color", type: "color", required: true },
     ],
-    rules: [
-      { key: "name", label: "Rule name", required: true },
-      {
-        key: "parserId",
-        label: "Parser",
-        options: [{ label: "All parsers", value: null }, ...parserRows.map((p: any) => ({ label: p.name || p.id, value: p.id }))],
-      },
-      {
-        key: "accountIdentifier",
-        label: "Account",
-        options: [{ label: "All accounts", value: null }, ...(accounts.data || []).map((a: any) => ({ label: accountDisplay(a), value: a.accountIdentifier }))],
-      },
-      {
-        key: "matchType",
-        label: "When to apply",
-        options: [
-          { label: "Description contains", value: "description_contains" },
-          { label: "Always", value: "always" },
-        ],
-      },
-      { key: "matchValue", label: "Description text" },
-      { key: "caseSensitive", label: "Case sensitive", type: "boolean" },
-      { key: "setLabel", label: "Set label" },
-      {
-        key: "setCategoryName",
-        label: "Set category",
-        options: [{ label: "Keep category", value: null }, ...(cats.data || []).map((c: any) => ({ label: c.name, value: c.name, color: c.color }))],
-      },
-      { key: "markInternal", label: "Mark as internal transfer", type: "boolean" },
-      { key: "enabled", label: "Enabled", type: "boolean" },
-      { key: "sortOrder", label: "Priority (lower runs first)", type: "number" },
-    ],
     patterns: [
       {
         key: "status",
         label: "Status",
         options: [
-          { label: "Auto-apply", value: "auto_apply" },
-          { label: "Disabled", value: "disabled" },
-          { label: "Unresolved", value: "unresolved" },
+          { label: "Used automatically", value: "auto_apply" },
+          { label: "Not used", value: "disabled" },
+          { label: "Not trusted: no clear answer", value: "unresolved" },
         ],
       },
       { key: "label", label: "Label" },
@@ -512,11 +292,11 @@ export function ManageEditorScreen({ route, navigation }: any) {
     ],
   };
   const fields = fieldMap[kind];
-  const defaults: any = { color: "#5750F1", enabled: true, matchType: "description_contains", caseSensitive: false, markInternal: false, sortOrder: 0 };
+  const defaults: any = { color: "#5750F1", markInternal: false };
   const initial = Object.fromEntries(fields.map((f) => [f.key, item?.[f.key] ?? defaults[f.key] ?? ""]));
   const [icon, setIcon] = useState<string | null>(kind === "categories" && item ? categoryIconKey(item) : null);
   const [color, setColor] = useState<string>(initial.color || BRAND);
-  const noun = kind === "categories" ? "category" : kind === "rules" ? "rule" : "learned rule";
+  const noun = kind === "categories" ? "category" : "learned pattern";
   return (
     <Screen>
       <Heading title={`${item ? "Edit" : "New"} ${noun}`} subtitle={kind === "patterns" ? `“${item.patternValue}”` : tripOnly ? "Only shown on trips." : undefined} />
@@ -527,15 +307,11 @@ export function ManageEditorScreen({ route, navigation }: any) {
           onChange={kind === "categories" ? (v) => setColor(v.color) : undefined}
           onSave={async (v) => {
             if (v.color && !/^#[\da-f]{6}$/i.test(v.color)) throw new Error("Use a six-digit hex color, such as #5750F1");
-            if (kind === "rules" && v.matchType === "description_contains" && !String(v.matchValue || "").trim())
-              throw new Error("Enter the description text to match");
             if (kind === "categories")
               await call(
                 item ? "updateCategory" : "createCategory",
                 ...(item ? [item.id, v.name, v.color, icon] : [v.name, v.color, icon, tripOnly]),
               );
-            else if (kind === "rules")
-              await call(item ? "updateImportRule" : "createImportRule", ...(item ? [item.id, v] : [v]));
             else await call("updateClassificationPattern", item.id, v);
             toast(`${noun[0].toUpperCase()}${noun.slice(1)} saved`);
             navigation.goBack();
@@ -565,7 +341,7 @@ export function ManageEditorScreen({ route, navigation }: any) {
           icon="trash-outline"
           onPress={() =>
             confirm(`Delete this ${noun}?`, needsMove ? "Move its entries to the selected category and delete it?" : "This cannot be undone.", async () => {
-              await call(kind === "categories" ? "deleteCategory" : "deleteImportRule", item.id, ...(needsMove ? [target] : []));
+              await call("deleteCategory", item.id, ...(needsMove ? [target] : []));
               toast(`${noun[0].toUpperCase()}${noun.slice(1)} deleted`);
               navigation.goBack();
             }, "Delete")
@@ -614,100 +390,6 @@ function IconPicker({ value, color, onChange }: { value: string | null; color: s
         })}
       </View>
     </View>
-  );
-}
-const STATUS_TONE: Record<string, any> = { auto_apply: "green", disabled: "neutral", unresolved: "amber" };
-export function PatternsScreen({ navigation }: any) {
-  const { call } = useApi();
-  const patterns = useResource("getClassificationPatterns");
-  const applied = useResource("getAppliedClassificationSummary");
-  const cats = useResource("getCategories", { scope: "settings" });
-  const [filter, setFilter] = useState("All");
-  const all: any[] = patterns.data || [];
-  const groups: Record<string, any[]> = {
-    All: all,
-    "Auto-apply": all.filter((p) => p.status === "auto_apply"),
-    Disabled: all.filter((p) => p.status === "disabled"),
-    Unresolved: all.filter((p) => p.status === "unresolved"),
-    Ambiguous: all.filter((p) => p.status !== "unresolved" && p.conflictCount > 0),
-  };
-  const catName = (id: string) => (cats.data || []).find((c: any) => c.id === id)?.name;
-  const setStatus = (p: any, status: string) =>
-    void call("updateClassificationPattern", p.id, { status })
-      .then(() => {
-        toast(status === "auto_apply" ? "Auto-apply on" : "Rule disabled");
-        return patterns.reload();
-      })
-      .catch(notice);
-  return (
-    <Screen refreshControl={<RefreshControl refreshing={patterns.loading && !!patterns.data} onRefresh={patterns.reload} />}>
-      <Heading
-        title="Learned rules"
-        right={
-          <ActionMenu
-            actions={[
-              {
-                label: "Rebuild from my transactions",
-                icon: "refresh",
-                onPress: () =>
-                  confirm("Rebuild learned rules?", "Learn classification patterns again from your existing transactions.", async () => {
-                    const r = await call("rebuildClassificationPatterns");
-                    toast(`Rebuilt ${r?.rebuiltCount ?? ""} rules`.replace("  ", " "));
-                    await patterns.reload();
-                  }),
-              },
-            ]}
-          />
-        }
-      />
-      <StatGrid>
-        <Stat label="Learned" value={String(all.length)} />
-        <Stat tone="green" label="Auto-apply" value={String(groups["Auto-apply"].length)} />
-        <Stat tone="neutral" label="Disabled" value={String(groups.Disabled.length)} />
-        <Stat tone="amber" label="Unresolved" value={String(groups.Unresolved.length)} />
-      </StatGrid>
-      <Chips values={Object.keys(groups)} value={filter} onChange={setFilter} counts={Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length]))} />
-      <State {...patterns} />
-      {patterns.data && groups[filter].length === 0 && (
-        <Card>
-          <Empty icon="bulb-outline" title="Nothing here" message="Label a few transactions, then rebuild to learn rules." />
-        </Card>
-      )}
-      {groups[filter].map((p: any) => {
-        const outcome = [p.label, catName(p.categoryId) || p.category?.name, p.markInternal && "Internal"].filter(Boolean).join(" · ");
-        return (
-          <Card key={p.id} style={{ gap: 8 }}>
-            <View style={styles.between}>
-              <Txt bold numberOfLines={1} style={{ flex: 1 }}>
-                {p.patternValue}
-              </Txt>
-              <Pill label={humanize(p.status)} tone={STATUS_TONE[p.status]} />
-            </View>
-            <Txt muted size={12}>
-              {humanize(p.patternType)} · {p.parserId || "any parser"} · {p.direction === "in" ? "money in" : p.direction === "out" ? "money out" : "either"}
-            </Txt>
-            <Txt size={14}>→ {outcome || "No outcome yet"}</Txt>
-            <Txt muted size={12}>
-              {Math.round(Number(p.confidence) * 100)}% confident · {p.supportCount} seen{p.conflictCount ? ` · ${p.conflictCount} conflicts` : ""} · {p.appliedCount} applied
-            </Txt>
-            <View style={styles.row}>
-              {p.status !== "auto_apply" && <Button title="Auto-apply" compact secondary icon="flash-outline" style={{ flex: 1 }} onPress={() => setStatus(p, "auto_apply")} />}
-              {p.status !== "disabled" && <Button title="Disable" compact secondary icon="pause-outline" style={{ flex: 1 }} onPress={() => setStatus(p, "disabled")} />}
-              <Button title="Edit" compact ghost icon="create-outline" style={{ flex: 1 }} onPress={() => navigation.navigate("ManageEditor", { kind: "patterns", item: p })} />
-            </View>
-          </Card>
-        );
-      })}
-      {applied.data?.length > 0 && (
-        <Section title="Recently applied">
-          <Group>
-            {applied.data.map((a: any) => (
-              <ListItem key={a.id} icon="checkmark-done-outline" tone="green" title={a.name} subtitle={a.exampleDescription} value={`${a.appliedCount}×`} />
-            ))}
-          </Group>
-        </Section>
-      )}
-    </Screen>
   );
 }
 export function TokensScreen() {
