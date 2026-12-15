@@ -115,6 +115,17 @@ def test_reads_wrapped_legs(monkeypatch):
     assert not any("parseWarning" in r["metadata"] for r in rows)
 
 
+def test_reads_the_printed_statement_period(monkeypatch):
+    rows = _parse_pages(monkeypatch, [PAGE_1, PAGE_2])
+
+    assert {(r["metadata"]["statementPeriodStart"], r["metadata"]["statementPeriodEnd"]) for r in rows} == {
+        ("2026-10-01", "2026-10-31")
+    }
+    # Without the period line the rows say nothing about it (Fortuna takes the calendar month).
+    rows = _parse_pages(monkeypatch, [PAGE_1.replace("01 Oct 2026 - 31 Oct 2026\n", "")])
+    assert not any("statementPeriodStart" in r["metadata"] for r in rows)
+
+
 def test_flags_legs_that_do_not_add_up(monkeypatch):
     page = PAGE_1.replace("09:24 AM - 09:31 AM Bus 222 Bedok Int - Bedok $ 0.60", "")
     rows = _parse_pages(monkeypatch, [page])

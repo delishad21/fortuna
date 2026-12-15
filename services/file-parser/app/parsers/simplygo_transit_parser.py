@@ -50,6 +50,8 @@ FURNITURE = re.compile(
     r"|[A-Za-z]+\s+\d{4}\s+Transit Statement)$",
     re.I,
 )
+# The statement's period, printed under its title: "01 Oct 2026 - 31 Oct 2026".
+PERIOD = re.compile(r"^(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\s+-\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})$")
 ACCOUNT = "SimplyGo"
 
 
@@ -76,6 +78,7 @@ def _with_route_start(time_line, route_start):
 def parse(content):
     journeys = []
     totals = []
+    period = None
     current = None
     leg = None  # the open leg's lines
     route_start = []  # lines above a time line that belong to its leg
@@ -96,6 +99,8 @@ def parse(content):
             # headings is the page's letterhead (name, card), not a leg.
             end_leg()
             lines = [" ".join(raw.split()) for raw in (page.extract_text() or "").splitlines()]
+            if period is None:
+                period = _period(lines)
             heading = next((i for i, line in enumerate(lines) if COLUMN_HEADINGS.match(line)), -1)
             for line in lines[heading + 1:]:
                 if not line:
@@ -163,12 +168,30 @@ def parse(content):
         raise ValueError("No SimplyGo journeys found")
 
     transactions = [_transaction(journey) for journey in journeys]
+    if period:
+        for transaction in transactions:
+            transaction["metadata"]["statementPeriodStart"], transaction["metadata"]["statementPeriodEnd"] = period
     warning = _total_warning(journeys, totals)
     if warning:
         for transaction in transactions:
             metadata = transaction["metadata"]
             metadata["parseWarning"] = " ".join(filter(None, [metadata.get("parseWarning"), warning]))
     return transactions
+
+
+def _period(lines):
+    """The printed statement period as ISO dates, or None."""
+    for line in lines:
+        match = PERIOD.match(line)
+        if not match:
+            continue
+        try:
+            start, end = (datetime.strptime(text, "%d %b %Y").date() for text in match.groups())
+        except ValueError:
+            continue
+        if start <= end:
+            return start.isoformat(), end.isoformat()
+    return None
 
 
 def _transaction(journey):

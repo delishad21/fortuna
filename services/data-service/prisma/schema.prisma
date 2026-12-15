@@ -98,6 +98,7 @@ model User {
   simplygoCards SimplyGoCard[]
   simplygoLegs SimplyGoLeg[]
   simplygoEntries SimplyGoEntry[]
+  statementPeriods StatementPeriod[]
   chatConversations ChatConversation[]
   classificationInstructions ClassificationInstruction[]
   reimbursementLinks ReimbursementLink[]
@@ -453,10 +454,47 @@ model FinancialAccount {
   sources      TransactionSource[]
   instructions ClassificationInstruction[]
   importRules  ImportRule[]
+  statementPeriods StatementPeriod[]
 
   @@index([userId])
   @@index([userId, autoCreated])
   @@map("financial_accounts")
+}
+
+// One imported statement of one account: the period it covers, as printed
+// when its parser could read it, else from its statement date and the dates
+// of its rows. An account's statement cycle (statements/statement-cycles.ts)
+// is worked out from these: the usual closing day, the next closing expected,
+// and which logged entries are still waiting for a statement.
+model StatementPeriod {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  accountId      String    @map("account_id")
+  /// The period printed on the statement, when the parser read it.
+  periodStart    DateTime? @map("period_start") @db.Date
+  periodEnd      DateTime? @map("period_end") @db.Date
+  /// The statement date printed on it (for cards, the closing date).
+  statementDate  DateTime? @map("statement_date") @db.Date
+  /// The last day it covers: periodEnd, else statementDate, else its last row's date.
+  closingDate    DateTime  @map("closing_date") @db.Date
+  /// Where closingDate came from: printed_period | statement_date | rows.
+  basis          String
+  firstRowDate   DateTime? @map("first_row_date") @db.Date
+  lastRowDate    DateTime? @map("last_row_date") @db.Date
+  rowCount       Int       @default(0) @map("row_count")
+  importBatchId  String?   @map("import_batch_id")
+  draftId        String?   @map("draft_id")
+  sourceFilename String?   @map("source_filename")
+  parserId       String?   @map("parser_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account FinancialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, closingDate])
+  @@index([userId, accountId, closingDate])
+  @@map("statement_periods")
 }
 
 // A physical or virtual card on an account, matched by its last 4 digits

@@ -26,6 +26,7 @@ import {
 import { transactionKey } from "../reimbursements/links.core";
 import { TripRepository } from "../trips/trips.repository";
 import { knownAmountPatch, refreshEstimates, rowOriginal } from "../transactions/foreign-amounts";
+import { draftStatementSpans } from "../statements/statement-periods.service";
 import {
   buildReconcilePlan,
   isTransitRow,
@@ -169,7 +170,11 @@ export async function loadReconcilePlan(
   if (draft.mode !== "main" || CLOSED.includes(draft.status) || !draft.rows.length) return null;
   const rows = await reconcileRows(db, userId, draft);
   const overrides = readOverrides(draft.reconcileOverrides);
-  const periods = statementPeriods(rows);
+  // The statement's own period (printed, or from its statement date and the
+  // account's previous statement), so an entry from just before it closed is
+  // looked for on this statement and on the next.
+  const printed = await draftStatementSpans(db, userId, rows.filter((row) => row.selected));
+  const periods = statementPeriods(rows, printed);
   const manualIds = [
     ...new Set(Object.values(overrides.rows || {}).filter((id): id is string => typeof id === "string")),
   ];
@@ -233,7 +238,7 @@ export async function loadReconcilePlan(
   });
   const accountNames = Object.fromEntries(accounts.map((account) => [account.id, account.name]));
   const elsewhere = await findElsewhere(db, userId, entries, periods);
-  return buildReconcilePlan({ rows, entries, overrides, elsewhere, accountNames });
+  return buildReconcilePlan({ rows, entries, overrides, elsewhere, accountNames, printed });
 }
 
 /**

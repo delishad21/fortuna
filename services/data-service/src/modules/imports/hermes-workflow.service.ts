@@ -33,6 +33,7 @@ import {
   validateDraftLinks,
 } from "../reimbursements/links.service";
 import { LinkError } from "../reimbursements/links.core";
+import { recordStatementPeriods } from "../statements/statement-periods.service";
 import {
   ReconcileError,
   applyReconcilePlan,
@@ -2111,10 +2112,21 @@ export class HermesWorkflowService {
               rowToTransaction.set(draft.rows[createIndices[position]].id, transactionId),
             );
             let reconciled: Record<string, unknown> | undefined;
+            const accountRows = await reconcileRows(tx, userId, draft);
+            // The period the statement covers, per account, for its account's statement cycle.
+            await recordStatementPeriods(
+              tx,
+              userId,
+              accountRows.filter((row) => row.selected),
+              {
+                importBatchId: committed.batchId || null,
+                draftId: draft.id,
+                sourceFilename: draft.sourceFilename,
+                parserId: draft.parserId,
+              },
+            );
             if (plan) {
-              const accounts = new Map(
-                (await reconcileRows(tx, userId, draft)).map((row) => [row.rowId, row.accountId]),
-              );
+              const accounts = new Map(accountRows.map((row) => [row.rowId, row.accountId]));
               const payloadById = new Map(draft.rows.map((row, index) => [row.id, rows[index]]));
               try {
                 const applied = await applyReconcilePlan(tx, userId, plan, {

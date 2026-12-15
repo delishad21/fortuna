@@ -169,7 +169,7 @@ export type ReconcileLeftover = {
 };
 
 export type ReconcilePlan = {
-  accounts: Array<{ accountId: string; from: string; to: string; logged: number }>;
+  accounts: Array<{ accountId: string; from: string; to: string; rowsFrom?: string; logged: number }>;
   matched: ReconcileMatch[];
   gaps: ReconcileGap[];
   leftovers: ReconcileLeftover[];
@@ -229,9 +229,26 @@ export function summarizeEntry(entry: ReconcileEntry): EntrySummary {
   };
 }
 
-/** The period each account's selected rows cover. */
-export function statementPeriods(rows: ReconcileRow[]) {
-  const periods = new Map<string, { from: string; to: string }>();
+export type StatementPeriod = {
+  /** The first day the statement covers. */
+  from: string;
+  /** Its closing date (or its last row, when that is later). */
+  to: string;
+  /** Its earliest row, when before `from`: a purchase from the previous period that posted in this one. */
+  rowsFrom?: string;
+};
+
+/**
+ * The period each account's selected rows cover: the statement's own period
+ * when it is known (`printed`: printed, or worked out from its statement date
+ * and the previous statement, see statements/statement-cycles.ts), else from
+ * its first row to its last.
+ */
+export function statementPeriods(
+  rows: ReconcileRow[],
+  printed?: Map<string, { start: string; closing: string }>,
+) {
+  const periods = new Map<string, StatementPeriod>();
   for (const row of rows) {
     if (!row.selected || !row.accountId || !day(row.date)) continue;
     const current = periods.get(row.accountId);
@@ -242,12 +259,25 @@ export function statementPeriods(rows: ReconcileRow[]) {
       if (date > current.to) current.to = date;
     }
   }
+  for (const [accountId, period] of periods) {
+    const known = printed?.get(accountId);
+    if (!known) continue;
+    const rowsFrom = period.from;
+    period.from = known.start;
+    if (known.closing > period.to) period.to = known.closing;
+    if (rowsFrom < period.from) period.rowsFrom = rowsFrom;
+  }
   return periods;
 }
 
-/** The dates logged entries are looked up in: a purchase may post on the statement up to the lag later. */
-export function matchingWindow(period: { from: string; to: string }) {
-  return { from: addDays(period.from, -RECONCILE_LAG_DAYS), to: addDays(period.to, 1) };
+/**
+ * The dates logged entries are looked up in: the statement's period, from up
+ * to the lag before it (a purchase posts on the statement up to the lag after
+ * it was made, so one made just before the period opened can be on it).
+ */
+export function matchingWindow(period: StatementPeriod) {
+  const from = period.rowsFrom && period.rowsFrom < period.from ? period.rowsFrom : period.from;
+  return { from: addDays(from, -RECONCILE_LAG_DAYS), to: addDays(period.to, 1) };
 }
 
 const rowSide = (row: ReconcileRow) => ({
@@ -284,11 +314,13 @@ export function buildReconcilePlan(input: {
   overrides?: ReconcileOverrides | null;
   elsewhere?: ElsewhereHint[];
   accountNames?: Record<string, string>;
+  /** Each account's statement period, when known (see statementPeriods). */
+  printed?: Map<string, { start: string; closing: string }>;
 }): ReconcilePlan | null {
   const overrides = input.overrides || {};
   const rowOverrides = overrides.rows || {};
   const entryOverrides = overrides.entries || {};
-  const periods = statementPeriods(input.rows);
+  const periods = statementPeriods(input.rows, input.printed);
   const selected = input.rows.filter((row) => row.selected);
   const entriesById = new Map(input.entries.map((entry) => [entry.id, entry]));
 
