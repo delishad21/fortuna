@@ -74,5 +74,8 @@ export const autoCreatedFromDisplay = (from: string | null | undefined) => {
   const value = rest.join(":");
   if (kind === "card") return `Created automatically from card ending ${value}`;
   if (kind === "identifier") return `Created automatically from statement identifier ${value}`;
+  // "assistant entry <externalId> (<evidence>)": the id means nothing to the user.
+  const evidence = from.match(/\(([^()]*)\)\s*$/)?.[1];
+  if (from.startsWith("assistant entry")) return `Created automatically from a logged entry${evidence ? ` (${evidence})` : ""}`;
   return `Created automatically from ${from}`;
 };

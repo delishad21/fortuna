@@ -19,6 +19,8 @@ import { originalAmountText, isEstimated, isAmountMissing } from "@/lib/foreignA
 import type { SgdAmountStatus } from "@/lib/foreignAmounts";
 import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
+import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { EntryCards } from "./EntryCards";
 
 /** A saved transaction as the editable table shows it. */
 export interface EditableEntry {
@@ -89,6 +91,7 @@ export function EntryTable({
   onError,
   renderDetails,
   renderBadges,
+  renderActions,
   selection,
   defaultOpen,
   height,
@@ -107,6 +110,8 @@ export function EntryTable({
   renderDetails?: (entry: EditableEntry) => ReactNode;
   /** Extra badges under the description. */
   renderBadges?: (entry: EditableEntry) => ReactNode;
+  /** At phone width, where rows are cards: buttons shown on the closed card (e.g. Mark reviewed). */
+  renderActions?: (entry: EditableEntry) => ReactNode;
   selection?: Selection;
   /** Entries that start open, e.g. the ones that ask a question. */
   defaultOpen?: (entry: EditableEntry) => boolean;
@@ -130,6 +135,7 @@ export function EntryTable({
   onLinked?: (message: string) => void | Promise<void>;
 }) {
   const [rows, setRows] = useState(entries);
+  const phone = useMediaQuery(PHONE_QUERY);
   // The entry whose "New category" was pressed (null: none in particular); undefined while closed.
   const [newCategoryFor, setNewCategoryFor] = useState<string | null | undefined>(undefined);
   // The entry whose links are being chosen: a reimbursement's expenses, or an
@@ -237,8 +243,38 @@ export function EntryTable({
     : undefined;
   const idsAt = (indices: number[]) => indices.map((index) => rows[index]?.id).filter(Boolean) as string[];
 
+  const addCategoryFor = (index?: number) =>
+    onCategoryCreated
+      ? setNewCategoryFor(index === undefined ? null : rows[index]?.id ?? null)
+      : onError(new Error("Create new categories in Settings."));
+
   return (
-    <div className="flex flex-col" style={{ height: height ?? `min(${Math.max(420, 170 + rows.length * 88)}px, 85vh)` }}>
+    <div className="flex flex-col" style={phone ? undefined : { height: height ?? `min(${Math.max(420, 170 + rows.length * 88)}px, 85vh)` }}>
+      {phone ? (
+        <EntryCards
+          rows={rows}
+          transactions={transactions}
+          categories={categories}
+          linkControls={linkControls}
+          selection={selection ? { selected: selection.selected, onToggle: selection.onToggle } : undefined}
+          initiallyOpen={new Set(defaultOpen ? rows.filter(defaultOpen).map((row) => row.id) : [])}
+          renderBadges={(entry) => (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <ForeignBadges entry={entry} />
+              {renderBadges?.(entry)}
+            </div>
+          )}
+          renderDetails={renderDetails}
+          renderActions={renderActions}
+          onChange={apply}
+          onLinkageChange={changeLinkage}
+          onReimbursement={(index) => apply(index, "categoryId", "__reimbursement__")}
+          onReimbursedBy={pickReimbursedBy}
+          onAddCategory={addCategoryFor}
+          accountIdentifiers={accounts}
+          onAccountChange={(index, value) => apply(index, "accountIdentifier", value)}
+        />
+      ) : (
       <TransactionTable
         parsedData={{ success: true, filename: "", parserId: "saved", transactions, count: transactions.length }}
         transactions={transactions}
@@ -250,6 +286,7 @@ export function EntryTable({
         hideNeedsReviewFilter
         initiallyExpanded={defaultOpen ? rows.flatMap((row, index) => (defaultOpen(row) ? [index] : [])) : undefined}
         showAccountSelector={false}
+        showAccountEdge={false}
         showSelection={Boolean(selection)}
         deferCellCommit
         lockLinkedReimbursements={false}
@@ -261,11 +298,7 @@ export function EntryTable({
         highlightUnlabelled={false}
         onImport={() => undefined}
         onAccountIdentifierChange={() => undefined}
-        onAddCategoryClick={(index) =>
-          onCategoryCreated
-            ? setNewCategoryFor(index === undefined ? null : rows[index]?.id ?? null)
-            : onError(new Error("Create new categories in Settings."))
-        }
+        onAddCategoryClick={addCategoryFor}
         onUpdateTransaction={(index, field, value) => apply(index, field as EntryField, value)}
         onTransactionAccountIdentifierChange={(index, value) => apply(index, "accountIdentifier", value)}
         onToggleSelection={selection ? (index) => selection.onToggle(rows[index].id) : undefined}
@@ -286,6 +319,7 @@ export function EntryTable({
           return entry && renderDetails ? renderDetails(entry) : null;
         }}
       />
+      )}
       {linking ? (
         <ReimbursementLinkPicker
           isOpen

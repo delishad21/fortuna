@@ -19,14 +19,19 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
-import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { EntryTable, type EditableEntry } from "@/components/entries/EntryTable";
 import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
-import { EntrySourceBadge } from "@/components/transactions/EntrySourceBadge";
 import { AssistantDecision } from "@/components/review/AssistantDecision";
 import { EmptyText, Segmented, formatCurrency, formatDay } from "@/components/analytics/parts";
 import { autoCreatedFromDisplay, type Account } from "@/lib/accountTypes";
-import { ENTRY_SOURCES, classificationLabel, entrySourceLabel, reviewReasonLabel, type EntrySource } from "@/lib/entrySource";
+import {
+  ENTRY_SOURCES,
+  NEEDS_YOU_REASONS,
+  entrySourceLabel,
+  reviewReasonLabel,
+  reviewReasonsText,
+  type EntrySource,
+} from "@/lib/entrySource";
 import {
   REVIEW_REASONS,
   ruleEffectText,
@@ -152,10 +157,6 @@ export function ReviewClient({
         sgdAmountStatus: row.sgdAmountStatus,
         linkage: row.linkage ?? null,
         attention: false,
-        details: {
-          Source: entrySourceLabel(row.entrySource),
-          ...(row.reviewReasons.length ? { Reasons: row.reviewReasons.map(reviewReasonLabel).join(", ") } : {}),
-        },
       })),
     [rows],
   );
@@ -163,9 +164,39 @@ export function ReviewClient({
   const reasonFilter = filters.reasons ?? [];
 
   const filtersActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length || filters.status !== "to_review");
-  const moreActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo);
+  // Reasons that need a decision are chips; the routine ones (the AI chose
+  // the category, no rule matched) sit under More filters.
+  const isNeedsYou = (reason: string) => (NEEDS_YOU_REASONS as readonly string[]).includes(reason);
+  const routineActive = reasonFilter.some((reason) => !isNeedsYou(reason));
+  const moreActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || routineActive);
   const title = filters.status === "reviewed" ? "reviewed" : filters.status === "all" ? "entries" : "waiting for review";
-  const reasonChips = REVIEW_REASONS.filter((reason) => (queue.reasons?.[reason] ?? 0) > 0 || reasonFilter.includes(reason));
+  const shownReasons = REVIEW_REASONS.filter((reason) => (queue.reasons?.[reason] ?? 0) > 0 || reasonFilter.includes(reason));
+  const reasonChips = shownReasons.filter(isNeedsYou);
+  const routineChips = shownReasons.filter((reason) => !isNeedsYou(reason));
+  const reasonChip = (reason: ReviewReason) => {
+    const active = reasonFilter.includes(reason);
+    return (
+      <button
+        key={reason}
+        type="button"
+        aria-pressed={active}
+        onClick={() =>
+          changeFilters({
+            reasons: active ? reasonFilter.filter((item) => item !== reason) : [...reasonFilter, reason],
+          })
+        }
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition",
+          active
+            ? "border-primary bg-primary text-white"
+            : "border-stroke text-dark hover:border-primary dark:border-dark-3 dark:text-white",
+        )}
+      >
+        {reviewReasonLabel(reason)}
+        <span className={cn("tabular-nums text-xs", active ? "text-white/80" : "text-dark-5 dark:text-dark-6")}>{queue.reasons?.[reason] ?? 0}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -255,34 +286,12 @@ export function ReviewClient({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {reasonChips.map((reason) => {
-            const active = reasonFilter.includes(reason);
-            return (
-              <button
-                key={reason}
-                type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  changeFilters({
-                    reasons: active ? reasonFilter.filter((item) => item !== reason) : [...reasonFilter, reason],
-                  })
-                }
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition",
-                  active
-                    ? "border-primary bg-primary text-white"
-                    : "border-stroke text-dark hover:border-primary dark:border-dark-3 dark:text-white",
-                )}
-              >
-                {reviewReasonLabel(reason)}
-                <span className={cn("tabular-nums text-xs", active ? "text-white/80" : "text-dark-5 dark:text-dark-6")}>{queue.reasons?.[reason] ?? 0}</span>
-              </button>
-            );
-          })}
+          {reasonChips.map(reasonChip)}
           <details className="group ml-auto">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-primary">
               <SlidersHorizontal className="size-4" /> More filters{moreActive ? " · on" : ""}
             </summary>
+            {routineChips.length ? <div className="mt-3 flex flex-wrap items-center gap-2">{routineChips.map(reasonChip)}</div> : null}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <div className="w-40">
                 <Select
@@ -368,6 +377,13 @@ export function ReviewClient({
               onDeselectAll: (ids) => setSelected((previous) => new Set([...previous].filter((id) => !ids.includes(id)))),
             }}
             defaultOpen={(entry) => Boolean(rowById.get(entry.id)?.reimbursementProposal)}
+            renderActions={(entry) =>
+              rowById.get(entry.id)?.reviewStatus === "to_review" ? (
+                <Button size="sm" leftIcon={<Check className="size-4" />} disabled={loading} onClick={() => void markReviewed([entry.id])}>
+                  Mark reviewed
+                </Button>
+              ) : null
+            }
             renderBadges={(entry) => {
               const row = rowById.get(entry.id);
               return row ? <ReviewBadges row={row} account={row.accountId ? accountById.get(row.accountId) : undefined} /> : null;
@@ -421,35 +437,28 @@ export function ReviewClient({
   );
 }
 
-/** What a row shows without opening: who the account is, who owes it, why it is here. */
+/**
+ * What a row shows without opening, as plain text: the account, who owes it,
+ * and one Why line. The category's colour is the row's only colour.
+ */
 function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account }) {
-  const decidedBy = row.classification?.decidedBy === "none" ? null : classificationLabel(row.classification);
+  const why = row.reviewStatus === "to_review" ? reviewReasonsText(row.reviewReasons) : "";
+  const accountText = account ? `${account.name}${row.card?.last4 ? ` ·· ${row.card.last4}` : ""}` : null;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-dark-5 dark:text-dark-6">
-      {row.imageId ? <TransactionAvatar transaction={row} size={18} /> : null}
-      {account ? (
-        <span className="inline-flex items-center gap-1">
-          <span className="size-2 rounded-full" style={{ backgroundColor: account.color }} />
-          {account.name}
-          {row.card?.last4 ? ` ·· ${row.card.last4}` : ""}
+    <span className="flex flex-col gap-0.5 text-xs text-dark-5 dark:text-dark-6">
+      {accountText || row.reimbursable || row.reimbursementResolvedAt || row.reimbursementProposal ? (
+        <span className="flex flex-wrap items-center gap-x-1.5">
+          {[
+            accountText,
+            row.reimbursable ? `Reimbursable · ${formatCurrency(row.reimbursable.owed)}${row.reimbursable.note ? ` ${row.reimbursable.note}` : ""}` : null,
+            row.reimbursementResolvedAt ? "Resolved manually" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          {row.reimbursementProposal ? <span className="font-medium text-primary">Looks like a repayment</span> : null}
         </span>
       ) : null}
-      <EntrySourceBadge entrySource={row.entrySource} reconciled={row.reconciled} />
-      {row.reimbursementResolvedAt && <span>Resolved manually</span>}
-      {row.reimbursable ? (
-        <span className="rounded border border-primary/30 bg-primary/5 px-1.5 py-px text-[11px] text-primary">
-          Reimbursable · {formatCurrency(row.reimbursable.owed)} {row.reimbursable.note}
-        </span>
-      ) : null}
-      {row.reimbursementProposal ? (
-        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Looks like a repayment</span>
-      ) : null}
-      {row.reviewReasons.map((reason) => (
-        <span key={reason} className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-          {reviewReasonLabel(reason)}
-        </span>
-      ))}
-      {decidedBy ? <span>Category: {decidedBy}</span> : null}
+      {why ? <span><span className="font-medium text-dark dark:text-white">Why:</span> {why}</span> : null}
     </span>
   );
 }
@@ -525,7 +534,8 @@ function ReviewDetails({
         />
       ) : null}
       {row.reviewStatus === "to_review" ? (
-        <div>
+        // At phone width the card's own Mark reviewed does this.
+        <div className="hidden md:block">
           <Button size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
             Looks right, mark reviewed
           </Button>

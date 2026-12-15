@@ -21,7 +21,8 @@ import {
   confirm,
   DateField,
   DateHeader,
-  EntrySourcePill,
+  StatementPill,
+  statementNote,
   Dot,
   Empty,
   fmtDate,
@@ -742,7 +743,7 @@ export function TransactionScreen({ navigation, route }: any) {
           {kind === "reimbursement" && <Pill tone="green" label="Reimbursement" />}
           {reimbursedBy.length > 0 && <Pill tone="green" label="Reimbursed" />}
           {t.metadata?.splitFromTransactionId && <Pill tone="amber" label="Split" />}
-          {!!t.entrySource && <EntrySourcePill entrySource={t.entrySource} reconciled={t.reconciled} statementStatus={t.statementStatus} />}
+          {!!statementNote(t) && <StatementPill statement={statementNote(t)!} />}
           {t.reviewStatus === "to_review" && <Pill tone="amber" label="To review" />}
           {isEstimated(t) && <Pill tone="amber" label="Estimated" />}
           {isAmountMissing(t) && <Pill tone="amber" label="No SGD amount" />}

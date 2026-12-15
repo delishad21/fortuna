@@ -29,9 +29,25 @@ interface TransactionRowExpandedProps {
   onSplitTransaction?: () => void;
 }
 
-export function TransactionRowExpanded({
+export function TransactionRowExpanded({ colSpan, ...props }: TransactionRowExpandedProps) {
+  return (
+    <tr className="border-b border-stroke dark:border-dark-3 bg-gray-1 dark:bg-dark-3/30">
+      <td colSpan={colSpan} className="py-3 px-4">
+        <div className="text-sm pl-8">
+          <TransactionRowDetails {...props} />
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * What an open row shows: its account, its type (Internal, Reimbursement,
+ * Reimbursed by…), the screen's own actions and the review details. The
+ * table's expanded row and the phone's entry cards both use it.
+ */
+export function TransactionRowDetails({
   transaction,
-  colSpan,
   linkage,
   showOptions = false,
   disabled = false,
@@ -46,7 +62,7 @@ export function TransactionRowExpanded({
   onSelectReimbursement,
   onSelectReimbursedBy,
   onSplitTransaction,
-}: TransactionRowExpandedProps) {
+}: Omit<TransactionRowExpandedProps, "colSpan">) {
   const canMarkReimbursement = (transaction.amountIn ?? 0) > 0;
   const canBeReimbursed =
     Number(transaction.amountOut ?? 0) > 0 &&
@@ -79,10 +95,10 @@ export function TransactionRowExpanded({
     onLinkageChange?.(null);
   };
 
+  const rawData = Object.entries(transaction.metadata ?? {}).filter(([key]) => key !== "reviewTint");
+
   return (
-    <tr className="border-b border-stroke dark:border-dark-3 bg-gray-1 dark:bg-dark-3/30">
-      <td colSpan={colSpan} className="py-3 px-4">
-        <div className="text-sm pl-8">
+    <>
           {onAccountIdentifierChange && (
             <div className="mb-4">
               <div className="mb-2 font-medium text-dark dark:text-white">
@@ -108,7 +124,7 @@ export function TransactionRowExpanded({
             <div className="mb-4">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-medium text-dark dark:text-white">
-                  Linkage
+                  Type
                 </span>
                 {linkage && (
                   <span
@@ -250,13 +266,12 @@ export function TransactionRowExpanded({
             </div>
           )}
 
+          {rawData.length > 0 && (
           <div className="space-y-1">
             <div className="font-medium text-dark dark:text-white mb-2">
               Raw Data
             </div>
-            {Object.entries(transaction.metadata)
-              .filter(([key]) => key !== "reviewTint")
-              .map(([key, value]) => (
+            {rawData.map(([key, value]) => (
               <div key={key} className="flex gap-2 text-dark-5 dark:text-dark-6">
                 <span className="font-medium capitalize min-w-[120px]">
                   {key}:
@@ -271,8 +286,7 @@ export function TransactionRowExpanded({
               </div>
             ))}
           </div>
-        </div>
-      </td>
-    </tr>
+          )}
+    </>
   );
 }

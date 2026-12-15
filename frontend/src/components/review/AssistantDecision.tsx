@@ -40,7 +40,7 @@ export function AssistantDecision({
       ["Decided by", by ? `${by}${byDetail}` : null],
       ["Type", type],
       ["Merchant", shownMerchant],
-      ["Assistant's category", decision?.category],
+      ["AI suggested", decision?.category],
       ["Confidence", confidence],
     ] as [string, string | null | undefined][]
   ).filter((row): row is [string, string] => Boolean(row[1]));

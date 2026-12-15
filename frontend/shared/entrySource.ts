@@ -75,24 +75,53 @@ export type ReviewFilter = "all" | ReviewStatus;
 export const reviewStatusParam = (filter: string | undefined): ReviewStatus | undefined =>
   filter === "to_review" || filter === "reviewed" ? filter : undefined;
 
+/** Why an entry waits for review, in plain words (filter chips and each row's Why line). */
 export const REVIEW_REASON_LABELS: Record<string, string> = {
-  no_rule_matched: "No rule matched",
-  assistant_category: "Assistant's category",
+  no_rule_matched: "No rule for it",
+  assistant_category: "AI chose the category",
   new_account: "New account",
-  possible_duplicate: "Possible duplicate",
-  question: "Question",
-  low_confidence: "Unsure",
-  unknown_account: "Unknown account",
-  rule_undone: "Rule undone",
-  sgd_amount: "SGD amount",
-  message_changed: "Message changed",
-  instruction_pending: "Instruction not applied",
+  possible_duplicate: "Might be a duplicate",
+  question: "Has a question",
+  low_confidence: "AI wasn't sure",
+  unknown_account: "Account not recognised",
+  rule_undone: "Its rule was undone",
+  sgd_amount: "Check the SGD amount",
+  message_changed: "Bank email changed",
+  instruction_pending: "Check against your instruction",
 };
 
 export const reviewReasonLabel = (reason: string) => REVIEW_REASON_LABELS[reason] ?? reason;
 
-export const reviewReasonsText = (reasons: string[] | null | undefined) =>
-  (reasons ?? []).map(reviewReasonLabel).join(" · ");
+/**
+ * The reasons that need a decision from the user; the rest (the AI chose the
+ * category, no rule matched) are the routine case for an assistant entry.
+ */
+export const NEEDS_YOU_REASONS = [
+  "question",
+  "possible_duplicate",
+  "unknown_account",
+  "new_account",
+  "sgd_amount",
+  "message_changed",
+  "instruction_pending",
+  "low_confidence",
+  "rule_undone",
+] as const;
+
+const REASON_ORDER = [...NEEDS_YOU_REASONS, "assistant_category", "no_rule_matched"] as string[];
+
+/**
+ * An entry's reasons as one line, most important first. "No rule for it" is
+ * left out when the AI chose the category, since that says the same.
+ */
+export const reviewReasonsText = (reasons: string[] | null | undefined) => {
+  const list = [...new Set(reasons ?? [])];
+  return list
+    .filter((reason) => !(reason === "no_rule_matched" && list.includes("assistant_category")))
+    .sort((a, b) => (REASON_ORDER.indexOf(a) + 1 || 99) - (REASON_ORDER.indexOf(b) + 1 || 99))
+    .map(reviewReasonLabel)
+    .join(" · ");
+};
 
 export const DECIDED_BY_LABELS: Record<string, string> = {
   structural: "Transfer between your accounts",

@@ -30,7 +30,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { entrySourceLabel, statementStatusLabel, type StatementStatus } from "../../frontend/shared/entrySource";
+import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 
 const light = {
@@ -1461,27 +1461,19 @@ export function ListItem({
  * A transaction's entry source, with a tick when a statement has reconciled
  * it, or a clock while it waits for a statement not issued yet.
  */
-export function EntrySourcePill({
-  entrySource,
-  reconciled,
-  statementStatus,
-}: {
-  entrySource: string;
-  reconciled?: boolean | null;
-  statementStatus?: StatementStatus | null;
-}) {
-  const waiting = !reconciled && statementStatus?.state === "waiting";
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${entrySourceLabel(entrySource)}, ${statementStatusLabel(statementStatus, reconciled).toLowerCase()}`}
-    >
-      <Pill
-        label={entrySourceLabel(entrySource)}
-        icon={reconciled ? "checkmark-circle" : waiting ? "time-outline" : "ellipse-outline"}
-        tone={reconciled ? "green" : "neutral"}
-      />
-    </View>
+/** "Waiting for statement" or "Not on its statement"; nothing once reconciled or when there's no statement to wait for. */
+export function statementNote(item: { entrySource?: string | null; reconciled?: boolean | null; statementStatus?: StatementStatus | null }) {
+  if (!item.entrySource || item.reconciled) return null;
+  if (item.statementStatus?.state === "waiting") return "waiting" as const;
+  if (item.statementStatus?.state === "missing") return "missing" as const;
+  return null;
+}
+
+export function StatementPill({ statement }: { statement: "waiting" | "missing" }) {
+  return statement === "waiting" ? (
+    <Pill label="Waiting for statement" icon="time-outline" />
+  ) : (
+    <Pill label="Not on its statement" tone="amber" />
   );
 }
 
@@ -2206,7 +2198,8 @@ export function TransactionRow({
     item.wallet?.id !== "__external__" && !/^#f{3}(f{3})?$/i.test(item.wallet?.color || "")
       ? item.wallet?.color
       : undefined;
-  const edge = item.accountColor || walletColor;
+  // One colour per row: the thumbnail when there is one, else this edge.
+  const edge = leading ? undefined : item.accountColor || walletColor;
   const category = item.category?.name || (tripEntry ? null : "Uncategorized");
   const badges: { label: string; tone: Tone }[] = [];
   if (internal) badges.push({ label: "Internal", tone: "blue" });
@@ -2220,8 +2213,8 @@ export function TransactionRow({
   const foreign = !tripEntry && item.originalCurrency && item.originalAmount != null;
   const missingAmount = foreign && item.sgdAmountStatus === "missing";
   if (foreign && item.sgdAmountStatus === "estimated") badges.push({ label: "Estimated", tone: "amber" });
-  // Where a ledger row came from, ticked once a statement has confirmed it.
-  const source = !tripEntry && item.entrySource ? entrySourceLabel(item.entrySource) : null;
+  // Where it stands against its statement, when that's worth saying.
+  const statement = tripEntry ? null : statementNote(item);
   const amount = tripEntry ? item.localAmount : income ? item.amountIn : item.amountOut;
   const currency = item.localCurrency || item.currency || "SGD";
   const meta = [
@@ -2267,18 +2260,18 @@ export function TransactionRow({
         )}
         {!!(category || meta) && (
           <View style={[styles.row, { gap: 5 }]}>
-            {!!category && <Dot color={item.category?.color || colors.faint} size={8} />}
+            {!!category && !leading && <Dot color={item.category?.color || colors.faint} size={8} />}
             <Txt size={12} muted numberOfLines={1} style={{ flexShrink: 1 }}>
               {[category, meta].filter(Boolean).join(" · ")}
             </Txt>
           </View>
         )}
-        {(badges.length > 0 || !!source) && (
+        {(badges.length > 0 || !!statement) && (
           <View style={{ flexDirection: "row", gap: 4, marginTop: 2, flexWrap: "wrap" }}>
             {badges.slice(0, 2).map((b) => (
               <Pill key={b.label} label={b.label} tone={b.tone} />
             ))}
-            {!!source && <EntrySourcePill entrySource={item.entrySource} reconciled={item.reconciled} statementStatus={item.statementStatus} />}
+            {!!statement && <StatementPill statement={statement} />}
           </View>
         )}
       </View>

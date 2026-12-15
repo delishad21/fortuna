@@ -36,10 +36,11 @@ import type { Account } from "../../frontend/shared/accountTypes";
 import { autoCreatedFromDisplay } from "../../frontend/shared/accountTypes";
 import { isOpenDraft, stagedSummary } from "../../frontend/shared/stagedDrafts";
 import {
-  classificationLabel,
   ENTRY_SOURCE_LABELS,
   ENTRY_SOURCES,
+  NEEDS_YOU_REASONS,
   REVIEW_REASON_LABELS,
+  reviewReasonsText,
 } from "../../frontend/shared/entrySource";
 import {
   REVIEW_REASONS,
@@ -414,6 +415,10 @@ export function ReviewScreen({ navigation }: any) {
     setSelecting(false);
   };
   const reasonCounts = counts.data?.reasons;
+  // Reasons that need a decision are chips; the routine ones (the AI chose
+  // the category, no rule matched) are under More filters.
+  const isNeedsYou = (r: string) => (NEEDS_YOU_REASONS as readonly string[]).includes(r);
+  const shownReasons: string[] = REVIEW_REASONS.filter((r) => ((reasonCounts as Record<string, number> | undefined)?.[r] ?? 0) > 0 || r === reason);
   return (
     <Screen
       refreshControl={<RefreshControl refreshing={queue.loading && queue.loaded} onRefresh={() => void reload()} />}
@@ -488,7 +493,7 @@ export function ReviewScreen({ navigation }: any) {
         </View>
         <Segmented values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
         <Chips
-          values={["", ...REVIEW_REASONS.filter((r) => (reasonCounts?.[r] ?? 0) > 0 || r === reason)]}
+          values={["", ...shownReasons.filter(isNeedsYou)]}
           labels={{ "": "All", ...REVIEW_REASON_LABELS }}
           counts={reasonCounts ? { "": counts.data?.total, ...reasonCounts } : undefined}
           value={reason}
@@ -497,9 +502,18 @@ export function ReviewScreen({ navigation }: any) {
         <Pressable accessibilityRole="button" onPress={() => setShowFilters(!showFilters)} style={[styles.row, { gap: 6 }]}>
           <Ionicons name="options-outline" size={16} color={colors.purple} />
           <Txt bold size={13} style={{ color: colors.purple }}>
-            {showFilters ? "Hide filters" : `More filters${source || account ? " · on" : ""}`}
+            {showFilters ? "Hide filters" : `More filters${source || account || (reason && !isNeedsYou(reason)) ? " · on" : ""}`}
           </Txt>
         </Pressable>
+        {showFilters && shownReasons.some((r) => !isNeedsYou(r)) && (
+          <Chips
+            values={shownReasons.filter((r) => !isNeedsYou(r))}
+            labels={REVIEW_REASON_LABELS}
+            counts={reasonCounts}
+            value={reason}
+            onChange={(v) => setReason(v === reason ? "" : v)}
+          />
+        )}
         {showFilters && (
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
@@ -549,7 +563,8 @@ export function ReviewScreen({ navigation }: any) {
           <View style={{ gap: 12 }}>
             {queue.items.map((item) => {
               const entryAccount = item.accountId ? byId.get(item.accountId) : undefined;
-              const decided = classificationLabel(item.classification);
+              const accountText = entryAccount?.name || item.account;
+              const why = item.reviewStatus === "to_review" ? reviewReasonsText(item.reviewReasons) : "";
               const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
               const showing = hasDecision && open.includes(item.id);
               return (
@@ -569,22 +584,27 @@ export function ReviewScreen({ navigation }: any) {
                   onToggle={() => toggle(item.id)}
                   badges={
                     <>
-                      {(entryAccount?.name || item.account) && <Pill label={`${entryAccount?.name || item.account}${item.card?.last4 ? ` ·· ${item.card.last4}` : ""}`} />}
+                      {!!(accountText || item.reimbursable || item.reimbursementResolvedAt) && (
+                        <Txt muted size={12} style={{ width: "100%" }}>
+                          {[
+                            accountText ? `${accountText}${item.card?.last4 ? ` ·· ${item.card.last4}` : ""}` : null,
+                            item.reimbursable ? `Reimbursable · ${money(item.reimbursable.owed)}${item.reimbursable.note ? ` ${item.reimbursable.note}` : ""}` : null,
+                            item.reimbursementResolvedAt ? "Resolved manually" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Txt>
+                      )}
+                      {!!why && (
+                        <Txt muted size={12} style={{ width: "100%" }}>
+                          <Txt bold size={12}>Why: </Txt>
+                          {why}
+                        </Txt>
+                      )}
                       {!!item.reimbursementProposal && <Pill tone="purple" label="Looks like a repayment" />}
-                      {!!item.reimbursementResolvedAt && <Pill tone="purple" label="Resolved manually" />}
-                      {!!item.reimbursable && <Pill tone="purple" label={`Reimbursable · ${money(item.reimbursable.owed)} ${item.reimbursable.note || ""}`} />}
-                      {item.reviewReasons.map((r) => (
-                        <Pill key={r} label={REVIEW_REASON_LABELS[r] || r} tone="amber" />
-                      ))}
                     </>
                   }
                 >
-                  {!!decided && (
-                    <Txt muted size={12}>
-                      Category from {decided.charAt(0).toLowerCase()}
-                      {decided.slice(1)}
-                    </Txt>
-                  )}
                   {!!item.reimbursementProposal && !selecting && (
                     <RepaymentProposalCard proposal={item.reimbursementProposal} title={item.label || item.description} navigation={navigation} onConfirmed={reload} />
                   )}

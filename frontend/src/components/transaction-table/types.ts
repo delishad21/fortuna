@@ -106,6 +106,8 @@ export interface TransactionTableProps {
   isImporting?: boolean;
   showDuplicatesOnly?: boolean;
   showAccountSelector?: boolean;
+  /** Each row's account colour as an edge; off where the category is the row's colour. */
+  showAccountEdge?: boolean;
   showSelection?: boolean;
   pendingAccountColors?: Map<string, string>;
   onUpdateTransaction: (index: number, field: string, value: any) => void;

@@ -1,0 +1,229 @@
+"use client";
+
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { CategorySelect } from "@/components/ui/CategorySelect";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { DatePicker } from "@/components/ui/DatePicker";
+import { TransactionRowDetails } from "@/components/transaction-table/TransactionRowExpanded";
+import type { Transaction, TransactionLinkage } from "@/components/transaction-table/types";
+import { useCellDraft } from "@/components/transaction-table/hooks/useCellDraft";
+import { formatCurrency, formatDay } from "@/components/analytics/parts";
+import { entryShownCategoryId, withReservedCategories, type EntryField } from "@/lib/entryEdit";
+import { isAmountMissing } from "@/lib/foreignAmounts";
+import { cn } from "@/lib/utils";
+import type { EditableEntry } from "./EntryTable";
+
+type Category = { id: string; name: string; color: string; icon?: string | null };
+
+const fieldLabel = "text-xs font-medium text-dark-5 dark:text-dark-6";
+const inputClass =
+  "w-full rounded-lg border border-stroke bg-transparent px-3 py-2 text-sm text-dark outline-none focus:border-primary dark:border-dark-3 dark:text-white";
+
+/** A text field that saves when it is left, like the table's cells. */
+function DraftInput({
+  value,
+  onCommit,
+  placeholder,
+  inputMode,
+  ariaLabel,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+  placeholder?: string;
+  inputMode?: "decimal";
+  ariaLabel: string;
+}) {
+  const { draft, setDraft, commit } = useCellDraft(value, onCommit);
+  return (
+    <input
+      type="text"
+      value={draft}
+      inputMode={inputMode}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+      }}
+      className={inputClass}
+    />
+  );
+}
+
+/**
+ * The saved entries of EntryTable as cards, for phone widths where the table
+ * doesn't fit: label and category up front, and everything else the table's
+ * row offers (date, description, amount, Internal, Reimbursement,
+ * Reimbursed by…, the screen's details) when the card is opened.
+ */
+export function EntryCards({
+  rows,
+  transactions,
+  categories,
+  linkControls,
+  selection,
+  initiallyOpen,
+  renderBadges,
+  renderDetails,
+  renderActions,
+  onChange,
+  onLinkageChange,
+  onReimbursement,
+  onReimbursedBy,
+  onAddCategory,
+  accountIdentifiers,
+  onAccountChange,
+}: {
+  rows: EditableEntry[];
+  /** The same rows as the table sees them (linkage, account). */
+  transactions: Transaction[];
+  categories: Category[];
+  linkControls: boolean;
+  selection?: { selected: Set<string>; onToggle: (id: string) => void };
+  initiallyOpen: Set<string>;
+  renderBadges?: (entry: EditableEntry) => ReactNode;
+  renderDetails?: (entry: EditableEntry) => ReactNode;
+  renderActions?: (entry: EditableEntry) => ReactNode;
+  onChange: (index: number, field: EntryField, value: unknown) => void;
+  onLinkageChange: (index: number, linkage: TransactionLinkage | null) => void;
+  onReimbursement: (index: number) => void;
+  onReimbursedBy: (index: number) => void;
+  onAddCategory: (index: number) => void;
+  /** The accounts the open card's Account picker lists, as the table's row has it. */
+  accountIdentifiers: Array<{ id: string; accountIdentifier: string; color: string }>;
+  onAccountChange: (index: number, accountIdentifier: string) => void;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const pickerCategories = linkControls ? withReservedCategories(categories) : categories;
+  const toggle = (id: string) =>
+    setOpen((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.map((entry, index) => {
+        const transaction = transactions[index];
+        const income = Number(entry.amountIn ?? 0) > 0;
+        const amount = income ? entry.amountIn : entry.amountOut;
+        const internal = entry.linkage?.type === "internal";
+        const isOpen = open.has(entry.id);
+        const selected = selection?.selected.has(entry.id) ?? false;
+        const actions = renderActions?.(entry);
+        return (
+          <div
+            key={entry.id}
+            className={cn(
+              "flex flex-col gap-3 rounded-lg border bg-white p-4 dark:bg-gray-dark",
+              selected ? "border-primary" : "border-stroke dark:border-dark-3",
+            )}
+          >
+            <div className="flex items-start gap-3">
+              {selection ? (
+                <div className="pt-0.5">
+                  <Checkbox
+                    checked={selected}
+                    onChange={() => selection.onToggle(entry.id)}
+                    aria-label={`Select ${entry.label || entry.description}`}
+                  />
+                </div>
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-semibold text-dark dark:text-white">{entry.description}</p>
+                <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{formatDay(entry.date, "d MMM yyyy")}</p>
+              </div>
+              <p
+                className={cn(
+                  "shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums",
+                  internal ? "text-dark-5 line-through dark:text-dark-6" : income ? "text-green" : "text-red",
+                )}
+              >
+                {isAmountMissing(entry) ? "SGD ?" : `${income ? "+" : "-"}${formatCurrency(Number(amount ?? 0))}`}
+              </p>
+            </div>
+            {renderBadges ? <div className="empty:hidden">{renderBadges(entry)}</div> : null}
+            <div className="grid grid-cols-1 gap-2">
+              <DraftInput
+                value={entry.label ?? ""}
+                placeholder="Add label…"
+                ariaLabel="Label"
+                onCommit={(value) => onChange(index, "label", value)}
+              />
+              <CategorySelect
+                value={linkControls ? entryShownCategoryId(entry, categories) ?? undefined : entry.categoryId ?? undefined}
+                categories={pickerCategories}
+                onChange={(categoryId) => onChange(index, "categoryId", categoryId)}
+                onAddClick={() => onAddCategory(index)}
+                excludeReserved={!linkControls}
+                dropdownPlacement="fixed"
+                triggerProps={{ className: "py-2", "aria-label": "Category" }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => toggle(entry.id)}
+                aria-expanded={isOpen}
+                className="inline-flex items-center gap-1 text-sm font-medium text-primary"
+              >
+                {isOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                {isOpen ? "Less" : "More"}
+              </button>
+              {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+            </div>
+            {isOpen ? (
+              <div className="flex flex-col gap-4 border-t border-stroke pt-3 text-sm dark:border-dark-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="col-span-2 flex flex-col gap-1">
+                    <span className={fieldLabel}>Description</span>
+                    <DraftInput
+                      value={entry.description}
+                      ariaLabel="Description"
+                      onCommit={(value) => onChange(index, "description", value)}
+                    />
+                  </label>
+                  <div className="flex flex-col gap-1">
+                    <span className={fieldLabel}>Date</span>
+                    <DatePicker variant="field" value={entry.date} onChange={(value) => onChange(index, "date", value)} />
+                  </div>
+                  <label className="flex flex-col gap-1">
+                    <span className={fieldLabel}>{income ? "Money in" : "Money out"}</span>
+                    <DraftInput
+                      value={amount == null ? "" : String(amount)}
+                      inputMode="decimal"
+                      ariaLabel={income ? "Money in" : "Money out"}
+                      onCommit={(value) =>
+                        onChange(index, income ? "amountIn" : "amountOut", value.trim() ? parseFloat(value) || 0 : undefined)
+                      }
+                    />
+                  </label>
+                </div>
+                {transaction ? (
+                  <TransactionRowDetails
+                    transaction={transaction}
+                    linkage={transaction.linkage || null}
+                    showOptions={linkControls}
+                    linkedCount={transaction.linkage?.reimbursesAllocations?.length || 0}
+                    reimbursedByCount={transaction.linkage?.reimbursedByAllocations?.length || 0}
+                    renderExpandedActions={renderDetails ? () => renderDetails(entry) : undefined}
+                    accountIdentifiers={accountIdentifiers}
+                    onAccountIdentifierChange={(value) => onAccountChange(index, value)}
+                    onLinkageChange={linkControls ? (linkage) => onLinkageChange(index, linkage) : undefined}
+                    onSelectReimbursement={linkControls ? () => onReimbursement(index) : undefined}
+                    onSelectReimbursedBy={linkControls ? () => onReimbursedBy(index) : undefined}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

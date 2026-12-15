@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Pencil,
   Trash2,
+  Check,
   ArrowLeftRight,
   Receipt,
   Link2,
@@ -16,8 +17,8 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { cardDisplay, type AccountCard } from "@/lib/accountTypes";
 import Link from "next/link";
-import { EntrySourceBadge } from "@/components/transactions/EntrySourceBadge";
 import { ReviewBadge } from "@/components/transactions/ReviewBadge";
+import { RowMenu } from "@/components/ui/RowMenu";
 import { AssistantDecision } from "@/components/review/AssistantDecision";
 import {
   statementStatusDetail,
@@ -115,6 +116,14 @@ export interface TransactionCardTransaction {
     muted?: boolean;
   };
 }
+
+/**
+ * Metadata only the system uses: ids (gmail message ids, external ids, links
+ * to other rows) and nested objects. Not shown under Additional details.
+ */
+export const isInternalDetail = (key: string, value: unknown) =>
+  /(^id$|Id$|Ids$|_id$|^externalId|^messageId|^threadId|^parserId$|^reviewTint$)/.test(key) ||
+  (value !== null && typeof value === "object");
 
 /** A zero on the unused side (stored as 0 instead of null) is not an amount. */
 const hasAmount = (value: number | string | null | undefined) =>
@@ -244,7 +253,31 @@ export function TransactionCard({
   const currentOut = Math.max(transaction.amountOut ?? 0, 0);
   const remainingOut = Math.max(currentOut - reimbursedTotal, 0);
 
-  // Determine left border color based on linkage type
+  // One colour per row: the avatar (category icon or image) when shown, else
+  // this edge in the account's colour.
+  const showEdge = !showAvatar && Boolean(accentColor || accountColor || isReimbursement || isInternal);
+  const statementNote =
+    !transaction.entrySource || transaction.reconciled
+      ? null
+      : transaction.statementStatus?.state === "waiting"
+        ? "Waiting for statement"
+        : transaction.statementStatus?.state === "missing"
+          ? "Not on its statement"
+          : null;
+  // Category, account and statement state as one plain line.
+  const metaLine = [
+    transaction.category?.name,
+    hasAccount && !compact ? accountText : null,
+    statementNote,
+  ].filter(Boolean) as string[];
+
+  const extraDetails = Object.entries(transaction.metadata ?? {}).filter(
+    ([key, value]) =>
+      key !== "classification" &&
+      !isInternalDetail(key, value) &&
+      !(transaction.entrySource === "assistant" && (key === "merchant" || key === "transactionType")),
+  );
+
   const getLeftBorderColor = () => {
     if (isReimbursement) return "#22c55e"; // bright green for reimbursement
     if (isInternal) return "#9ca3af"; // gray for internal
@@ -276,16 +309,16 @@ export function TransactionCard({
         className={
           compact
             ? "relative px-3 py-2.5 pl-5"
-            : "relative p-4 pl-6 cursor-pointer hover:bg-gray-1 dark:hover:bg-dark-3/50"
+            : `relative cursor-pointer p-3 hover:bg-gray-1 dark:hover:bg-dark-3/50 sm:p-4 ${showEdge ? "pl-5 sm:pl-6" : ""}`
         }
       >
-        {(accentColor || accountColor || isReimbursement || isInternal) && (
+        {showEdge && (
           <span
             className="absolute left-0 top-0 h-full w-1"
             style={{ backgroundColor: getLeftBorderColor() }}
           />
         )}
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-3 sm:gap-4">
           {onToggleSelect && (
             <div className="pt-1" onClick={(event) => event.stopPropagation()}>
               <Checkbox checked={selected} onChange={onToggleSelect} />
@@ -346,31 +379,26 @@ export function TransactionCard({
                 ))}
               </div>
             )}
-            {(transaction.category || transaction.entrySource || toReview) && (
+            {(metaLine.length > 0 || toReview || transaction.reimbursable || transaction.reimbursementResolvedAt) && (
               <div
                 className={`mt-1 flex items-center gap-2 text-xs text-dark-5 dark:text-dark-6 ${
-                  wrapText ? "whitespace-normal break-words" : "truncate"
+                  wrapText ? "flex-wrap whitespace-normal break-words" : "min-w-0"
                 }`}
               >
-                {transaction.category && (
-                  <>
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: transaction.category.color }}
-                    />
-                    <span>{transaction.category.name}</span>
-                  </>
-                )}
-                {transaction.entrySource && (
-                  <EntrySourceBadge
-                    entrySource={transaction.entrySource}
-                    reconciled={transaction.reconciled}
-                    statementStatus={transaction.statementStatus}
+                {transaction.category && !showAvatar && (
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: transaction.category.color }}
                   />
+                )}
+                {metaLine.length > 0 && (
+                  <span className={wrapText ? "" : "min-w-0 truncate"} title={metaLine.join(" · ")}>
+                    {metaLine.join(" · ")}
+                  </span>
                 )}
                 {toReview && <ReviewBadge reasons={transaction.reviewReasons} />}
                 {transaction.reimbursable || transaction.reimbursementResolvedAt ? (
-                  <span className="inline-flex items-center rounded border border-stroke px-1.5 py-px text-[11px] text-dark-5 dark:border-dark-3 dark:text-dark-6">
+                  <span className="shrink-0">
                     {transaction.reimbursementResolvedAt ? "Resolved manually" : "Reimbursable"}
                   </span>
                 ) : null}
@@ -379,7 +407,7 @@ export function TransactionCard({
           </div>
 
           {/* Right: Amount & Actions */}
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
             <div className="flex flex-col items-end">
               {/* Linkage badge */}
               {linkageType && (
@@ -406,7 +434,7 @@ export function TransactionCard({
               )}
               {/* Amount display */}
               <div
-                className={`${compact ? "text-sm" : "text-lg"} font-semibold ${
+                className={`${compact ? "text-sm" : "text-base sm:text-lg"} whitespace-nowrap font-semibold ${
                   isInternal
                     ? "text-dark-5 dark:text-dark-6 line-through"
                     : isIncome
@@ -460,29 +488,31 @@ export function TransactionCard({
             </div>
 
             <div className="flex items-center gap-1">
-              {onEdit && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEdit(transaction);
-                  }}
-                  className="p-1.5 text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white hover:bg-gray-2 dark:hover:bg-dark-3 rounded transition-colors"
-                  title="Edit transaction"
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-              )}
-              {onDelete && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(transaction.id);
-                  }}
-                  className="p-1.5 text-red hover:text-red dark:text-red hover:bg-gray-2 dark:hover:bg-dark-3 rounded transition-colors"
-                  title="Delete transaction"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+              {(onEdit || onDelete || (toReview && onMarkReviewed)) && !compact && (
+                <RowMenu
+                  label="Transaction actions"
+                  items={[
+                    {
+                      label: "Mark reviewed",
+                      icon: <Check className="h-4 w-4" />,
+                      hidden: !(toReview && onMarkReviewed),
+                      onSelect: () => onMarkReviewed?.(transaction.id),
+                    },
+                    {
+                      label: "Edit",
+                      icon: <Pencil className="h-4 w-4" />,
+                      hidden: !onEdit,
+                      onSelect: () => onEdit?.(transaction),
+                    },
+                    {
+                      label: "Delete",
+                      icon: <Trash2 className="h-4 w-4" />,
+                      hidden: !onDelete,
+                      danger: true,
+                      onSelect: () => onDelete?.(transaction.id),
+                    },
+                  ]}
+                />
               )}
               {!compact && (
               <button
@@ -707,23 +737,14 @@ export function TransactionCard({
               </div>
             )}
 
-            {transaction.metadata &&
-              Object.keys(transaction.metadata).length > 0 && (
+            {extraDetails.length > 0 && (
                 <div className="col-span-2">
                   <div className="text-dark-5 dark:text-dark-6 mb-2">
                     Additional Details
                   </div>
                   <div className="bg-white dark:bg-dark-2 rounded border border-stroke dark:border-dark-3 p-3">
                     <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
-                      {Object.entries(transaction.metadata)
-                        .filter(
-                          ([key]) =>
-                            key !== "classification" &&
-                            !(
-                              transaction.entrySource === "assistant" &&
-                              (key === "merchant" || key === "transactionType")
-                            ),
-                        )
+                      {extraDetails
                         .map(
                         ([key, value]) => (
                           <div key={key} className="flex gap-2">
@@ -863,7 +884,6 @@ function LinkedTransactionPreview({
       <div className="min-w-0 flex-1 pl-2">
         <div className="flex items-center gap-2.5 text-xs text-dark-5 dark:text-dark-6">
           <span>{formatDate(transaction.date)}</span>
-          <span>#{transaction.id.slice(-6)}</span>
           <span className="rounded bg-gray-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-dark-5 dark:bg-dark-3 dark:text-dark-6">
             {mode === "pays" ? "Paid by reimbursement" : "Reimbursed by"}
           </span>
