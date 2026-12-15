@@ -160,9 +160,10 @@ export interface TransactionTableProps {
   /** Before a row's description: its category tile or merchant logo. */
   renderRowLeading?: (index: number, transaction: Transaction) => ReactNode;
   /**
-   * "cards": saved entries (To review) in the refreshed style: the table on a
-   * card with depth, quiet column labels and tinted category pickers.
-   * "sheet" (default): the staged import's spreadsheet.
+   * "cards": the refreshed style (To review, the staged import): the table on
+   * a card with depth, quiet column labels and tinted category pickers. Every
+   * column and inline edit stays the same.
+   * "sheet" (default): the plain spreadsheet (trip imports).
    */
   look?: "sheet" | "cards";
   /** Leave out the "Needs review" filter (the page has its own meaning of it). */

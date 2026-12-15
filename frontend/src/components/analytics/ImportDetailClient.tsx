@@ -19,6 +19,8 @@ import {
   YAxis,
 } from "recharts";
 import { Button } from "@/components/ui/Button";
+import { ChartTooltip, chartCursor, chartGrid, chartXAxis, chartYAxis } from "@/components/analytics/parts";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { ExpandableTransactionList } from "@/components/transactions/ExpandableTransactionList";
 import type { TransactionCardTransaction } from "@/components/transactions/TransactionCard";
@@ -105,15 +107,15 @@ function MetricCard({
           {icon}
         </div>
         <div>
-          <p className="text-xs font-semibold text-dark-5 dark:text-dark-6">{label}</p>
-          <p className={`mt-1 text-2xl font-bold ${toneClass}`}>{value}</p>
+          <p className="label-caps text-dark-5 dark:text-dark-6">{label}</p>
+          <p className={`figure mt-1 text-figure ${toneClass}`}>{value}</p>
         </div>
       </CardContent>
     </Card>
   );
 }
 
-function BreakdownList({ items, metric }: { items: BreakdownItem[]; metric: "totalOut" | "transactionCount" }) {
+function BreakdownList({ items, metric, tiles = false }: { items: BreakdownItem[]; metric: "totalOut" | "transactionCount"; tiles?: boolean }) {
   const maxValue = Math.max(...items.map((item) => Number(item[metric]) || 0), 1);
   return (
     <div className="space-y-3">
@@ -126,7 +128,11 @@ function BreakdownList({ items, metric }: { items: BreakdownItem[]; metric: "tot
             <div key={item.key}>
               <div className="mb-1 flex items-center justify-between gap-3 text-sm">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#5750F1" }} />
+                  {tiles ? (
+                    <CategoryIcon category={{ name: item.name, color: item.color }} size={24} className="rounded-md" />
+                  ) : (
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#5750F1" }} />
+                  )}
                   <span className="truncate font-medium text-dark dark:text-white">{item.name}</span>
                 </div>
                 <span className="shrink-0 text-dark-5 dark:text-dark-6">
@@ -196,16 +202,17 @@ export function ImportDetailClient({ importDetail }: { importDetail: ImportDetai
           <CardContent className="h-[320px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={importDetail.dailySeries} barGap={6} barCategoryGap="28%">
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <CartesianGrid {...chartGrid} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 12, fill: "var(--chart-muted)" }}
+                  {...chartXAxis}
                   tickFormatter={(value) => format(parseISO(String(value)), "d MMM")}
                 />
-                <YAxis tick={{ fontSize: 12, fill: "var(--chart-muted)" }} />
+                <YAxis {...chartYAxis} />
                 <Tooltip
+                  cursor={chartCursor}
                   labelFormatter={(value) => format(parseISO(String(value)), "d MMM yyyy")}
-                  formatter={(value: number) => formatCurrency(Number(value))}
+                  content={<ChartTooltip />}
                 />
                 <Bar dataKey="totalOut" name="Spending" fill="#F23030" barSize={28} radius={[6, 6, 0, 0]} />
                 <Bar dataKey="totalIn" name="Income" fill="#22AD5C" barSize={28} radius={[6, 6, 0, 0]} />
@@ -217,7 +224,7 @@ export function ImportDetailClient({ importDetail }: { importDetail: ImportDetai
         <Card>
           <CardHeader><CardTitle>Categories</CardTitle></CardHeader>
           <CardContent>
-            <BreakdownList items={importDetail.categoryBreakdown} metric="totalOut" />
+            <BreakdownList items={importDetail.categoryBreakdown} metric="totalOut" tiles />
           </CardContent>
         </Card>
       </div>

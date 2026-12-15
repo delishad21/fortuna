@@ -137,7 +137,7 @@ export function TripDetailsClient({ trip }: TripDetailsClientProps) {
           The trip owner manages its name, dates, status and cover. Your notes are your own.
         </p>
       )}
-      <div className="rounded-lg border border-stroke bg-white p-5 dark:border-dark-3 dark:bg-dark-2">
+      <div className="rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark p-5">
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-dark-5 dark:text-dark-6">

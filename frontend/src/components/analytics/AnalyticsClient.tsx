@@ -17,6 +17,7 @@ import { Download, X } from "lucide-react";
 import { getAnalyticsInsights, getAnalyticsReport } from "@/app/actions/analytics";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { Select } from "@/components/ui/Select";
@@ -550,6 +551,7 @@ function ReportsTab({ initialReport }: { initialReport: ReportData }) {
                   key: row.key,
                   name: row.name,
                   color: row.color || (breakdownBy === "merchant" ? "#5750F1" : undefined),
+                  tile: breakdownBy === "category",
                   value: row.metricValue,
                   helper: plural(row.transactionCount, "transaction"),
                 }))}
@@ -703,7 +705,7 @@ function InsightsTab({
               {changes.map((item) => (
                 <div key={item.key} className="flex items-center justify-between gap-3 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#9ca3af" }} />
+                    <CategoryIcon category={{ name: item.name, color: item.color }} size={32} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-dark dark:text-white">{item.name}</p>
                       <p className="text-xs tabular-nums text-dark-5 dark:text-dark-6">

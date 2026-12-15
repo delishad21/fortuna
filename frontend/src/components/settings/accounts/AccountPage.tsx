@@ -48,7 +48,7 @@ import {
   type SaveStep,
 } from "@/lib/accountPage";
 
-const box = "rounded-lg border border-stroke bg-white p-4 dark:border-stroke-dark dark:bg-gray-dark sm:p-5";
+const box = "rounded-xl border border-stroke bg-white p-4 shadow-card dark:border-stroke-dark dark:bg-gray-dark sm:p-5";
 const heading = "text-sm font-semibold text-dark dark:text-white";
 const muted = "text-xs text-dark-5 dark:text-dark-6";
 const removeButton =
@@ -281,7 +281,7 @@ export function AccountPage({
       </div>
 
       {account.autoCreated && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-orange/50 bg-white p-4 dark:bg-gray-dark">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-orange/50 bg-white p-4 shadow-card dark:bg-gray-dark">
           <p className="min-w-0 flex-1 text-sm text-dark dark:text-white">
             New account. {autoCreatedFromDisplay(account.autoCreatedFrom)}.
           </p>
@@ -711,7 +711,7 @@ export function AccountPage({
       )}
 
       {dirty && (
-        <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-stroke bg-white p-3 shadow-card-1 dark:border-stroke-dark dark:bg-gray-dark">
+        <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-stroke bg-white p-3 shadow-card dark:border-stroke-dark dark:bg-gray-dark">
           <p className={`min-w-0 flex-1 text-sm ${problem ? "text-red" : "text-dark-5 dark:text-dark-6"}`}>{problem || "Unsaved changes"}</p>
           <Button
             variant="secondary"

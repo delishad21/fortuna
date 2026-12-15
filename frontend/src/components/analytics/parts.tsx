@@ -5,7 +5,7 @@ import { format, parseISO } from "date-fns";
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Card } from "@/components/ui/Card";
-import { TransactionAvatar } from "@/components/ui/CategoryIcon";
+import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
 import type { TransactionCardTransaction } from "@/components/transactions/TransactionCard";
 import { accountDisplayMap } from "@/lib/accounts";
 import type { CardNetwork } from "@/lib/accountTypes";
@@ -255,6 +255,8 @@ export type BarRow = {
   name: string;
   color?: string;
   value: number;
+  /** A category: its tile instead of the colour dot. */
+  tile?: boolean;
   helper?: ReactNode;
   trailing?: ReactNode;
 };
@@ -286,7 +288,11 @@ export function BarList({
           <>
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-center gap-2">
-                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: row.color || "#9ca3af" }} />
+                {row.tile ? (
+                  <CategoryIcon category={{ name: row.name, color: row.color }} size={24} className="rounded-md" />
+                ) : (
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: row.color || "#9ca3af" }} />
+                )}
                 <span className="truncate font-medium text-dark dark:text-white">{row.name}</span>
                 <span className="shrink-0 text-xs text-dark-5 dark:text-dark-6">{share}%</span>
               </span>

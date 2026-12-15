@@ -2611,7 +2611,7 @@ export function TripManageFundingClient({
           </div>
 
           <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:h-[calc(100vh-14rem)]">
-            <div className="min-h-0 flex flex-col rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2">
+            <div className="min-h-0 flex flex-col rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark">
               <div className="flex items-center justify-between gap-2 border-b border-stroke px-3 py-2 dark:border-dark-3">
                 <div className="text-xs font-medium text-dark-5 dark:text-dark-6">
                   {selectedFundingManageCount} selected
@@ -2700,7 +2700,7 @@ export function TripManageFundingClient({
               </div>
             </div>
 
-            <div className="rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 p-4 space-y-4 min-h-0">
+            <div className="rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark p-4 space-y-4 min-h-0">
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant={

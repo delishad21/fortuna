@@ -124,7 +124,7 @@ export function UploadSection({
           </h3>
         </div>
 
-        <div className="flex-1 bg-white dark:bg-dark-2 rounded-lg border border-stroke dark:border-dark-3 p-4 flex flex-col gap-4 overflow-hidden">
+        <div className="flex-1 rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark p-4 flex flex-col gap-4 overflow-hidden">
           <div className="w-full flex-shrink-0">
             <label className="block text-sm font-medium text-dark dark:text-white mb-2">
               Parser for New Files

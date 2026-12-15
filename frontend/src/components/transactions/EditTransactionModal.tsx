@@ -13,7 +13,9 @@ import { ReimbursableSection } from "@/components/reimbursables/ReimbursableSect
 import { getLinkedTransactions, updateTransaction } from "@/app/actions/transactions";
 import { Modal } from "@/components/ui/Modal";
 import { setTransactionImage } from "@/app/actions/accounts";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
+import { segmentedItem, segmentedTrack } from "@/components/ui/PageTabs";
+import { cn } from "@/lib/utils";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { MerchantLogoControl } from "./MerchantLogoControl";
 import { cardDisplay, type AccountCard } from "@/lib/accountTypes";
@@ -333,14 +335,27 @@ export function EditTransactionModal({
     <div className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-50 p-4">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-dark-2 rounded-lg shadow-card-2 w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-gray-dark rounded-xl shadow-card w-full max-w-2xl max-h-[90vh] overflow-y-auto"
       >
         {/* Header */}
-        <div className="sticky top-0 bg-white dark:bg-dark-2 border-b border-stroke dark:border-dark-3 px-6 py-4 flex items-center justify-between z-10">
-          <h2 className="text-xl font-semibold text-dark dark:text-white">
-            Edit transaction
-          </h2>
+        <div className="sticky top-0 bg-white dark:bg-gray-dark border-b border-stroke dark:border-dark-3 px-6 py-4 flex items-center justify-between z-10">
+          <div className="flex min-w-0 items-center gap-3">
+            <TransactionAvatar transaction={{ imageId, category: formData.category }} size={40} />
+            <div className="min-w-0">
+              <h2 className="text-xl font-semibold text-dark dark:text-white">
+                Edit transaction
+              </h2>
+              {parseAmount(formData.amountOut) || parseAmount(formData.amountIn) ? (
+                <p className={`figure text-base ${parseAmount(formData.amountOut) ? "text-red" : "text-green"}`}>
+                  {parseAmount(formData.amountOut)
+                    ? `-$${Number(formData.amountOut).toFixed(2)}`
+                    : `+$${Number(formData.amountIn).toFixed(2)}`}
+                </p>
+              ) : null}
+            </div>
+          </div>
           <button
+            aria-label="Close"
             onClick={onClose}
             className="p-1 text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white hover:bg-gray-2 dark:hover:bg-dark-3 rounded transition-colors"
           >
@@ -352,7 +367,7 @@ export function EditTransactionModal({
         <div className="p-6 space-y-4">
           {/* Date */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Date
             </label>
             <DatePicker
@@ -367,7 +382,7 @@ export function EditTransactionModal({
 
           {/* Description */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Description
             </label>
             <TextInput
@@ -381,7 +396,7 @@ export function EditTransactionModal({
 
           {/* Label */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Label (Optional)
             </label>
             <TextInput
@@ -395,7 +410,7 @@ export function EditTransactionModal({
 
           {/* Image */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Image
             </label>
             <ImageUploadField
@@ -428,7 +443,7 @@ export function EditTransactionModal({
 
           {/* Category */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Category
             </label>
             <CategorySelect
@@ -441,6 +456,7 @@ export function EditTransactionModal({
                 })
               }
               onAddClick={onAddCategory}
+              tinted
               excludeReserved
               disabled={linkageType === "internal" || linkageType === "reimbursement"}
             />
@@ -452,35 +468,39 @@ export function EditTransactionModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               {ENTRY_TYPE.field}
             </label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Button
-                type="button"
-                variant={linkageType === "none" ? "primary" : "secondary"}
-                onClick={() => setLinkageType("none")}
-              >
-                None
-              </Button>
-              <Button
-                type="button"
-                variant={linkageType === "internal" ? "primary" : "secondary"}
-                onClick={() => setLinkageType("internal")}
-                leftIcon={<ArrowLeftRight className="h-4 w-4" />}
-              >
-                Internal
-              </Button>
-              <Button
-                type="button"
-                variant={linkageType === "reimbursement" ? "success" : "secondary"}
-                isLoading={isMarking}
-                onClick={() => void handleReimbursementClick()}
-                leftIcon={<Receipt className="h-4 w-4" />}
-                disabled={!parseAmount(formData.amountIn)}
-              >
-                Reimbursement
-              </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className={segmentedTrack}>
+                <button
+                  type="button"
+                  aria-pressed={linkageType === "none"}
+                  className={cn(segmentedItem(linkageType === "none"), "h-9")}
+                  onClick={() => setLinkageType("none")}
+                >
+                  None
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={linkageType === "internal"}
+                  className={cn(segmentedItem(linkageType === "internal"), "h-9 gap-1.5")}
+                  onClick={() => setLinkageType("internal")}
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                  Internal
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={linkageType === "reimbursement"}
+                  className={cn(segmentedItem(linkageType === "reimbursement"), "h-9 gap-1.5 disabled:opacity-50")}
+                  onClick={() => void handleReimbursementClick()}
+                  disabled={!parseAmount(formData.amountIn) || isMarking}
+                >
+                  <Receipt className="h-4 w-4" />
+                  {isMarking ? "Saving…" : "Reimbursement"}
+                </button>
+              </div>
               <Button
                 type="button"
                 variant="secondary"
@@ -534,7 +554,7 @@ export function EditTransactionModal({
 
           {/* Account Identifier */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Account identifier
             </label>
             <AccountIdentifierSelect
@@ -561,7 +581,7 @@ export function EditTransactionModal({
           <div className="grid grid-cols-2 gap-4">
             {/* Income */}
             <div>
-              <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+              <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
                 Income
               </label>
               <TextInput
@@ -576,7 +596,7 @@ export function EditTransactionModal({
 
             {/* Expense */}
             <div>
-              <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+              <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
                 Expense
               </label>
               <TextInput
@@ -608,7 +628,7 @@ export function EditTransactionModal({
 
           {/* Balance */}
           <div>
-            <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+            <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
               Balance
             </label>
             <TextInput
@@ -628,10 +648,10 @@ export function EditTransactionModal({
           {/* Source (Read-only) */}
           {source && (
             <div>
-              <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+              <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
                 Source
               </label>
-              <div className="px-4 py-3 bg-gray-2 dark:bg-dark-3 rounded-lg text-sm text-dark dark:text-white">
+              <div className="px-4 py-3 bg-gray-1 dark:bg-dark-2 rounded-lg text-sm text-dark dark:text-white">
                 {source}
               </div>
             </div>
@@ -640,10 +660,10 @@ export function EditTransactionModal({
           {/* Additional Metadata (Read-only) */}
           {additionalMetadata.length > 0 && (
             <div>
-              <label className="block text-sm font-medium text-dark dark:text-white mb-2">
+              <label className="label-caps mb-2 block text-dark-5 dark:text-dark-6">
                 Additional details
               </label>
-              <div className="px-4 py-3 bg-gray-2 dark:bg-dark-3 rounded-lg">
+              <div className="px-4 py-3 bg-gray-1 dark:bg-dark-2 rounded-lg">
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
                   {additionalMetadata.map(([key, value]) => (
                     <div key={key} className="flex gap-2">
@@ -662,7 +682,7 @@ export function EditTransactionModal({
         </div>
 
         {/* Footer */}
-        <div className="sticky bottom-0 bg-white dark:bg-dark-2 border-t border-stroke dark:border-dark-3 px-6 py-4 flex items-center justify-end gap-3">
+        <div className="sticky bottom-0 bg-white dark:bg-gray-dark border-t border-stroke dark:border-dark-3 px-6 py-4 flex items-center justify-end gap-3">
           <Button variant="secondary" onClick={onClose} disabled={isSaving}>
             Cancel
           </Button>

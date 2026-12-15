@@ -145,7 +145,7 @@ export function TripsClient({ trips }: TripsClientProps) {
             <button
               key={trip.id}
               onClick={() => router.push(`/trips/${trip.id}`)}
-              className="w-full text-left rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 hover:border-primary dark:hover:border-primary transition-colors p-3"
+              className="w-full text-left rounded-xl border border-stroke dark:border-stroke-dark bg-white dark:bg-gray-dark shadow-card hover:border-primary dark:hover:border-primary transition-colors p-3"
             >
               <div className="grid gap-4 md:grid-cols-[220px_1fr]">
                 <div className="h-32 w-full overflow-hidden rounded-lg border border-stroke dark:border-dark-3 bg-gray-1 dark:bg-dark-3">

@@ -219,7 +219,7 @@ export function ConnectionPanel() {
         return (
           <div
             key={provider}
-            className="space-y-4 rounded-xl border border-stroke bg-white p-5 dark:border-stroke-dark dark:bg-gray-dark"
+            className="space-y-4 rounded-xl border border-stroke bg-white p-5 shadow-card dark:border-stroke-dark dark:bg-gray-dark"
           >
             <div className="flex flex-wrap justify-between gap-2">
               <div>

@@ -20,7 +20,7 @@ export function TripInputsCard({ totals, baseCurrency }: TripInputsCardProps) {
   const money = (value: number) => formatCurrency(value, baseCurrency);
 
   return (
-    <Card className="mb-4 rounded-lg border border-stroke dark:border-dark-3">
+    <Card className="mb-4 p-0">
       <CardContent className="px-4 py-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-dark dark:text-white">

@@ -16,9 +16,9 @@ import { accountRowSummary, groupAccounts } from "@/lib/accountPage";
 import type { TransactionSource } from "@/lib/sourceTypes";
 import type { SimplyGoCardRow } from "@/lib/simplygo";
 
-const groupTitle = "text-sm font-semibold text-dark dark:text-white";
+const groupTitle = "label-caps text-dark-5 dark:text-dark-6";
 const listBox =
-  "overflow-hidden rounded-lg border border-stroke bg-white dark:border-stroke-dark dark:bg-gray-dark divide-y divide-stroke dark:divide-stroke-dark";
+  "overflow-hidden rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark divide-y divide-stroke dark:divide-stroke-dark";
 const entries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
 
 /**
@@ -148,7 +148,7 @@ function ConfirmCard({
     }
   };
   return (
-    <div className="rounded-lg border border-orange/50 bg-white p-4 dark:bg-gray-dark">
+    <div className="rounded-xl border border-orange/50 bg-white p-4 shadow-card dark:bg-gray-dark">
       <div className="flex flex-wrap items-center gap-3">
         <AccountAvatar account={account} size={32} />
         <div className="min-w-0 flex-1">
@@ -235,7 +235,7 @@ function NewAccountForm({
   };
   return (
     <form
-      className="flex flex-col gap-3 rounded-lg border border-stroke bg-white p-4 dark:border-stroke-dark dark:bg-gray-dark"
+      className="flex flex-col gap-3 rounded-xl border border-stroke bg-white p-4 shadow-card dark:border-stroke-dark dark:bg-gray-dark"
       onSubmit={(event) => {
         event.preventDefault();
         if (draft.name.trim()) void create();

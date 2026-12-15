@@ -78,7 +78,7 @@ export function FilePreview({ file }: FilePreviewProps) {
         </h4>
       </div>
 
-      <div className="flex-1 bg-white dark:bg-dark-2 rounded-lg border border-stroke dark:border-dark-3 overflow-hidden min-h-[500px]">
+      <div className="flex-1 rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark overflow-hidden min-h-[500px]">
         {isPDF && fileUrl && (
           <iframe src={fileUrl} className="w-full h-full" title="PDF Preview" />
         )}

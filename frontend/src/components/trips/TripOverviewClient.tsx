@@ -34,6 +34,8 @@ import { tripSharingOf } from "@/lib/tripSharingMutations";
 import { TripPeoplePanel } from "@/components/trips/TripPeoplePanel";
 import { formatTripDay } from "@/lib/tripDates";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { ChartTooltip, chartGrid, chartXAxis, chartYAxis } from "@/components/analytics/parts";
 import { useHeaderConfig } from "@/components/Layouts/header-context";
 
 interface TripOverviewClientProps {
@@ -184,15 +186,12 @@ export function TripOverviewClient({
       <section className="flex flex-col gap-2">
         <div className="grid gap-3 sm:grid-cols-3">
           {stats.map((item) => (
-            <Card
-              key={item.key}
-              className="rounded-lg border border-stroke bg-white dark:border-dark-3 dark:bg-gray-dark"
-            >
-              <CardContent className="px-4 py-3.5">
-                <p className="text-sm text-dark-5 dark:text-dark-6">
+            <Card key={item.key} className="p-0">
+              <CardContent className="px-5 py-4">
+                <p className="label-caps text-dark-5 dark:text-dark-6">
                   {item.title}
                 </p>
-                <p className="mt-1 text-[1.45rem] font-semibold leading-tight text-dark dark:text-white">
+                <p className="figure mt-2 text-figure text-dark dark:text-white">
                   {money(item.value)}
                 </p>
                 {item.detail && (
@@ -215,7 +214,7 @@ export function TripOverviewClient({
         </p>
       </section>
 
-      <Card className="rounded-lg border border-stroke dark:border-dark-3">
+      <Card className="">
         <CardHeader className="mb-3 flex items-center justify-between gap-3 pb-0">
           <CardTitle className={sectionTitleClass}>
             <WalletCards className={sectionIconClass} />
@@ -239,7 +238,7 @@ export function TripOverviewClient({
             {wallets.map((wallet) => (
               <div
                 key={wallet.id}
-                className="rounded-lg border border-stroke/90 bg-gray-1/40 px-3 py-2.5 dark:border-dark-3 dark:bg-dark-2/60"
+                className="rounded-lg bg-gray-1 px-3 py-2.5 dark:bg-dark-2"
                 style={{
                   borderLeftWidth: 4,
                   borderLeftColor: wallet.color || "#ffffff",
@@ -305,14 +304,14 @@ export function TripOverviewClient({
               {highlightSections.map((section) => (
                 <Card
                   key={section.key}
-                  className="flex flex-col rounded-lg border border-stroke dark:border-dark-3"
+                  className="flex flex-col"
                 >
                   <CardHeader className="mb-3 flex items-center justify-between gap-3 pb-0">
                     <CardTitle className={sectionTitleClass}>
                       <section.icon className={sectionIconClass} />
                       {section.title}
                     </CardTitle>
-                    <span className="text-sm font-semibold text-dark dark:text-white">
+                    <span className="figure text-lg text-dark dark:text-white">
                       {formatCurrency(section.total, trip.baseCurrency)}
                     </span>
                   </CardHeader>
@@ -321,7 +320,7 @@ export function TripOverviewClient({
                       {section.transactions.map((tx) => (
                         <div
                           key={tx.id}
-                          className="rounded-lg border border-stroke/90 bg-gray-1/35 px-3 py-2.5 dark:border-dark-3 dark:bg-dark-2/65"
+                          className="rounded-lg bg-gray-1 px-3 py-2.5 dark:bg-dark-2"
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -347,7 +346,7 @@ export function TripOverviewClient({
           )}
 
           {pieData.length > 0 && (
-            <Card className="flex flex-col rounded-lg border border-stroke dark:border-dark-3">
+            <Card className="flex flex-col">
               <CardHeader className="mb-3 flex items-center justify-between gap-3 pb-0">
                 <CardTitle className={sectionTitleClass}>
                   <PieChartIcon className={sectionIconClass} />
@@ -367,22 +366,15 @@ export function TripOverviewClient({
                         nameKey="name"
                         innerRadius={56}
                         outerRadius={90}
-                        paddingAngle={3}
+                        paddingAngle={1}
+                        stroke="none"
+                        isAnimationActive={false}
                       >
                         {pieData.map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
                         ))}
                       </Pie>
-                      <Tooltip
-                        formatter={(value: number) =>
-                          formatCurrency(Number(value), trip.baseCurrency)
-                        }
-                        contentStyle={{
-                          backgroundColor: "var(--color-white)",
-                          border: "1px solid var(--color-stroke)",
-                          borderRadius: 10,
-                        }}
-                      />
+                      <Tooltip content={<ChartTooltip />} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -398,10 +390,7 @@ export function TripOverviewClient({
                         className="flex items-center justify-between rounded-md px-1.5 py-1"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: item.color }}
-                          />
+                          <CategoryIcon category={{ name: item.name, color: item.color }} size={28} />
                           <span className="truncate text-sm text-dark dark:text-white">
                             {item.name}
                           </span>
@@ -425,7 +414,7 @@ export function TripOverviewClient({
       )}
 
       {lineData.length > 1 && (
-        <Card className="min-h-[360px] rounded-lg border border-stroke dark:border-dark-3">
+        <Card className="min-h-[360px]">
           <CardHeader className="flex items-center justify-between">
             <CardTitle className={sectionTitleClass}>
               <TrendingDown className={sectionIconClass} />
@@ -435,25 +424,10 @@ export function TripOverviewClient({
           <CardContent className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={lineData}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="var(--color-stroke)"
-                />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 12, fill: "var(--color-dark-5)" }}
-                />
-                <YAxis tick={{ fontSize: 12, fill: "var(--color-dark-5)" }} />
-                <Tooltip
-                  formatter={(value: number) =>
-                    formatCurrency(Number(value), trip.baseCurrency)
-                  }
-                  contentStyle={{
-                    backgroundColor: "var(--color-white)",
-                    border: "1px solid var(--color-stroke)",
-                    borderRadius: 8,
-                  }}
-                />
+                <CartesianGrid {...chartGrid} />
+                <XAxis dataKey="label" {...chartXAxis} />
+                <YAxis {...chartYAxis} />
+                <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--chart-grid)" }} />
                 <Line
                   type="monotone"
                   dataKey="spending"

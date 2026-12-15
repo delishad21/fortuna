@@ -35,11 +35,11 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
       {message && <p role="alert">{message}</p>}
       <div className="grid items-start gap-5 xl:grid-cols-2">
         {(["owed", "unused"] as const).map(side => (
-          <section key={side} className="min-w-0 rounded-xl bg-white shadow-1 dark:bg-gray-dark">
-            <h2 className="flex flex-wrap justify-between gap-2 border-b border-stroke p-5 text-lg font-bold dark:border-dark-3">
-              {side === "owed" ? "Owed to me" : "Unused money in"}
-              <span className="text-primary">{formatCurrency(data.totals[side])}</span>
-            </h2>
+          <section key={side} className="min-w-0 rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark">
+            <div className="border-b border-stroke p-5 dark:border-dark-3">
+              <h2 className="label-caps text-dark-5 dark:text-dark-6">{side === "owed" ? "Owed to me" : "Unused money in"}</h2>
+              <p className="figure mt-1 text-figure text-dark dark:text-white">{formatCurrency(data.totals[side])}</p>
+            </div>
             {!data[side].length && <p className="p-5 text-sm text-dark-5 dark:text-dark-6">{EMPTY.reimbursements}</p>}
             <ul className="divide-y divide-stroke dark:divide-dark-3">
               {data[side].map(row => {
@@ -48,7 +48,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
                   <li key={row.id} className="space-y-2 p-5">
                     <div className="flex justify-between gap-3 font-semibold">
                       <span className="break-words min-w-0">{title}</span>
-                      <span className="tabular-nums">{formatCurrency(row.outstanding)}</span>
+                      <span className="figure shrink-0 text-base">{formatCurrency(row.outstanding)}</span>
                     </div>
                     <p className="text-sm text-dark-5 dark:text-dark-6">
                       {formatDay(row.date, "d MMM yyyy")} · {"owed" in row ? formatCurrency(row.owed) + " owed" : formatCurrency(row.amountIn) + " received"}
@@ -93,7 +93,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
         ))}
       </div>
       {!!data.resolved.length && (
-        <details className="rounded-lg bg-white p-4 dark:bg-gray-dark">
+        <details className="rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark p-4">
           <summary className="cursor-pointer">Resolved manually ({data.resolved.length})</summary>
           {data.resolved.map(row => (
             <div key={row.id + (row.kind ?? "")} className="flex items-center justify-between gap-3 py-2 text-sm">

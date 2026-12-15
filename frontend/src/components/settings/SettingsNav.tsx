@@ -17,7 +17,7 @@ export function SettingsNav() {
       aria-label="Settings sections"
       className={cn("w-full shrink-0 md:sticky md:top-0 md:block md:w-60", active ? "hidden" : "block")}
     >
-      <ul className="overflow-hidden rounded-lg border border-stroke bg-white dark:border-stroke-dark dark:bg-gray-dark md:rounded-none md:border-0 md:bg-transparent md:dark:bg-transparent">
+      <ul className="overflow-hidden rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark md:rounded-none md:shadow-none md:border-0 md:bg-transparent md:dark:bg-transparent">
         {SETTINGS_SECTIONS.map((section) => {
           const isActive = section.key === active;
           return (

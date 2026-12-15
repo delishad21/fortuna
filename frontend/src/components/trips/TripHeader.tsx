@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Users } from "lucide-react";
+import { segmentedItem, segmentedTrack } from "@/components/ui/PageTabs";
+import { cn } from "@/lib/utils";
 import type { Trip } from "@/app/actions/trips";
 import { tripSharingOf } from "@/lib/tripSharingMutations";
 import { formatTripRange } from "@/lib/tripDates";
@@ -59,7 +61,7 @@ export function TripHeader({ trip }: TripHeaderProps) {
 
   return (
     <header className="flex flex-col gap-3">
-      <div className="relative h-40 overflow-hidden rounded-lg bg-gray-2 dark:bg-dark-3 sm:h-48">
+      <div className="relative h-40 overflow-hidden rounded-xl bg-gray-2 dark:bg-dark-3 sm:h-48">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={trip.coverImageUrl || DEFAULT_TRIP_COVER_URL}
@@ -87,10 +89,7 @@ export function TripHeader({ trip }: TripHeaderProps) {
         </div>
       </div>
 
-      <nav
-        aria-label="Trip pages"
-        className="-mx-1 flex gap-1 overflow-x-auto border-b border-stroke px-1 dark:border-dark-3"
-      >
+      <nav aria-label="Trip pages" className={cn(segmentedTrack, "self-start")}>
         {tabs.map((tab) => {
           const active = tab.match(pathname);
           return (
@@ -98,11 +97,7 @@ export function TripHeader({ trip }: TripHeaderProps) {
               key={tab.href}
               href={tab.href}
               aria-current={active ? "page" : undefined}
-              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                active
-                  ? "border-primary text-primary"
-                  : "border-transparent text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white"
-              }`}
+              className={cn(segmentedItem(active), "h-8 shrink-0")}
             >
               {tab.label}
             </Link>

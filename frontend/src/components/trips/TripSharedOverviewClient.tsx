@@ -6,6 +6,7 @@ import { formatTripDay } from "@/lib/tripDates";
 import { HandCoins, ReceiptText, Users } from "lucide-react";
 import type { Trip } from "@/app/actions/trips";
 import type { TripSharedOverview } from "@/app/actions/tripSharing";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useHeaderConfig } from "@/components/Layouts/header-context";
 
@@ -72,15 +73,12 @@ export function TripSharedOverviewClient({
     <div className="flex min-h-full flex-col gap-5">
       <section className="grid gap-3 md:grid-cols-3">
         {summaryCards.map((card) => (
-          <Card
-            key={card.key}
-            className="rounded-xl border border-stroke dark:border-dark-3"
-          >
-            <CardContent className="flex items-center justify-between gap-4 px-4 py-3.5">
-              <p className="truncate text-xs font-semibold text-dark-5 dark:text-dark-6">
+          <Card key={card.key} className="p-0">
+            <CardContent className="px-5 py-4">
+              <p className="label-caps truncate text-dark-5 dark:text-dark-6">
                 {card.title}
               </p>
-              <div className={`text-right text-[1.35rem] font-semibold leading-none ${card.valueClass}`}>
+              <div className={`figure mt-2 text-figure ${card.valueClass}`}>
                 {money(card.value)}
               </div>
             </CardContent>
@@ -89,7 +87,7 @@ export function TripSharedOverviewClient({
       </section>
 
       <section className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
-        <Card className="rounded-xl border border-stroke dark:border-dark-3">
+        <Card className="">
           <CardHeader className="mb-3 flex items-center justify-between gap-3 pb-0">
             <CardTitle className={sectionTitleClass}>
               <Users className={sectionIconClass} />
@@ -147,7 +145,7 @@ export function TripSharedOverviewClient({
           </CardContent>
         </Card>
 
-        <Card className="rounded-xl border border-stroke dark:border-dark-3">
+        <Card className="">
           <CardHeader className="mb-3 pb-0">
             <CardTitle className={sectionTitleClass}>
               <HandCoins className={sectionIconClass} />
@@ -184,7 +182,7 @@ export function TripSharedOverviewClient({
         </Card>
       </section>
 
-      <Card className="rounded-xl border border-stroke dark:border-dark-3">
+      <Card className="">
         <CardHeader className="mb-3 flex items-center justify-between gap-3 pb-0">
           <CardTitle className={sectionTitleClass}>
             <ReceiptText className={sectionIconClass} />
@@ -231,10 +229,7 @@ export function TripSharedOverviewClient({
                             <span>Reimbursement</span>
                           ) : entry.category ? (
                             <span className="inline-flex items-center gap-1">
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: entry.category.color || "#94a3b8" }}
-                              />
+                              <CategoryIcon category={{ name: entry.category.name, color: entry.category.color || "#94a3b8" }} size={18} className="rounded" />
                               {entry.category.name}
                             </span>
                           ) : null}

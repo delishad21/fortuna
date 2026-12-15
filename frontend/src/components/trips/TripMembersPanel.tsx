@@ -110,7 +110,7 @@ export function TripMembersPanel({
   };
 
   return (
-    <div className="rounded-lg border border-stroke bg-white p-5 dark:border-dark-3 dark:bg-dark-2 space-y-4">
+    <div className="rounded-xl border border-stroke bg-white shadow-card dark:border-stroke-dark dark:bg-gray-dark p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
