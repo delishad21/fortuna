@@ -17,3 +17,11 @@ test("Reimbursements and the Gmail card are no longer under Settings rows that d
   assert.doesNotMatch(read("./settingsSections.tsx"), /navigate\("Reimbursements"\)/);
   assert.doesNotMatch(read("./chat/ConnectionScreen.tsx"), /MailCard/);
 });
+
+test("Connections has one Gmail screen (mailbox and email reader together) and one SimplyGo screen", () => {
+  const app = read("../App.tsx");
+  assert.match(app, /\bGmail: \[GmailScreen, /);
+  assert.match(app, /\bSimplyGo: \[SimplyGoScreen, /);
+  assert.doesNotMatch(app, /\bEmail: \[/);
+  assert.match(read("./email.tsx"), /"\/mail"/);
+});

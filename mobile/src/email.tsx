@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import { RefreshControl, View } from "react-native";
+import { Linking, RefreshControl, View } from "react-native";
 import { useApi, useResource } from "./api";
-import { Banner, Button, Card, fmtDate, Group, Heading, ListItem, notice, Pill, Screen, Section, State, toast, Txt } from "./ui";
+import { useChatApi } from "./chat/api";
+import { Button, Card, confirm, fmtDate, Group, Input, KeyValue, ListItem, notice, Pill, Screen, Section, State, toast, Txt } from "./ui";
+import { ConnectionStatus } from "./connections";
 import {
   aiCostText,
   kindLabel,
@@ -10,39 +12,35 @@ import {
   type EmailReaderStatus,
   type EmailTemplateRow,
 } from "../../frontend/shared/emailReader";
+import { connectionWhen, emailBanksText, emailRunText, emailSummary, type ConnectionAction } from "../../frontend/shared/connections";
 
 const TONES = { active: "green", candidate: "purple", broken: "red", retired: "neutral", rejected: "neutral" } as const;
 
-const when = (value: string | null) =>
-  value ? new Date(value).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
-
-const RUN_WORDS: Array<[string, string]> = [
-  ["written", "written"],
-  ["existing", "already in Fortuna"],
-  ["skipped", "skipped"],
-  ["not_transaction", "not transactions"],
-  ["filtered", "filtered out"],
-  ["waiting_ai", "waiting for the AI"],
-  ["failed", "failed"],
-];
-
 /**
- * Settings › Email: Fortuna's own bank email reader, as on the web: the
- * connection and last check, pause, templates, senders and recent AI reads.
+ * Settings › Connections › Gmail, as on the web: the read-only mailbox and
+ * Fortuna's bank email reader in one card. Status, last and next check,
+ * Check now and Pause; the address and app password only when connecting or
+ * replacing it; templates, senders and AI reads behind "Show details".
  */
-export function EmailScreen({ navigation }: any) {
+export function GmailScreen({ navigation }: any) {
   const { call } = useApi();
+  const chat = useChatApi();
   const status = useResource<EmailReaderStatus>("getEmailReaderStatus");
   const [busy, setBusy] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [address, setAddress] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
   const data = status.data;
 
-  const act = async (key: string, operation: string, args: unknown[], done?: string) => {
+  const run = async (key: string, work: () => Promise<unknown>, done?: string | ((result: any) => string | void)) => {
     if (busy) return;
     setBusy(key);
     try {
-      await call(operation, ...args);
-      if (done) toast(done);
+      const result = await work();
+      const words = typeof done === "function" ? done(result) : done;
+      if (words) toast(words);
       await status.reload();
     } catch (error) {
       notice(error);
@@ -50,14 +48,32 @@ export function EmailScreen({ navigation }: any) {
       setBusy(null);
     }
   };
+  const act = (key: string, operation: string, args: unknown[], done?: string | ((result: any) => string | void)) =>
+    run(key, () => call(operation, ...args), done);
 
   if (!data) return <Screen><State {...status} /></Screen>;
+  const summary = emailSummary(data);
+  const connected = data.connection.connected;
+  const showForm = !connected || formOpen;
+  const mailAddress = address ?? data.connection.address ?? "";
   const current = data.templates.filter((row) => ["active", "candidate", "broken"].includes(row.status));
   const earlier = data.templates.filter((row) => !["active", "candidate", "broken"].includes(row.status));
-  const run = data.lastRun ?? {};
-  const runText = RUN_WORDS.filter(([key]) => run[key]).map(([key, words]) => `${run[key]} ${words}`).join(", ");
+  const runText = emailRunText(data.lastRun);
+  const banks = emailBanksText(data.templates);
+  const check = () =>
+    act("check", "checkEmailNow", [], (result: { status: string; error?: string }) =>
+      result?.status === "error" ? result.error : result?.status === "paused" ? "Reading is paused" : "Checked",
+    );
+  const onProblem: Partial<Record<ConnectionAction, () => void>> = {
+    connect: () => setFormOpen(true),
+    reconnect: () => setFormOpen(true),
+    resume: () => void act("pause", "setEmailReaderPaused", [false]),
+    check: () => void check(),
+    open_ai: () => navigation.navigate("AIConnection"),
+  };
+  const action = summary.problem?.action;
 
-  const template = (row: EmailTemplateRow, action?: { title: string; onPress: () => void }) => (
+  const template = (row: EmailTemplateRow, button?: { title: string; onPress: () => void }) => (
     <ListItem
       key={row.id}
       icon="document-text-outline"
@@ -66,7 +82,7 @@ export function EmailScreen({ navigation }: any) {
       right={
         <View style={{ alignItems: "flex-end", gap: 6 }}>
           <Pill label={TEMPLATE_STATUS_LABEL[row.status]} tone={TONES[row.status]} />
-          {action ? <Button title={action.title} ghost compact disabled={Boolean(busy)} onPress={action.onPress} /> : null}
+          {button ? <Button title={button.title} ghost compact disabled={Boolean(busy)} onPress={button.onPress} /> : null}
         </View>
       }
     />
@@ -74,113 +90,203 @@ export function EmailScreen({ navigation }: any) {
 
   return (
     <Screen refreshControl={<RefreshControl refreshing={status.loading} onRefresh={() => void status.reload()} />}>
-      <Heading title="Bank emails" subtitle="Fortuna reads your bank alert emails every 5 minutes. It only reads Gmail; it never changes or sends mail." />
-      {!data.connection.connected ? (
-        <Banner tone="amber" title="Gmail isn't connected" message="Connect it in Settings › Connections › Gmail first." action="Open" onAction={() => navigation.navigate("Gmail")} />
-      ) : data.mailboxCheck && data.mailboxCheck.status !== "ok" ? (
-        <Banner tone="red" title="Is this the right mailbox?" message={data.mailboxCheck.detail} />
+      <ConnectionStatus
+        icon="mail-outline"
+        title="Gmail"
+        summary={summary}
+        rows={[...(runText ? ([["Last read", runText]] as Array<[string, string]>) : []), ...(banks ? ([["Banks", banks]] as Array<[string, string]>) : [])]}
+        onProblem={action && !(showForm && (action === "connect" || action === "reconnect")) ? onProblem[action] : undefined}
+        problemBusy={(action === "check" && busy === "check") || (action === "resume" && busy === "pause")}
+      >
+        {connected ? (
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <Button
+              title="Check now"
+              secondary
+              compact
+              loading={busy === "check"}
+              disabled={data.paused || Boolean(busy)}
+              onPress={() => void check()}
+            />
+            <Button
+              title={data.paused ? "Resume" : "Pause"}
+              secondary
+              compact
+              loading={busy === "pause"}
+              disabled={Boolean(busy)}
+              onPress={() => void act("pause", "setEmailReaderPaused", [!data.paused])}
+            />
+            {!formOpen ? <Button title="Change app password" ghost compact disabled={Boolean(busy)} onPress={() => setFormOpen(true)} /> : null}
+          </View>
+        ) : null}
+      </ConnectionStatus>
+
+      {showForm ? (
+        <Card>
+          <Txt bold>{connected ? "New app password" : "Connect Gmail"}</Txt>
+          <Input
+            label="Gmail address"
+            value={mailAddress}
+            onChangeText={setAddress}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            placeholder="you@gmail.com"
+          />
+          <Input
+            label="App password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel="Google app password"
+            placeholder="16-letter app password"
+          />
+          <Txt muted size={13}>
+            Google doesn’t list app passwords in its menus; open the page directly (2-Step Verification must be on). Fortuna keeps it encrypted and only reads mail.
+          </Txt>
+          <Button title="Create an app password" secondary compact onPress={() => void Linking.openURL("https://myaccount.google.com/apppasswords")} />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button
+              title="Save and test"
+              compact
+              loading={busy === "save"}
+              disabled={Boolean(busy) || !mailAddress.trim() || !password.trim()}
+              onPress={() =>
+                void run(
+                  "save",
+                  async () => {
+                    await chat("/mail", { method: "PUT", body: { address: mailAddress, password } });
+                    setPassword("");
+                    setFormOpen(false);
+                  },
+                  "Gmail connected. The test sign-in worked.",
+                )
+              }
+            />
+            {connected ? <Button title="Cancel" ghost compact disabled={Boolean(busy)} onPress={() => setFormOpen(false)} /> : null}
+          </View>
+        </Card>
       ) : null}
-      {data.lastError ? <Banner tone="amber" message={data.lastError} /> : null}
-      <Card>
-        <Txt bold>{data.connection.address ?? "No mailbox"}</Txt>
-        <Txt muted size={13}>
-          {data.paused ? "Paused" : data.running ? "Checking now" : "Every 5 minutes"} · last check {when(data.lastCheckAt)}
-        </Txt>
-        {runText ? <Txt muted size={13}>{runText}</Txt> : null}
-        <Txt muted size={13}>
-          AI, last 30 days: {data.aiLast30Days.calls} {data.aiLast30Days.calls === 1 ? "email" : "emails"}
-          {data.aiLast30Days.costUsd ? ` · US$${data.aiLast30Days.costUsd.toFixed(4)}` : ""}
-          {data.waitingForAi ? ` · ${data.waitingForAi} waiting` : ""}
-        </Txt>
-        <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+
+      {connected ? (
+        <Button title={details ? "Hide details" : "Show details"} ghost compact icon={details ? "chevron-up" : "chevron-down"} onPress={() => setDetails((value) => !value)} />
+      ) : null}
+
+      {connected && details ? (
+        <>
+          <Section title="Mailbox">
+            <Card>
+              <KeyValue label="Address" value={data.connection.address ?? ""} />
+              {data.mailboxCheck ? <Txt size={13} tone={data.mailboxCheck.status === "ok" ? undefined : "red"}>{data.mailboxCheck.detail}</Txt> : null}
+              <KeyValue label="Last worked" value={connectionWhen(data.lastSuccessAt)} />
+              {data.lastError ? <Txt muted size={13}>{`Last error (${connectionWhen(data.lastErrorAt)}): ${data.lastError}`}</Txt> : null}
+              <KeyValue
+                label="AI, 30 days"
+                value={`${data.aiLast30Days.calls} ${data.aiLast30Days.calls === 1 ? "email" : "emails"}${data.aiLast30Days.costUsd ? ` · US$${data.aiLast30Days.costUsd.toFixed(4)}` : ""}${data.waitingForAi ? ` · ${data.waitingForAi} waiting` : ""}`}
+              />
+              <Txt muted size={13}>Fortuna only reads this mailbox: it never marks, moves, deletes or sends mail.</Txt>
+            </Card>
+          </Section>
+
+          <Section title="Email layouts" hint="How Fortuna reads each bank's alert layout in code. New layouts are read by the AI and learned after three readings agree.">
+            <Group>
+              {current.map((row) =>
+                template(
+                  row,
+                  row.status !== "candidate" ? { title: "Retire", onPress: () => void act(`retire:${row.id}`, "retireEmailTemplate", [row.id]) } : undefined,
+                ),
+              )}
+              {!current.length ? <ListItem icon="document-text-outline" title="None yet" /> : null}
+            </Group>
+            {earlier.length ? (
+              <Button title={`${history ? "Hide" : "Show"} earlier versions (${earlier.length})`} ghost compact onPress={() => setHistory((value) => !value)} />
+            ) : null}
+            {history ? (
+              <Group>
+                {earlier.map((row) =>
+                  template(row, { title: "Roll back", onPress: () => void act(`rollback:${row.id}`, "rollbackEmailTemplate", [row.id], "Rolled back") }),
+                )}
+              </Group>
+            ) : null}
+          </Section>
+
+          <Section title="Senders" hint="Senders on your accounts are always read; others only when an email looks like a transaction, and Fortuna asks before adding a bank or card.">
+            <Group>
+              {data.senders.approved.map((row) => (
+                <ListItem
+                  key={`${row.sourceId}:${row.sender}`}
+                  icon="mail-outline"
+                  title={row.sender}
+                  subtitle={`${row.account}${row.card ? ` ••${row.card}` : ""} · ${row.channel}${row.enabled ? "" : " · off"}`}
+                />
+              ))}
+              {!data.senders.approved.length ? <ListItem icon="mail-outline" title="No email senders on your accounts yet" /> : null}
+            </Group>
+            {data.senders.ignored.length ? (
+              <Group>
+                {data.senders.ignored.map((sender) => (
+                  <ListItem
+                    key={sender}
+                    icon="eye-off-outline"
+                    tone="neutral"
+                    title={sender}
+                    subtitle="Ignored"
+                    right={<Button title="Stop ignoring" ghost compact disabled={Boolean(busy)} onPress={() => void act(`unignore:${sender}`, "setEmailSenderIgnored", [sender, false])} />}
+                  />
+                ))}
+              </Group>
+            ) : null}
+          </Section>
+
+          <Section title="Read by the AI lately">
+            <Group>
+              {data.recentAi.map((row) => (
+                <ListItem
+                  key={row.id}
+                  icon="sparkles-outline"
+                  title={
+                    row.facts?.amount != null
+                      ? `${row.facts.direction === "in" ? "+" : "−"}${row.facts.currency} ${row.facts.amount.toFixed(2)} · ${row.facts.merchant ?? ""}`
+                      : row.status === "not_transaction"
+                        ? "Not a transaction"
+                        : row.status.replace(/_/g, " ")
+                  }
+                  subtitle={`${row.sender} · ${fmtDate(row.receivedAt)}${row.reason ? `\n${row.reason}` : ""}`}
+                  value={aiCostText(row.costUsd, row.provider)}
+                />
+              ))}
+              {!data.recentAi.length ? <ListItem icon="sparkles-outline" title="Nothing yet" subtitle="Every email so far was read by a template" /> : null}
+            </Group>
+          </Section>
+
           <Button
-            title="Check now"
+            title="Disconnect Gmail"
+            danger
             secondary
             compact
-            loading={busy === "check"}
-            disabled={!data.connection.connected || data.paused || Boolean(busy)}
-            onPress={() => void act("check", "checkEmailNow", [], "Checked")}
-          />
-          <Button
-            title={data.paused ? "Resume" : "Pause"}
-            secondary={!data.paused}
-            compact
-            loading={busy === "pause"}
             disabled={Boolean(busy)}
-            onPress={() => void act("pause", "setEmailReaderPaused", [!data.paused])}
+            onPress={() =>
+              confirm(
+                "Disconnect Gmail?",
+                "Fortuna stops reading bank alert emails and deletes the saved app password.",
+                () =>
+                  run(
+                    "disconnect",
+                    async () => {
+                      await chat("/mail", { method: "DELETE" });
+                      setAddress(null);
+                      setFormOpen(false);
+                    },
+                    "Gmail disconnected",
+                  ),
+                "Disconnect",
+              )
+            }
           />
-        </View>
-      </Card>
-
-      <Section title="Templates" hint="How Fortuna reads each bank's layout in code. New layouts are read by the AI and learned after three readings agree.">
-        <Group>
-          {current.map((row) =>
-            template(
-              row,
-              row.status !== "candidate" ? { title: "Retire", onPress: () => void act(`retire:${row.id}`, "retireEmailTemplate", [row.id]) } : undefined,
-            ),
-          )}
-        </Group>
-        {earlier.length ? (
-          <Button title={`${history ? "Hide" : "Show"} earlier versions (${earlier.length})`} ghost compact onPress={() => setHistory((value) => !value)} />
-        ) : null}
-        {history ? (
-          <Group>
-            {earlier.map((row) =>
-              template(row, { title: "Roll back", onPress: () => void act(`rollback:${row.id}`, "rollbackEmailTemplate", [row.id], "Rolled back") }),
-            )}
-          </Group>
-        ) : null}
-      </Section>
-
-      <Section title="Senders" hint="Senders in Sources are always read; others only when an email looks like a transaction, and Fortuna asks before adding a bank or card.">
-        <Group>
-          {data.senders.approved.map((row) => (
-            <ListItem
-              key={`${row.sourceId}:${row.sender}`}
-              icon="mail-outline"
-              title={row.sender}
-              subtitle={`${row.account}${row.card ? ` ••${row.card}` : ""} · ${row.channel}${row.enabled ? "" : " · off"}`}
-            />
-          ))}
-          {!data.senders.approved.length ? <ListItem icon="mail-outline" title="No email sources yet" /> : null}
-        </Group>
-        {data.senders.ignored.length ? (
-          <Group>
-            {data.senders.ignored.map((sender) => (
-              <ListItem
-                key={sender}
-                icon="eye-off-outline"
-                tone="neutral"
-                title={sender}
-                subtitle="Ignored"
-                right={<Button title="Stop ignoring" ghost compact disabled={Boolean(busy)} onPress={() => void act(`unignore:${sender}`, "setEmailSenderIgnored", [sender, false])} />}
-              />
-            ))}
-          </Group>
-        ) : null}
-      </Section>
-
-      <Section title="Read by the AI lately">
-        <Group>
-          {data.recentAi.map((row) => (
-            <ListItem
-              key={row.id}
-              icon="sparkles-outline"
-              title={
-                row.facts?.amount != null
-                  ? `${row.facts.direction === "in" ? "+" : "−"}${row.facts.currency} ${row.facts.amount.toFixed(2)} · ${row.facts.merchant ?? ""}`
-                  : row.status === "not_transaction"
-                    ? "Not a transaction"
-                    : row.status.replace(/_/g, " ")
-              }
-              subtitle={`${row.sender} · ${fmtDate(row.receivedAt)}${row.reason ? `\n${row.reason}` : ""}`}
-              value={aiCostText(row.costUsd, row.provider)}
-            />
-          ))}
-          {!data.recentAi.length ? <ListItem icon="sparkles-outline" title="Nothing yet" subtitle="Every email so far was read by a template" /> : null}
-        </Group>
-      </Section>
+        </>
+      ) : null}
     </Screen>
   );
 }

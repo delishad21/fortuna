@@ -27,7 +27,7 @@ import { ReviewScreen } from "./src/review";
 import { BRAND, Button, Form, styles, ThemeProvider, Txt, useTheme } from "./src/ui";
 import { HomeScreen, AnalyticsScreen } from "./src/home";
 import { AccountsScreen, AccountScreen } from "./src/accounts";
-import { EmailScreen } from "./src/email";
+import { GmailScreen } from "./src/email";
 import { SimplyGoScreen } from "./src/simplygo";
 import { InstructionsScreen } from "./src/instructions";
 import { LearnedScreen, RuleEditorScreen } from "./src/rules";
@@ -77,7 +77,6 @@ import {
   RulesSettingsScreen,
   ConnectionsSettingsScreen,
   AccountSettingsScreen,
-  GmailScreen,
   sectionTitle,
 } from "./src/settingsSections";
 const Stack = createNativeStackNavigator();
@@ -301,7 +300,6 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Workflow: [WorkflowScreen, "How you use Fortuna"],
   SpendingTotals: [SpendingTotalsScreen, "Spending totals"],
   Account: [AccountScreen, "Account"],
-  Email: [EmailScreen, "Email"],
   SimplyGo: [SimplyGoScreen, "SimplyGo"],
   Instructions: [InstructionsScreen, "Instructions"],
   Manage: [ManageScreen, "Organize"],

@@ -1,9 +1,12 @@
 import React from "react";
-import { View } from "react-native";
+import { RefreshControl, View } from "react-native";
 import Constants from "expo-constants";
 import { useApi, useResource } from "./api";
 import { BRAND, Button, Card, confirm, Group, ListItem, Pill, Screen, Section, Segmented, Txt, useTheme } from "./ui";
-import { MailCard } from "./chat/MailCard";
+import { ConnectionStatus } from "./connections";
+import { emailSummary, simplyGoCardsText, simplyGoSummary } from "../../frontend/shared/connections";
+import type { EmailReaderStatus } from "../../frontend/shared/emailReader";
+import type { SimplyGoResult, SimplyGoStatus } from "../../frontend/shared/simplygo";
 import { WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { SETTINGS_SECTIONS, type SettingsSectionKey } from "../../frontend/shared/settingsSections";
 import { useWorkflow } from "./workflow";
@@ -70,34 +73,37 @@ export function CategoriesSettingsScreen({ navigation }: any) {
 /** Settings › Rules & AI lives in rules.tsx. */
 export { RulesSettingsScreen } from "./rules";
 
-/** Settings › Connections: the services Fortuna reads entries from. */
+/**
+ * Settings › Connections: the services Fortuna reads entries from, one card
+ * each with its status, as on the web. Each opens its own screen.
+ */
 export function ConnectionsSettingsScreen({ navigation }: any) {
+  const email = useResource<EmailReaderStatus>("getEmailReaderStatus");
+  const simplygo = useResource<SimplyGoResult<SimplyGoStatus>>("getSimplyGoStatus");
+  const sg = simplygo.data?.data;
   return (
-    <Screen>
-      <Group>
-        <ListItem icon="logo-google" title="Gmail" subtitle="The read-only mailbox Fortuna reads" onPress={() => navigation.navigate("Gmail")} />
-        <ListItem
-          icon="mail-outline"
-          title="Email"
-          subtitle="Bank alert emails Fortuna reads, its templates and AI reads"
-          onPress={() => navigation.navigate("Email")}
+    <Screen refreshControl={<RefreshControl refreshing={email.loading || simplygo.loading} onRefresh={() => void Promise.all([email.reload(), simplygo.reload()])} />}>
+      {email.data ? (
+        <ConnectionStatus icon="mail-outline" title="Gmail" summary={emailSummary(email.data)} onPress={() => navigation.navigate("Gmail")} />
+      ) : (
+        <ListItem icon="mail-outline" title="Gmail" subtitle={email.error || "Loading…"} onPress={() => navigation.navigate("Gmail")} />
+      )}
+      {sg ? (
+        <ConnectionStatus
+          icon="bus-outline"
+          title="SimplyGo"
+          summary={simplyGoSummary(sg)}
+          rows={sg.enabled && sg.cards.length ? [["Cards", simplyGoCardsText(sg)]] : undefined}
+          onPress={() => navigation.navigate("SimplyGo")}
         />
+      ) : (
         <ListItem
           icon="bus-outline"
           title="SimplyGo"
-          subtitle="Optional: your SimplyGo journeys, one entry per journey"
+          subtitle={simplygo.error || simplygo.data?.error || "Loading…"}
           onPress={() => navigation.navigate("SimplyGo")}
         />
-      </Group>
-    </Screen>
-  );
-}
-
-/** Settings › Connections › Gmail. */
-export function GmailScreen() {
-  return (
-    <Screen>
-      <MailCard />
+      )}
     </Screen>
   );
 }

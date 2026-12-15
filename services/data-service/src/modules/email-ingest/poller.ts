@@ -56,7 +56,11 @@ export const gmailIdOf = (emailId: string) => BigInt(emailId).toString(16);
 /** A run's error for the settings page, without anything from a message. */
 function runError(error: unknown) {
   const e = error as { authenticationFailed?: boolean; status?: number; message?: string };
-  if (e?.authenticationFailed) return "Gmail rejected the saved app password. Connect Gmail again in Settings › Connections.";
+  if (e?.authenticationFailed) return "Gmail rejected the saved app password. Enter a new app password in Settings › Connections › Gmail.";
+  // The mailbox's own errors are written for the AI; the settings page shows what the user should do.
+  if (e?.status === 409 && /app password/i.test(e.message ?? ""))
+    return "Fortuna can't open the saved Gmail app password. Enter it again in Settings › Connections › Gmail.";
+  if (e?.status === 409 && /no mailbox/i.test(e.message ?? "")) return "Gmail isn't connected. Connect it in Settings › Connections › Gmail.";
   if (typeof e?.status === "number" && e.message) return e.message.slice(0, 200);
   return "Could not read Gmail. It will be tried again in 5 minutes.";
 }

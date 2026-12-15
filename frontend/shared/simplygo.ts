@@ -68,27 +68,9 @@ export type SimplyGoLink =
   | { action: "include" }
   | { action: "unlink" };
 
-export const STATE_LABEL: Record<SimplyGoState, string> = {
-  off: "Off",
-  disabled: "Off on this server",
-  stopped: "Stopped",
-  signed_out: "Not signed in",
-  otp: "Waiting for the code",
-  paused: "Paused",
-  backoff: "Retrying later",
-  ok: "Reading",
-};
-
 export const BUS_MRT_QUESTION = "Mark BUS/MRT charges from linked cards as Internal?";
 export const BUS_MRT_EXPLAINER =
   "Each ride is now its own entry, from SimplyGo. Your bank also charges the day's rides as one BUS/MRT line, so without this your transport is counted twice. Statement reconcile still matches those lines.";
-
-export const PAUSE_FIX: Record<"login" | "otp" | "changed" | "errors", string> = {
-  login: "Sign in again with the right email and password; otherwise it waits a week, so the account isn't locked.",
-  otp: "Check now signs in again and asks SimplyGo for a new code.",
-  changed: "SimplyGo answered in a way Fortuna doesn't read. Nothing was used. It tries again in 3 days, or Check now.",
-  errors: "It tries again in 2 days, or Check now.",
-};
 
 export const sgWhen = (value: string | null) =>
   value ? new Date(value).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";

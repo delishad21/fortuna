@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { RefreshControl, View } from "react-native";
 import { useApi } from "./api";
-import { Banner, Button, Card, Choice, Group, Heading, Input, KeyValue, ListItem, notice, Screen, Section, State, toast, Txt } from "./ui";
+import { Button, Card, Choice, Group, Input, KeyValue, ListItem, notice, Screen, Section, State, toast, Txt } from "./ui";
+import { ConnectionStatus } from "./connections";
 import {
   BUS_MRT_EXPLAINER,
   BUS_MRT_QUESTION,
-  PAUSE_FIX,
-  STATE_LABEL,
   sgRunText,
   sgWhen,
   type SimplyGoCardRow,
@@ -16,6 +15,7 @@ import {
   type SimplyGoStatus,
 } from "../../frontend/shared/simplygo";
 import { cardDisplay, type Account } from "../../frontend/shared/accountTypes";
+import { simplyGoCardsText, simplyGoNeedsSignIn, simplyGoSummary, type ConnectionAction } from "../../frontend/shared/connections";
 
 const choiceOf = (card: SimplyGoCardRow) =>
   card.excluded
@@ -37,9 +37,11 @@ function linkOf(choice: string): SimplyGoLink | null {
 }
 
 /**
- * Settings › SimplyGo, as on the web: the add-on switch and the risk, sign-in
- * with the emailed code, the state with Check now and the kill switch, the
- * cards and what each is booked to, the BUS/MRT question, recent journeys.
+ * Settings › Connections › SimplyGo, as on the web: the status, last and
+ * next check, Check now, Pause (the kill switch) and Turn off; sign-in and
+ * the emailed code only when they're needed; the BUS/MRT question until it's
+ * answered; card links, the BUS/MRT setting, recent journeys, the account and
+ * the terms-of-use warning behind "Show details".
  */
 export function SimplyGoScreen() {
   const { call } = useApi();
@@ -54,6 +56,7 @@ export function SimplyGoScreen() {
   const [code, setCode] = useState("");
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [past, setPast] = useState<{ from: string | null; count: number } | null>(null);
+  const [details, setDetails] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -99,11 +102,27 @@ export function SimplyGoScreen() {
 
   if (!status) return <Screen><State loading={loading} error={error} reload={reload} /></Screen>;
 
+  const summary = simplyGoSummary(status);
+  const signIn = simplyGoNeedsSignIn(status);
   const answerBusMrt = (internal: boolean) =>
     act<{ past: { from: string | null; count: number } | null }>("busmrt", "setSimplyGoBusMrt", [internal], (data) => {
       if (data.past?.count) setPast(data.past);
       return internal ? "BUS/MRT on linked cards is Internal" : "Saved";
     });
+  const check = () =>
+    act<{ result: { status: string; error?: string } }>("check", "checkSimplyGoNow", [], (data) => (data.result.status === "ok" ? "Checked" : data.result.error));
+  const onProblem: Partial<Record<ConnectionAction, () => void>> = {
+    turn_on: () => void act("enabled", "setSimplyGoEnabled", [true]),
+    resume: () => void act("stop", "setSimplyGoStopped", [false]),
+    check: () => void check(),
+    link_cards: () => setDetails(true),
+  };
+  const action = summary.problem?.action;
+  const busMrtText = status.busMrt.internal
+    ? status.busMrt.accounts.length
+      ? `Internal on ${status.busMrt.accounts.map((account) => account.name).join(", ")}`
+      : "Internal once a bank card is linked"
+    : "Counted as they are";
 
   const options = [
     ...accounts.flatMap((account) => [
@@ -114,21 +133,74 @@ export function SimplyGoScreen() {
     { label: "Don't track this card", value: "exclude" },
   ];
 
+  const pastPrompt =
+    past && past.count ? (
+      <Card>
+        <Txt>{`${past.count} BUS/MRT ${past.count === 1 ? "charge" : "charges"} on linked cards since ${past.from} ${past.count === 1 ? "isn't" : "aren't"} Internal yet. Mark ${past.count === 1 ? "it" : "them"} Internal too?`}</Txt>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Button
+            title="Mark Internal"
+            compact
+            loading={busy === "apply-past"}
+            disabled={Boolean(busy)}
+            onPress={() =>
+              void act<{ updated: number }>("apply-past", "applySimplyGoBusMrtToPast", [], (data) => {
+                setPast(null);
+                return `${data.updated} marked Internal`;
+              })
+            }
+          />
+          <Button title="Leave them" ghost compact disabled={Boolean(busy)} onPress={() => setPast(null)} />
+        </View>
+      </Card>
+    ) : null;
+
   return (
     <Screen refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void reload()} />}>
-      <Heading title="SimplyGo" subtitle="Reads your journeys from your SimplyGo account: one entry per journey, booked to the card you tapped." />
-      <Banner tone="amber" message={status.risk} />
-      <Card>
-        <KeyValue label="Add-on" value={status.enabled ? "On" : "Off"} />
-        <Button
-          title={status.enabled ? "Turn off" : "Turn on"}
-          secondary={status.enabled}
-          compact
-          loading={busy === "enabled"}
-          disabled={Boolean(busy) || status.state === "disabled"}
-          onPress={() => void act("enabled", "setSimplyGoEnabled", [!status.enabled])}
-        />
-      </Card>
+      <ConnectionStatus
+        icon="bus-outline"
+        title="SimplyGo"
+        summary={summary}
+        rows={
+          status.enabled
+            ? [
+                ...(status.cards.length ? ([["Cards", simplyGoCardsText(status)]] as Array<[string, string]>) : []),
+                ...(status.busMrt.prompted ? ([["BUS/MRT", busMrtText]] as Array<[string, string]>) : []),
+              ]
+            : []
+        }
+        onProblem={action ? onProblem[action] : undefined}
+        problemBusy={(action === "check" && busy === "check") || (action === "resume" && busy === "stop")}
+      >
+        {!status.enabled && status.state !== "disabled" ? <Txt size={13}>{status.risk}</Txt> : null}
+        {status.state === "disabled" ? null : (
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            {status.enabled ? (
+              <>
+                <Button
+                  title="Check now"
+                  secondary
+                  compact
+                  loading={busy === "check"}
+                  disabled={Boolean(busy) || !status.signedIn || status.stopped || status.state === "otp"}
+                  onPress={() => void check()}
+                />
+                <Button
+                  title={status.stopped ? "Resume" : "Pause"}
+                  secondary
+                  compact
+                  loading={busy === "stop"}
+                  disabled={Boolean(busy)}
+                  onPress={() => void act("stop", "setSimplyGoStopped", [!status.stopped])}
+                />
+                <Button title="Turn off" ghost compact loading={busy === "enabled"} disabled={Boolean(busy)} onPress={() => void act("enabled", "setSimplyGoEnabled", [false])} />
+              </>
+            ) : (
+              <Button title="Turn on" compact loading={busy === "enabled"} disabled={Boolean(busy)} onPress={() => void act("enabled", "setSimplyGoEnabled", [true])} />
+            )}
+          </View>
+        )}
+      </ConnectionStatus>
 
       {status.enabled && !status.busMrt.prompted ? (
         <Card>
@@ -141,80 +213,43 @@ export function SimplyGoScreen() {
         </Card>
       ) : null}
 
-      {status.enabled ? (
-        <Section title="Account">
-          <Card>
-            <KeyValue label="State" value={status.running ? "Checking now" : STATE_LABEL[status.state]} />
-            {status.pause ? <Txt muted size={13}>{`${status.pause.message} Until ${sgWhen(status.pause.until)}. ${PAUSE_FIX[status.pause.reason]}`}</Txt> : null}
-            <KeyValue label="Signed in as" value={status.email ?? "Not signed in"} />
-            <KeyValue label="Last check" value={sgWhen(status.lastCheckAt)} />
-            {sgRunText(status.lastRun) ? <Txt muted size={13}>{sgRunText(status.lastRun)}</Txt> : null}
-            <KeyValue label="Next check" value={status.nextCheckAt ? sgWhen(status.nextCheckAt) : "—"} />
-            <Txt muted size={13}>{status.schedule}</Txt>
-            {status.lastError ? (
-              <Txt size={13} tone="red">
-                {`${status.lastError.message}${status.lastError.said ? ` SimplyGo said: ${status.lastError.said}` : ""}`}
-              </Txt>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-              <Button
-                title="Check now"
-                secondary
-                compact
-                loading={busy === "check"}
-                disabled={Boolean(busy) || !status.signedIn || status.stopped || status.state === "otp"}
-                onPress={() =>
-                  void act<{ result: { status: string; error?: string } }>("check", "checkSimplyGoNow", [], (data) =>
-                    data.result.status === "ok" ? "Checked" : data.result.error,
-                  )
-                }
-              />
-              <Button
-                title={status.stopped ? "Resume" : "Stop now"}
-                danger={!status.stopped}
-                compact
-                loading={busy === "stop"}
-                disabled={Boolean(busy)}
-                onPress={() => void act("stop", "setSimplyGoStopped", [!status.stopped])}
-              />
-            </View>
-          </Card>
+      {status.enabled && !details ? pastPrompt : null}
 
-          {status.state === "otp" && status.otp ? (
-            <Card>
-              <Input label="One-time code" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" placeholder="123456" />
-              <Txt muted size={13}>{`SimplyGo emailed a code to ${status.email}. Enter it by ${sgWhen(status.otp.until)}; ${status.otp.triesLeft} left.`}</Txt>
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                <Button
-                  title="Sign in"
-                  compact
-                  loading={busy === "code"}
-                  disabled={Boolean(busy) || !code.trim()}
-                  onPress={() => void act("code", "submitSimplyGoCode", [code], "Signed in").then(() => setCode(""))}
-                />
-                <Button title="Send another code" ghost compact disabled={Boolean(busy)} onPress={() => void act("resend", "resendSimplyGoCode", [], "Sent another code")} />
-              </View>
-            </Card>
-          ) : !status.signedIn || status.state === "signed_out" ? (
-            <Card>
-              <Input label="SimplyGo email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-              <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
-              <Txt muted size={13}>Kept encrypted in Fortuna. On a new device SimplyGo emails a one-time code to enter next.</Txt>
-              <Button
-                title="Sign in"
-                compact
-                loading={busy === "signin"}
-                disabled={Boolean(busy) || !email.trim() || !password}
-                onPress={() => void act("signin", "signInSimplyGo", [email, password]).then(() => setPassword(""))}
-              />
-            </Card>
-          ) : (
-            <Button title="Sign out" ghost compact disabled={Boolean(busy)} onPress={() => void act("signout", "signOutSimplyGo", [], "Signed out")} />
-          )}
-        </Section>
+      {status.enabled && status.state === "otp" && status.otp ? (
+        <Card>
+          <Input label="One-time code" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" placeholder="123456" />
+          <Txt muted size={13}>{`${status.otp.triesLeft} ${status.otp.triesLeft === 1 ? "try" : "tries"} left.`}</Txt>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+            <Button
+              title="Sign in"
+              compact
+              loading={busy === "code"}
+              disabled={Boolean(busy) || !code.trim()}
+              onPress={() => void act("code", "submitSimplyGoCode", [code], "Signed in").then(() => setCode(""))}
+            />
+            <Button title="Send another code" ghost compact disabled={Boolean(busy)} onPress={() => void act("resend", "resendSimplyGoCode", [], "Sent another code")} />
+          </View>
+        </Card>
+      ) : signIn ? (
+        <Card>
+          <Input label="SimplyGo email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+          <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
+          <Txt muted size={13}>Kept encrypted in Fortuna. On a new device SimplyGo emails a one-time code to enter next.</Txt>
+          <Button
+            title="Sign in"
+            compact
+            loading={busy === "signin"}
+            disabled={Boolean(busy) || !email.trim() || !password}
+            onPress={() => void act("signin", "signInSimplyGo", [email, password]).then(() => setPassword(""))}
+          />
+        </Card>
       ) : null}
 
-      {status.enabled && status.cards.length ? (
+      {status.enabled ? (
+        <Button title={details ? "Hide details" : "Show details"} ghost compact icon={details ? "chevron-up" : "chevron-down"} onPress={() => setDetails((value) => !value)} />
+      ) : null}
+
+      {status.enabled && details && status.cards.length ? (
         <Section
           title="Cards"
           hint={`Each journey is booked to the card it was tapped with. An EZ-Link card is a wallet: journeys are spending, top-ups transfers in.${status.journeys.waitingLegs ? ` ${status.journeys.waitingLegs} legs wait for a card to be chosen.` : ""}`}
@@ -233,22 +268,26 @@ export function SimplyGoScreen() {
                       : card.suggestion
                         ? `Not linked yet. Looks like ${card.suggestion.label}.`
                         : "Not linked yet"}
+                  {card.present ? "" : " · no longer on your SimplyGo account"}
                 </Txt>
                 <Choice label="Booked to" value={choice} options={options} onChange={(value) => setChoices((current) => ({ ...current, [card.id]: value }))} />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button
-                    title={saved ? "Saved" : "Save"}
-                    compact
-                    secondary={saved}
-                    loading={busy === `link:${card.id}`}
-                    disabled={Boolean(busy) || !linkOf(choice) || saved}
-                    onPress={() =>
-                      void act<{ written: Record<string, number> }>(`link:${card.id}`, "linkSimplyGoCard", [card.id, linkOf(choice)], (data) => {
-                        setChoices(({ [card.id]: _drop, ...rest }) => rest);
-                        return data.written.written ? `${data.written.written} journeys written` : "Saved";
-                      })
-                    }
-                  />
+                <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                  {saved ? (
+                    <Txt muted size={13}>Saved</Txt>
+                  ) : (
+                    <Button
+                      title="Save"
+                      compact
+                      loading={busy === `link:${card.id}`}
+                      disabled={Boolean(busy) || !linkOf(choice)}
+                      onPress={() =>
+                        void act<{ written: Record<string, number> }>(`link:${card.id}`, "linkSimplyGoCard", [card.id, linkOf(choice)], (data) => {
+                          setChoices(({ [card.id]: _drop, ...rest }) => rest);
+                          return data.written.written ? `${data.written.written} journeys written` : "Saved";
+                        })
+                      }
+                    />
+                  )}
                   {card.link ? (
                     <Button title="Unlink" ghost compact disabled={Boolean(busy)} onPress={() => void act(`unlink:${card.id}`, "linkSimplyGoCard", [card.id, { action: "unlink" }])} />
                   ) : null}
@@ -259,16 +298,10 @@ export function SimplyGoScreen() {
         </Section>
       ) : null}
 
-      {status.enabled && status.busMrt.prompted ? (
+      {status.enabled && details && status.busMrt.prompted ? (
         <Section title="BUS/MRT charges" hint={BUS_MRT_EXPLAINER}>
           <Card>
-            <Txt>
-              {status.busMrt.internal
-                ? status.busMrt.accounts.length
-                  ? `Internal on ${status.busMrt.accounts.map((account) => account.name).join(", ")}.`
-                  : "Internal once a bank card is linked."
-                : "Counted as they are."}
-            </Txt>
+            <Txt>{`${busMrtText}.`}</Txt>
             <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
               <Button
                 title={status.busMrt.internal ? "Stop marking them Internal" : "Mark them Internal"}
@@ -293,31 +326,12 @@ export function SimplyGoScreen() {
                 />
               ) : null}
             </View>
-            {past && past.count ? (
-              <View style={{ gap: 8, marginTop: 8 }}>
-                <Txt>{`${past.count} BUS/MRT ${past.count === 1 ? "charge" : "charges"} on linked cards since ${past.from} ${past.count === 1 ? "isn't" : "aren't"} Internal yet. Mark ${past.count === 1 ? "it" : "them"} Internal too?`}</Txt>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button
-                    title="Mark Internal"
-                    compact
-                    loading={busy === "apply-past"}
-                    disabled={Boolean(busy)}
-                    onPress={() =>
-                      void act<{ updated: number }>("apply-past", "applySimplyGoBusMrtToPast", [], (data) => {
-                        setPast(null);
-                        return `${data.updated} marked Internal`;
-                      })
-                    }
-                  />
-                  <Button title="Leave them" ghost compact disabled={Boolean(busy)} onPress={() => setPast(null)} />
-                </View>
-              </View>
-            ) : null}
           </Card>
+          {pastPrompt}
         </Section>
       ) : null}
 
-      {status.enabled ? (
+      {status.enabled && details ? (
         <Section title="Recent journeys" hint={`The last 3 days, ${status.journeys.last14Days} in the last 14.`}>
           <Group>
             {journeys.map((journey) => (
@@ -331,6 +345,27 @@ export function SimplyGoScreen() {
             ))}
             {!journeys.length ? <ListItem icon="bus-outline" title="None in the last 3 days" /> : null}
           </Group>
+        </Section>
+      ) : null}
+
+      {status.enabled && details ? (
+        <Section title="Account">
+          <Card>
+            <KeyValue label="Signed in as" value={status.email ?? "Not signed in"} />
+            <Txt muted size={13}>{status.schedule}</Txt>
+            {sgRunText(status.lastRun) ? <KeyValue label="Last read" value={sgRunText(status.lastRun)} /> : null}
+            <KeyValue label="Last error" value={status.lastError ? sgWhen(status.lastError.at) : "None"} />
+            {status.lastError ? (
+              <Txt size={13}>{`${status.lastError.message}${status.lastError.said ? ` SimplyGo said: ${status.lastError.said}` : ""}`}</Txt>
+            ) : null}
+            {status.signedIn ? (
+              <Button title="Sign out of SimplyGo" ghost compact disabled={Boolean(busy)} onPress={() => void act("signout", "signOutSimplyGo", [], "Signed out")} />
+            ) : null}
+          </Card>
+          <Card>
+            <Txt bold>Terms of use</Txt>
+            <Txt size={13}>{status.risk}</Txt>
+          </Card>
         </Section>
       ) : null}
     </Screen>
