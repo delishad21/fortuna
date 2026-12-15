@@ -1959,6 +1959,7 @@ export class TransactionService {
       accountIdentifier?: string;
       entrySources?: string[];
       reconciled?: boolean;
+      statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
     },
     excludeIds: string[] | undefined,
@@ -1993,6 +1994,7 @@ export class TransactionService {
       accountIdentifier?: string;
       entrySources?: string[];
       reconciled?: boolean;
+      statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
     },
     excludeIds?: string[],
@@ -2029,6 +2031,7 @@ export class TransactionService {
       accountIdentifier?: string;
       entrySources?: string[];
       reconciled?: boolean;
+      statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
     },
     excludeIds?: string[],

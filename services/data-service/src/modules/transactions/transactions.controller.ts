@@ -1,5 +1,5 @@
 import { Rules } from "../rules/rules.service";
-import { parseStatementFilter } from "../statements/statement-filter";
+import { parseStatementFilter, statementFilterWhere } from "../statements/statement-filter";
 import { Router, Request, Response } from "express";
 import { TransactionService } from "./transactions.service";
 import { z } from "zod";
@@ -157,8 +157,9 @@ const GetTransactionsSchema = z.object({
   offset: z.number().optional(),
 });
 
-const parseFilters = (input: any) => {
+const parseFilters = async (userId: string, input: any) => {
   if (!input) return {};
+  const statement = parseStatementFilter(input.statement);
 
   const rawCategoryIds = input.categoryIds;
   const categoryIds = Array.isArray(rawCategoryIds)
@@ -195,6 +196,7 @@ const parseFilters = (input: any) => {
     dateOrder: input.dateOrder as "asc" | "desc" | undefined,
     ...parseEntryFilters(input),
     ...parseReviewFilter(input),
+    ...(statement ? { statementWhere: await statementFilterWhere(userId, statement) } : {}),
   };
 };
 
@@ -707,7 +709,7 @@ transactionRouter.patch(
         return res.status(400).json({ error: "userId and filters required" });
       }
 
-      const parsedFilters = parseFilters(filters);
+      const parsedFilters = await parseFilters(userId, filters);
       const result = await TransactionService.bulkUpdateByFilter(
         userId,
         parsedFilters,
@@ -758,7 +760,7 @@ transactionRouter.delete(
         return res.status(400).json({ error: "userId and filters required" });
       }
 
-      const parsedFilters = parseFilters(filters);
+      const parsedFilters = await parseFilters(userId, filters);
       const result = await TransactionService.bulkDeleteByFilter(
         userId,
         parsedFilters,
@@ -789,7 +791,7 @@ transactionRouter.post("/export", async (req: Request, res: Response) => {
         ? await TransactionService.exportByIds(userId, ids)
         : await TransactionService.exportByFilter(
             userId,
-            parseFilters(filters),
+            await parseFilters(userId, filters),
             excludeIds,
           );
 
