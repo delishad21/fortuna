@@ -190,7 +190,39 @@ const ALL_WEB_PAGES = [
     await settle(page, 1500);
   }],
   ["transactions", "/transactions"],
+  // Transactions and To review with their controls open (stage 2 of the visual refresh).
+  ["transactions-open", "/transactions", async (page) => {
+    await page.locator('button[title="Expand"]').first().click();
+    await settle(page, 600);
+  }],
+  // Menus close on resize, so these are shot at the window's size.
+  ["transactions-menu", "/transactions", async (page) => {
+    await page.getByRole("button", { name: "Transaction actions" }).first().click();
+    await settle(page, 400);
+  }, { grow: false }],
+  ["transactions-bulk", "/transactions", async (page) => {
+    const boxes = page.locator('[role="checkbox"]');
+    await boxes.nth(1).click();
+    await boxes.nth(2).click();
+    await page.locator("button:has(svg.lucide-ellipsis), button:has(svg.lucide-more-horizontal)").first().click();
+    await settle(page, 400);
+  }, { grow: false }],
   ["review", "/review"],
+  ["review-open", "/review", async (page) => {
+    // The table's chevron, or "More" on the cards at phone width.
+    await page.getByRole("button", { name: /^Show details for/ }).or(page.getByRole("button", { name: "More", exact: true })).nth(1).click();
+    await settle(page, 600);
+  }],
+  ["review-category", "/review", async (page) => {
+    await page.locator('[data-col="category"], button[aria-label="Category"]').first().click();
+    await settle(page, 400);
+  }, { grow: false }],
+  ["review-selected", "/review", async (page) => {
+    const boxes = page.locator('tbody [role="checkbox"], [role="checkbox"][aria-label^="Select "]');
+    await boxes.nth(0).click();
+    await boxes.nth(1).click();
+    await settle(page, 400);
+  }],
   ["staged-import", `/imports/drafts/${DRAFT}`],
   ["reimbursements", "/reimbursements"],
   ["trip-tokyo", `/trips/${TRIP}`],
@@ -223,12 +255,12 @@ async function webRun(browser, label, viewport) {
   // Warm-up: compile every route once so timings below reflect the app, not next dev.
   for (const [, route] of WEB_PAGES) await page.goto(`${WEB}${route}`).then(() => settle(page, 200)).catch(() => {});
 
-  for (const [name, route, then] of WEB_PAGES)
+  for (const [name, route, then, options] of WEB_PAGES)
     await step(`${label}/${name}`, async () => {
       await page.goto(`${WEB}${route}`);
       await settle(page, 1200);
       if (then) await then(page);
-      await shot(page, `web-${label}/${name}`);
+      await shot(page, `web-${label}/${name}`, options);
     });
   await context.close();
 }
@@ -269,6 +301,19 @@ async function mobileRun(browser) {
   // SHOT_PAGES with only dashboard pages: the phone app's dashboard is enough.
   if (process.env.SHOT_PAGES && process.env.SHOT_PAGES.split(",").every((n) => n.startsWith("dashboard"))) return context.close();
   await open("review", () => page.getByRole("button", { name: /^To review/ }).first().click());
+  await open("review-decision", () => page.getByRole("button", { name: "Show decision" }).first().click(), 1200);
+  await open("review-edit", () => page.getByRole("button", { name: /^Edit / }).first().click(), 1500);
+  await page.keyboard.press("Escape"); await settle(page, 600);
+  await page.getByRole("button", { name: /^Close/ }).first().click().catch(() => {}); await settle(page, 600);
+  await open("review-category", () => page.getByRole("button", { name: /^Category/ }).first().click(), 1200);
+  await page.keyboard.press("Escape"); await settle(page, 600);
+  await page.getByRole("button", { name: /^Close/ }).first().click().catch(() => {}); await settle(page, 600);
+  await open("review-select", async () => {
+    await page.getByRole("button", { name: "Select", exact: true }).filter({ visible: true }).first().click();
+    await settle(page, 500);
+    await page.getByRole("checkbox").filter({ visible: true }).first().click();
+  }, 1200);
+  await page.getByRole("button", { name: "Done", exact: true }).filter({ visible: true }).first().click().catch(() => {}); await settle(page, 600);
   await open("staged-import", () => page.getByRole("button", { name: "Review all" }).first().click(), 3500);
   await back(); await settle(page); await back(); await settle(page);
   await tab(/Dashboard/); await settle(page);
@@ -277,6 +322,14 @@ async function mobileRun(browser) {
   await open("analytics", () => page.getByRole("button", { name: "Analytics", exact: true }).first().click());
   await back(); await settle(page);
   await open("transactions", () => tab(/Transactions/));
+  await open("transactions-select", async () => {
+    await page.getByRole("button", { name: "Select", exact: true }).filter({ visible: true }).first().click();
+    await settle(page, 500);
+    await page.getByRole("button", { name: /grab|daiso|shopee|fairprice/i }).filter({ visible: true }).first().click();
+  }, 1200);
+  await page.getByRole("button", { name: "Done selecting" }).filter({ visible: true }).first().click().catch(() => {}); await settle(page, 600);
+  await open("transaction", () => page.getByRole("button", { name: /grab|daiso|shopee|fairprice/i }).filter({ visible: true }).first().click(), 2500);
+  await back(); await settle(page);
   await open("trips", () => tab(/Trips/));
   await open("trip-tokyo", () => page.getByRole("button", { name: "Tokyo", exact: true }).first().click(), 3000);
   await back(); await settle(page);
