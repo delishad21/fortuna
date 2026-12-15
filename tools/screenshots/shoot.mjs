@@ -366,18 +366,22 @@ async function mobileRun(browser) {
   await back(); await settle(page);
   await open("trips", () => tab(/Trips/));
   await open("trip-tokyo", () => page.getByRole("button", { name: "Tokyo", exact: true }).first().click(), 3000);
-  await open("trip-tokyo-wallets", () => page.getByRole("button", { name: "Wallets", exact: true }).filter({ visible: true }).first().click(), 1500);
-  await open("trip-tokyo-people", () => page.getByRole("button", { name: "People", exact: true }).filter({ visible: true }).first().click(), 1500);
   await back(); await settle(page);
   await tab(/Dashboard/); await settle(page);
   await open("settings", () => page.getByRole("button", { name: "Settings", exact: true }).first().click(), 1500);
   await open("settings-accounts", () => page.getByText("Accounts & cards", { exact: true }).first().click());
-  await open("settings-account-uob", () => page.getByText("UOB One Card", { exact: true }).first().click());
+  await open("settings-account-uob", () => page.getByText("UOB One Card", { exact: true }).filter({ visible: true }).first().click());
   await back(); await settle(page); await back(); await settle(page);
   for (const [name, title] of [["settings-categories", "Categories"], ["settings-rules", "Rules & AI"], ["settings-connections", "Connections"], ["settings-account", "Account"]]) {
-    await open(name, () => page.getByText(title, { exact: true }).first().click());
+    await open(name, () => page.getByText(title, { exact: true }).filter({ visible: true }).first().click());
     await back(); await settle(page);
   }
+  // The Tokyo trip's Wallets and People tabs.
+  await back(); await settle(page);
+  await tab(/Trips/); await settle(page);
+  await page.getByRole("button", { name: "Tokyo", exact: true }).filter({ visible: true }).first().click(); await settle(page, 3000);
+  await open("trip-tokyo-wallets", () => page.getByRole("button", { name: "Wallets", exact: true }).filter({ visible: true }).first().click(), 1500);
+  await open("trip-tokyo-people", () => page.getByRole("button", { name: "People", exact: true }).filter({ visible: true }).first().click(), 1500);
   await context.close();
 }
 
