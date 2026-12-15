@@ -248,9 +248,9 @@ export function TransactionCard({
   const currentOut = Math.max(transaction.amountOut ?? 0, 0);
   const remainingOut = Math.max(currentOut - reimbursedTotal, 0);
 
-  // One colour per row: the avatar (category icon or image) when shown, else
-  // this edge in the account's colour.
-  const showEdge = !showAvatar && Boolean(accentColor || accountColor || isReimbursement || isInternal);
+  // The left edge is the row's colour: the account's (or the list's accent),
+  // green for a reimbursement, grey for internal. Chips stay neutral beside it.
+  const showEdge = Boolean(accentColor || accountColor || isReimbursement || isInternal);
   const statementNote =
     !transaction.entrySource || transaction.reconciled
       ? null
@@ -414,13 +414,13 @@ export function TransactionCard({
                     </span>
                   )}
                   {isReimbursement && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-green/10 text-green dark:text-green-light">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-gray-2 dark:bg-dark-3 text-dark-5 dark:text-dark-6">
                       <Receipt className="w-3 h-3" />
                       {ENTRY_TYPE.reimbursement}
                     </span>
                   )}
                   {isReimbursed && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-green/10 text-green dark:text-green-light">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-gray-2 dark:bg-dark-3 text-dark-5 dark:text-dark-6">
                       <Link2 className="w-3 h-3" />
                       {ENTRY_TYPE.reimbursed}
                     </span>

@@ -128,6 +128,12 @@ export function DashboardClient({
 
   return (
     <div className="flex flex-col gap-6">
+      <PageTabs
+        tabs={mode === "daily" ? [monthTab, overviewTab] : [overviewTab, monthTab]}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      />
+
       {!initialDaily.workflow.chosen && !promptDismissed ? (
         <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -159,12 +165,6 @@ export function DashboardClient({
       ) : null}
 
       <ReviewBanner attention={initialDaily.attention} />
-
-      <PageTabs
-        tabs={mode === "daily" ? [monthTab, overviewTab] : [overviewTab, monthTab]}
-        activeTab={activeTab}
-        onChange={setActiveTab}
-      />
 
       {activeTab === "month" ? (
         <DailyOverview data={initialDaily} />

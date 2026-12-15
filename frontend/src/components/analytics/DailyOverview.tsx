@@ -209,7 +209,7 @@ function LatestEntry({ tx }: { tx: CardSource }) {
 }
 
 /**
- * One banner for everything waiting for review, at the top of the dashboard.
+ * One banner for everything waiting for review, under the dashboard's tabs.
  * Hidden when nothing is.
  */
 export function ReviewBanner({ attention }: { attention: DailyOverviewData["attention"] }) {

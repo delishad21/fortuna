@@ -12,6 +12,7 @@ import { useCellDraft } from "@/components/transaction-table/hooks/useCellDraft"
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
 import { entryShownCategoryId, withReservedCategories, type EntryField } from "@/lib/entryEdit";
 import { isAmountMissing } from "@/lib/foreignAmounts";
+import { resolveTransactionAccountColor } from "@/components/import/importAccountMapping";
 import { cn } from "@/lib/utils";
 import type { EditableEntry } from "./EntryTable";
 
@@ -120,10 +121,16 @@ export function EntryCards({
           <div
             key={entry.id}
             className={cn(
-              "flex flex-col gap-3 rounded-lg border bg-white p-4 dark:bg-gray-dark",
+              "relative flex flex-col gap-3 overflow-hidden rounded-lg border bg-white p-4 pl-5 dark:bg-gray-dark",
               selected ? "border-primary" : "border-stroke dark:border-dark-3",
             )}
           >
+            {/* The account's colour, as on the table's rows. */}
+            <span
+              aria-hidden
+              className="absolute left-0 top-0 h-full w-1"
+              style={{ backgroundColor: resolveTransactionAccountColor(entry.accountIdentifier ?? undefined, accountIdentifiers) }}
+            />
             <div className="flex items-start gap-3">
               {selection ? (
                 <div className="pt-0.5">

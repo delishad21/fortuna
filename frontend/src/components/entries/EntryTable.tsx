@@ -286,7 +286,6 @@ export function EntryTable({
         hideNeedsReviewFilter
         initiallyExpanded={defaultOpen ? rows.flatMap((row, index) => (defaultOpen(row) ? [index] : [])) : undefined}
         showAccountSelector={false}
-        showAccountEdge={false}
         showSelection={Boolean(selection)}
         deferCellCommit
         lockLinkedReimbursements={false}

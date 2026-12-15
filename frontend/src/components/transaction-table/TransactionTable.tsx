@@ -197,7 +197,6 @@ function TransactionTableComponent({
   isImporting,
   showDuplicatesOnly = false,
   showAccountSelector = true,
-  showAccountEdge = true,
   pendingAccountColors = new Map(),
   onUpdateTransaction,
   onAccountIdentifierChange,
@@ -1043,12 +1042,10 @@ function TransactionTableComponent({
                       className="relative py-0 px-4"
                       style={{ width: columnWidths.checkbox }}
                     >
-                      {showAccountEdge && (
-                        <div
-                          className="absolute left-0 top-0 h-full w-1"
-                          style={{ backgroundColor: rowAccountColor }}
-                        />
-                      )}
+                      <div
+                        className="absolute left-0 top-0 h-full w-1"
+                        style={{ backgroundColor: rowAccountColor }}
+                      />
                       <div className="flex items-center justify-center">
                         {showSelection && (
                           <Checkbox

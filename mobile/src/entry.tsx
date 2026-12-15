@@ -118,6 +118,7 @@ export function EntryCard({
   onSaved,
   pendingEdits,
   tone,
+  accountColor,
   selecting,
   selected,
   onToggle,
@@ -132,8 +133,10 @@ export function EntryCard({
   accounts: any[];
   onSaved: () => void | Promise<void>;
   pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
-  /** The card's left edge: a question to answer, or a repayment to confirm. */
+  /** The card's left edge when its account has no colour: a question to answer, or a repayment to confirm. */
   tone?: "amber" | "purple" | "green";
+  /** The card's left edge: its account's colour, as on Transactions rows. Found in `accounts` when not given. */
+  accountColor?: string;
   selecting?: boolean;
   selected?: boolean;
   onToggle?: () => void;
@@ -200,7 +203,8 @@ export function EntryCard({
   useEffect(() => setLabel(entry.label || ""), [entry.label]);
   const income = Number(entry.amountIn || 0) > 0;
   const original = originalAmountText(entry);
-  const edge = selected ? colors.purple : tone ? colors[tone] : "transparent";
+  const edgeColor = accountColor || accounts.find((a: any) => a.accountIdentifier === entry.accountIdentifier)?.color;
+  const edge = selected ? colors.purple : edgeColor || (tone ? colors[tone] : "transparent");
   const commitLabel = () => {
     if (label.trim() !== (entry.label || "")) void save(entry, { label: label.trim() || null });
   };
@@ -246,7 +250,7 @@ export function EntryCard({
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
           {badges}
           {linkControls && links > 0 && (
-            <Pill icon="link-outline" tone="green" label={entry.linkage?.type === "reimbursed" ? `Reimbursed by ${links}` : `${links} linked`} />
+            <Pill icon="link-outline" label={entry.linkage?.type === "reimbursed" ? `Reimbursed by ${links}` : `${links} linked`} />
           )}
         </View>
       )}

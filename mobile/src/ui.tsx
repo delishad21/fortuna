@@ -2197,16 +2197,17 @@ export function TransactionRow({
     item.wallet?.id !== "__external__" && !/^#f{3}(f{3})?$/i.test(item.wallet?.color || "")
       ? item.wallet?.color
       : undefined;
-  // One colour per row: the thumbnail when there is one, else this edge.
-  const edge = leading ? undefined : item.accountColor || walletColor;
+  // The row's colour is this edge (the account's, or the trip wallet's); the
+  // type pills beside it stay neutral.
+  const edge = item.accountColor || walletColor;
   const category = item.category?.name || (tripEntry ? null : "Uncategorized");
   const badges: { label: string; tone: Tone }[] = [];
-  if (internal) badges.push({ label: "Internal", tone: "blue" });
-  if (item.linkage?.type === "reimbursement" && !tripEntry) badges.push({ label: "Reimbursement", tone: "green" });
-  if (item.linkage?.reimbursedByAllocations?.length) badges.push({ label: "Reimbursed", tone: "green" });
+  if (internal) badges.push({ label: "Internal", tone: "neutral" });
+  if (item.linkage?.type === "reimbursement" && !tripEntry) badges.push({ label: "Reimbursement", tone: "neutral" });
+  if (item.linkage?.reimbursedByAllocations?.length) badges.push({ label: "Reimbursed", tone: "neutral" });
   if (item.metadata?.sourceDetached) badges.push({ label: "Bank row removed", tone: "red" });
-  if (!tripEntry && item.reimbursable) badges.push({ label: "Reimbursable", tone: "purple" });
-  if (!tripEntry && item.reimbursementResolvedAt) badges.push({ label: "Resolved manually", tone: "purple" });
+  if (!tripEntry && item.reimbursable) badges.push({ label: "Reimbursable", tone: "neutral" });
+  if (!tripEntry && item.reimbursementResolvedAt) badges.push({ label: "Resolved manually", tone: "neutral" });
   if (!tripEntry && item.reviewStatus === "to_review") badges.unshift({ label: REVIEW.toReview, tone: "amber" });
   // A foreign purchase whose SGD amount is Fortuna's estimate, or not known yet.
   const foreign = !tripEntry && item.originalCurrency && item.originalAmount != null;

@@ -580,6 +580,7 @@ export function ReviewScreen({ navigation }: any) {
                   onPickExpenses={(entry) => pickLinks(entry, "expenses")}
                   onPickReimbursedBy={(entry) => pickLinks(entry, "reimbursements")}
                   tone={item.reimbursementProposal ? "purple" : undefined}
+                  accountColor={entryAccount?.color}
                   selecting={selecting}
                   selected={selected.includes(item.id)}
                   onToggle={() => toggle(item.id)}
