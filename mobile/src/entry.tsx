@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
 import { TransactionThumb } from "./images";
-import { Button, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
+import { Button, cardDepth, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
 import {
   entryCategoryChange,
@@ -156,7 +156,7 @@ export function EntryCard({
   /** Choose the money in that paid an expense back (the link picker). */
   onPickReimbursedBy?: (entry: EntryData) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { call } = useApi();
   const saveEntry = useEntrySave(onSaved);
   // One save at a time per entry, in the order they were made.
@@ -205,6 +205,9 @@ export function EntryCard({
   const original = originalAmountText(entry);
   const edgeColor = accountColor || accounts.find((a: any) => a.accountIdentifier === entry.accountIdentifier)?.color;
   const edge = selected ? colors.purple : edgeColor || (tone ? colors[tone] : "transparent");
+  // The tile: the category shown in the picker (Internal and Reimbursement included).
+  const shownCategoryId = linkControls ? entryShownCategoryId(entry, categoryList) : entry.categoryId;
+  const shownCategory = categoryList.find((c: any) => c.id === shownCategoryId) ?? null;
   const commitLabel = () => {
     if (label.trim() !== (entry.label || "")) void save(entry, { label: label.trim() || null });
   };
@@ -212,9 +215,10 @@ export function EntryCard({
     <View
       style={{
         backgroundColor: colors.card,
-        borderRadius: 8,
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: selected ? colors.purple : colors.line,
+        ...cardDepth(colors, isDark),
+        ...(selected ? { borderColor: colors.purple, borderTopColor: colors.purple } : {}),
         borderLeftWidth: 4,
         borderLeftColor: edge,
         padding: 12,
@@ -223,13 +227,13 @@ export function EntryCard({
     >
       <View style={[styles.row, { alignItems: "flex-start", gap: 10 }]}>
         {selecting && <Checkbox checked={!!selected} label={`Select ${entry.label || entry.description}`} onChange={onToggle} />}
-        {!!entry.imageId && <TransactionThumb item={{ imageId: entry.imageId }} size={32} />}
+        <TransactionThumb item={{ imageId: entry.imageId, category: shownCategory }} size={36} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={[styles.between, { alignItems: "flex-start", gap: 8 }]}>
             <Txt bold numberOfLines={2} style={{ flex: 1 }}>
               {entry.description}
             </Txt>
-            <Txt mono size={14} tone={isAmountMissing(entry) ? "amber" : income ? "green" : undefined}>
+            <Txt figure size={15} tone={isAmountMissing(entry) ? "amber" : income ? "green" : "red"}>
               {isAmountMissing(entry) ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(entry.amountIn || entry.amountOut, entry.currency || "SGD")}`}
             </Txt>
           </View>
@@ -281,7 +285,7 @@ export function EntryCard({
             compact
             label="Category"
             placeholder="Uncategorized"
-            value={(linkControls ? entryShownCategoryId(entry, categoryList) : entry.categoryId) || ""}
+            value={shownCategoryId || ""}
             options={[{ label: "Uncategorized", value: "" }, ...categoryList.map((c: any) => ({ label: c.name, value: c.id, color: c.color }))]}
             onChange={pickCategory}
           />

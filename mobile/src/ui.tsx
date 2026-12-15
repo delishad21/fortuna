@@ -35,6 +35,7 @@ import {
 import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 import { inkOn, tintHex } from "../../frontend/shared/tint";
+import { cardDisplay } from "../../frontend/shared/accountTypes";
 
 const light = {
   bg: "#F3F4F6",
@@ -2240,7 +2241,7 @@ export function TransactionRow({
   right,
   leading,
 }: any) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const tripEntry = item.type && item.localAmount != null;
   const income = tripEntry
     ? ["reimbursement", "funding_in"].includes(item.type)
@@ -2270,12 +2271,13 @@ export function TransactionRow({
   const statement = tripEntry ? null : statementNote(item);
   const amount = tripEntry ? item.localAmount : income ? item.amountIn : item.amountOut;
   const currency = item.localCurrency || item.currency || "SGD";
-  const meta = [
-    showDate ? fmtDate(item.date, false) : null,
-    tripEntry ? item.wallet?.name && item.wallet.id !== "__external__" ? item.wallet.name : "No wallet" : item.accountLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // The stripe names the account; without one the row says it. The card stays.
+  const accountPart = tripEntry
+    ? item.wallet?.name && item.wallet.id !== "__external__" ? item.wallet.name : "No wallet"
+    : [edge ? null : item.accountLabel, item.card?.last4 ? cardDisplay(item.card) : null].filter(Boolean).join(" · ") || null;
+  const meta = [showDate ? fmtDate(item.date, false) : null, accountPart].filter(Boolean).join(" · ");
+  // Beside a category tile the name takes the category's colour.
+  const categoryInk = leading && item.category?.color ? inkOn(item.category.color, isDark) : undefined;
   return (
     <Pressable
       accessibilityRole="button"
@@ -2315,7 +2317,9 @@ export function TransactionRow({
           <View style={[styles.row, { gap: 5 }]}>
             {!!category && !leading && <Dot color={item.category?.color || colors.faint} size={8} />}
             <Txt size={12} muted numberOfLines={1} style={{ flexShrink: 1 }}>
-              {[category, meta].filter(Boolean).join(" · ")}
+              {!!category && <Txt size={12} style={categoryInk ? { color: categoryInk } : { color: colors.muted }}>{category}</Txt>}
+              {category && meta ? " · " : ""}
+              {meta}
             </Txt>
           </View>
         )}
@@ -2330,8 +2334,8 @@ export function TransactionRow({
       </View>
       <View style={{ alignItems: "flex-end", gap: 2 }}>
         <Txt
-          mono
-          size={14}
+          figure
+          size={15}
           style={{ color: internal ? colors.muted : income ? colors.green : colors.red }}
         >
           {missingAmount ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(amount, currency)}`}

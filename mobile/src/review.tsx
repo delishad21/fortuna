@@ -471,10 +471,10 @@ export function ReviewScreen({ navigation }: any) {
       <Card style={{ gap: 12 }}>
         <View style={styles.between}>
           <View>
-            <Txt bold size={34} style={{ lineHeight: 40 }}>
+            <Txt figure size={36}>
               {queue.loaded ? queue.total : "–"}
             </Txt>
-            <Txt muted size={13}>
+            <Txt caps muted style={{ marginTop: 6 }}>
               {status === "to_review" ? REVIEW.waiting : status === "reviewed" ? REVIEW.reviewed.toLowerCase() : "entries"}
             </Txt>
           </View>
@@ -564,7 +564,10 @@ export function ReviewScreen({ navigation }: any) {
           <View style={{ gap: 12 }}>
             {queue.items.map((item) => {
               const entryAccount = item.accountId ? byId.get(item.accountId) : undefined;
-              const accountText = entryAccount?.name || item.account;
+              // The card's stripe is the account's colour; name the account only without one. The card stays.
+              const accountText = [entryAccount?.color ? null : entryAccount?.name || item.account, item.card?.last4 ? `Card ·· ${item.card.last4}` : null]
+                .filter(Boolean)
+                .join(" · ");
               const why = item.reviewStatus === "to_review" ? reviewReasonsText(item.reviewReasons) : "";
               const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
               const showing = hasDecision && open.includes(item.id);
@@ -589,7 +592,7 @@ export function ReviewScreen({ navigation }: any) {
                       {!!(accountText || item.reimbursable || item.reimbursementResolvedAt) && (
                         <Txt muted size={12} style={{ width: "100%" }}>
                           {[
-                            accountText ? `${accountText}${item.card?.last4 ? ` ·· ${item.card.last4}` : ""}` : null,
+                            accountText || null,
                             item.reimbursable ? `Reimbursable · ${money(item.reimbursable.owed)}${item.reimbursable.note ? ` ${item.reimbursable.note}` : ""}` : null,
                             item.reimbursementResolvedAt ? "Resolved manually" : null,
                           ]

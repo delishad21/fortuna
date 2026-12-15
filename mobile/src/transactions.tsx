@@ -24,7 +24,6 @@ import {
   DateHeader,
   StatementPill,
   statementNote,
-  Dot,
   Empty,
   fmtDate,
   Footer,
@@ -60,6 +59,7 @@ import { DecisionBlock, SgdAmountEditor } from "./decision";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
 import { accountDisplay, accountName } from "../../frontend/shared/accounts";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
+import { inkOn } from "../../frontend/shared/tint";
 import { monthOfRange, monthOptions, monthRange } from "../../frontend/shared/months";
 import {
   isAmountMissing,
@@ -271,6 +271,20 @@ function BulkSheet({ visible, onClose, kind, categories, onApply, count }: any) 
     </Sheet>
   );
 }
+/** A day's net, money in less money out, leaving out internal transfers. */
+function DayTotal({ rows }: { rows: any[] }) {
+  const counted = rows.filter((row) => row.linkage?.type !== "internal");
+  const currencies = new Set(counted.map((row) => row.currency || "SGD"));
+  if (!counted.length || currencies.size !== 1) return null;
+  const net = counted.reduce((sum, row) => sum + Number(row.amountIn || 0) - Number(row.amountOut || 0), 0);
+  return (
+    <Txt figure muted size={12}>
+      {net > 0 ? "+" : net < 0 ? "-" : ""}
+      {moneyCode(Math.abs(net), [...currencies][0])}
+    </Txt>
+  );
+}
+
 export function TransactionsScreen({ navigation, route }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
@@ -313,16 +327,17 @@ export function TransactionsScreen({ navigation, route }: any) {
     () => Object.fromEntries((accounts.data || []).map((a: any) => [a.accountIdentifier, a.color])),
     [accounts.data],
   );
+  // One card per day: each section holds its day's rows as one item.
   const sections = useMemo(() => {
-    const out: { key: string; title: string; data: any[] }[] = [];
+    const out: { key: string; title: string; data: any[][] }[] = [];
     for (const row of list.items) {
       const key = String(row.date || "").slice(0, 10);
       let last = out[out.length - 1];
       if (last?.key !== key) {
-        last = { key, title: "", data: [] };
+        last = { key, title: "", data: [[]] };
         out.push(last);
       }
-      last.data.push(row);
+      last.data[0].push(row);
     }
     return out;
   }, [list.items]);
@@ -362,7 +377,7 @@ export function TransactionsScreen({ navigation, route }: any) {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <SectionList
         sections={sections}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(rows) => rows[0]?.id}
         stickySectionHeadersEnabled={false}
         contentContainerStyle={[styles.content, { gap: 0 }]}
         onEndReached={list.loadMore}
@@ -489,38 +504,32 @@ export function TransactionsScreen({ navigation, route }: any) {
             <State {...list} data={list.loaded ? true : null} />
           </View>
         }
-        renderSectionHeader={({ section }) => <DateHeader date={section.key} />}
-        renderItem={({ item }) => (
-          <View
-            style={{
-              backgroundColor: colors.card,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.line,
-              marginBottom: 8,
-              overflow: "hidden",
-            }}
-          >
-          <TransactionRow
-            item={{
-              ...item,
-              accountLabel: item.account?.name || names[item.accountIdentifier],
-              accountColor: item.account?.color || accountColors[item.accountIdentifier],
-            }}
-            leading={<TransactionThumb item={item} />}
-            selectable={selecting}
-            selected={selecting && isSelected(item.id)}
-            onLongPress={() => {
-              if (!selecting) {
-                setSelecting(true);
-                setSelected([item.id]);
-              }
-            }}
-            onPress={() =>
-              selecting ? toggle(item.id) : navigation.navigate("Transaction", { id: item.id, item })
-            }
-          />
-          </View>
+        renderSectionHeader={({ section }) => <DateHeader date={section.key} right={<DayTotal rows={section.data[0]} />} />}
+        renderItem={({ item: rows }) => (
+          <Group>
+            {rows.map((item: any) => (
+              <TransactionRow
+                key={item.id}
+                item={{
+                  ...item,
+                  accountLabel: item.account?.name || names[item.accountIdentifier],
+                  accountColor: item.account?.color || accountColors[item.accountIdentifier],
+                }}
+                leading={<TransactionThumb item={item} />}
+                selectable={selecting}
+                selected={selecting && isSelected(item.id)}
+                onLongPress={() => {
+                  if (!selecting) {
+                    setSelecting(true);
+                    setSelected([item.id]);
+                  }
+                }}
+                onPress={() =>
+                  selecting ? toggle(item.id) : navigation.navigate("Transaction", { id: item.id, item })
+                }
+              />
+            ))}
+          </Group>
         )}
         ListEmptyComponent={
           list.loaded && !list.loading && !list.error ? (
@@ -628,7 +637,7 @@ type LinkKind = "none" | "internal" | "reimbursement";
 export function TransactionScreen({ navigation, route }: any) {
   const id = route.params.id || route.params.item?.id;
   const { call } = useApi();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const tx = useResource("getTransaction", id);
   const links = useResource("getLinkedTransactions", id);
   const categories = useResource("getCategories", { scope: "main" });
@@ -710,7 +719,7 @@ export function TransactionScreen({ navigation, route }: any) {
   );
   return (
     <Screen refreshControl={<RefreshControl refreshing={tx.loading && !!tx.data} onRefresh={reload} />}>
-      <Card style={{ gap: 8 }}>
+      <Card style={{ gap: 8, borderLeftWidth: 4, borderLeftColor: t.account?.color || account?.color || colors.line }}>
         <View style={[styles.between, { alignItems: "flex-start" }]}>
           <TransactionThumb item={t} size={40} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -724,7 +733,7 @@ export function TransactionScreen({ navigation, route }: any) {
             )}
           </View>
           <View style={{ alignItems: "flex-end", gap: 2 }}>
-            <Txt mono size={20} style={{ color: kind === "internal" ? colors.muted : income ? colors.green : colors.red }}>
+            <Txt figure size={22} style={{ color: kind === "internal" ? colors.muted : income ? colors.green : colors.red }}>
               {isAmountMissing(t) ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(income ? amountIn : amountOut, t.currency || "SGD")}`}
             </Txt>
             {!!originalAmountText(t) && (
@@ -735,9 +744,11 @@ export function TransactionScreen({ navigation, route }: any) {
           </View>
         </View>
         <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
-          <Dot color={category?.color || colors.faint} size={8} />
           <Txt muted size={13}>
-            {category?.name || "Uncategorized"} · {fmtDate(t.date)}
+            <Txt bold size={13} style={{ color: category?.color ? inkOn(category.color, isDark) : colors.muted }}>
+              {category?.name || "Uncategorized"}
+            </Txt>
+            {` · ${fmtDate(t.date)}`}
           </Txt>
           {!!t.reimbursementResolvedAt && <Pill tone="purple" label="Resolved manually" />}
           {kind === "internal" && <Pill tone="blue" label="Internal" />}
