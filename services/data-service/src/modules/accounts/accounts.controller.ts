@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { attachStatementCycles } from "../statements/statement-periods.service";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import prisma from "../../lib/prisma";
@@ -84,7 +85,9 @@ accountsRouter.get(
   handle(async (request, response, userId) => {
     const includeArchived = request.query.includeArchived === "true";
     const needsReview = request.query.needsReview === "true";
-    response.json({ accounts: await listAccounts(prisma, userId, { includeArchived, needsReview }) });
+    response.json({
+      accounts: await attachStatementCycles(userId, await listAccounts(prisma, userId, { includeArchived, needsReview })),
+    });
   }),
 );
 
@@ -161,7 +164,8 @@ accountsRouter.get(
   "/:accountId",
   read,
   handle(async (request, response, userId) => {
-    response.json({ account: await getAccount(prisma, userId, request.params.accountId) });
+    const [account] = await attachStatementCycles(userId, [await getAccount(prisma, userId, request.params.accountId)]);
+    response.json({ account });
   }),
 );
 

@@ -1,4 +1,5 @@
 import { knownAmountPatch, refreshEstimates, type SgdAmountSource } from "./foreign-amounts";
+import { statementFilterWhere, type StatementFilter } from "../statements/statement-filter";
 import { TransactionRepository, transactionDisplayInclude } from "./transactions.repository";
 import {
   DuplicateDetector,
@@ -1573,11 +1574,17 @@ export class TransactionService {
       entrySources?: string[];
       reconciled?: boolean;
       reviewStatus?: string;
+      /** reconciled | waiting (for a statement not issued yet) | unreconciled (the rest). */
+      statement?: StatementFilter;
       limit?: number;
       offset?: number;
     },
   ) {
-    return TransactionRepository.findMany(userId, filters);
+    const { statement, ...rest } = filters ?? {};
+    return TransactionRepository.findMany(userId, {
+      ...rest,
+      ...(statement ? { statementWhere: await statementFilterWhere(userId, statement) } : {}),
+    });
   }
 
   static async getTransactionYears(userId: string) {

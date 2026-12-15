@@ -1,4 +1,5 @@
 import { Rules } from "../rules/rules.service";
+import { parseStatementFilter } from "../statements/statement-filter";
 import { Router, Request, Response } from "express";
 import { TransactionService } from "./transactions.service";
 import { z } from "zod";
@@ -587,6 +588,7 @@ transactionRouter.get("/", async (req: Request, res: Response) => {
         : undefined,
       ...parseEntryFilters(req.query),
       ...parseReviewFilter(req.query),
+      statement: parseStatementFilter(req.query.statement),
       limit: req.query.limit ? parseInt(req.query.limit as string) : undefined,
       offset: req.query.offset
         ? parseInt(req.query.offset as string)

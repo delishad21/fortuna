@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import { statementAttention } from "../statements/statement-attention";
 import prisma from "../../lib/prisma";
 import {
   AnalyticsTransaction,
@@ -768,8 +769,8 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
           where: { userId, OR: [{ categoryId: null }, { category: { name: { equals: "Uncategorized", mode: "insensitive" } } }] },
         }),
         prisma.transaction.findMany({
-          where: { userId, reconciled: false, date: { lt: monthStart } },
-          select: { date: true },
+          where: { userId, reconciled: false },
+          select: { id: true, date: true, accountId: true, reconciled: true },
         }),
         listOpenStatementDrafts(userId),
         prisma.transaction.count({ where: { userId } }),
@@ -782,8 +783,11 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
       ]);
     const sgdCount = (status: string) => sgdAmounts.find((group) => group.sgdAmountStatus === status)?._count._all ?? 0;
 
+    const statements = await statementAttention(userId, unreconciled, today);
+    // Accounts with no statement imported yet keep the calendar-month rule.
     const unreconciledByMonth = new Map<string, number>();
-    for (const tx of unreconciled) {
+    const pastMonths = statements.withoutStatements.filter((tx) => tx.date < monthStart);
+    for (const tx of pastMonths) {
       const month = formatMonthKey(tx.date);
       unreconciledByMonth.set(month, (unreconciledByMonth.get(month) || 0) + 1);
     }
@@ -804,8 +808,15 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
           transactionCount: account._count.transactions,
         })),
         uncategorizedCount,
+        /** Entries an imported statement should show but doesn't, by account and statement. */
+        notOnStatement: statements.notOnStatement,
+        /** Statements past their expected closing (plus a grace period) and not imported yet. */
+        overdueStatements: statements.overdue,
+        /** Entries waiting for a statement not issued yet: nothing to do. */
+        waitingForStatement: statements.waiting,
+        /** Unreconciled entries from past months on accounts with no statement imported yet. */
         unreconciledPastMonths: {
-          count: unreconciled.length,
+          count: pastMonths.length,
           months: Array.from(unreconciledByMonth.entries())
             .sort(([a], [b]) => b.localeCompare(a))
             .map(([month, count]) => ({ month, count })),

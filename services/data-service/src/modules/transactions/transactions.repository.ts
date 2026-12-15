@@ -9,6 +9,7 @@ import {
   TransactionLinkage,
 } from "../duplicates/duplicate-detector";
 import { rowOriginal } from "./foreign-amounts";
+import { attachStatementStatus } from "../statements/statement-periods.service";
 
 /** What lists and detail views show with each transaction. */
 export const transactionDisplayInclude = {
@@ -267,6 +268,8 @@ export class TransactionRepository {
       entrySources?: string[];
       reconciled?: boolean;
       reviewStatus?: string;
+      /** Where entries stand against their statements (see statements/statement-filter.ts). */
+      statementWhere?: Prisma.TransactionWhereInput;
     },
     excludeIds?: string[],
     ids?: string[],
@@ -306,6 +309,9 @@ export class TransactionRepository {
     // Under AND so the amount-range OR below can't widen the search.
     if (filters?.search) {
       where.AND = [buildSearchWhere(filters.search)];
+    }
+    if (filters?.statementWhere) {
+      where.AND = [...((where.AND as Prisma.TransactionWhereInput[] | undefined) ?? []), filters.statementWhere];
     }
 
     if (filters?.transactionType) {
@@ -423,6 +429,7 @@ export class TransactionRepository {
       entrySources?: string[];
       reconciled?: boolean;
       reviewStatus?: string;
+      statementWhere?: Prisma.TransactionWhereInput;
       limit?: number;
       offset?: number;
     },
@@ -449,11 +456,13 @@ export class TransactionRepository {
       userId,
       transactions,
     );
-    const decoratedTransactions =
+    const decoratedTransactions = await attachStatementStatus(
+      userId,
       await TransactionRepository.attachLinkedReimbursementSummary(
         userId,
         tripDecorated,
-      );
+      ),
+    );
     return { transactions: decoratedTransactions, total };
   }
 
@@ -640,9 +649,9 @@ export class TransactionRepository {
       include: transactionDisplayInclude,
     });
     if (!transaction) return null;
-    const [decorated] = await TransactionRepository.attachTripFundingSummary(
+    const [decorated] = await attachStatementStatus(
       userId,
-      [transaction],
+      await TransactionRepository.attachTripFundingSummary(userId, [transaction]),
     );
     return decorated;
   }
