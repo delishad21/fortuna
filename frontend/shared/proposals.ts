@@ -1,3 +1,4 @@
+import { formatDay } from "./dates";
 /** Display logic for approval previews, shared by web and mobile. No server or UI dependencies. */
 
 /** Shown for a category or account whose saved colour is missing. */
@@ -168,12 +169,7 @@ export const shortDate = (value: unknown) => {
   const d = new Date(String(value));
   return Number.isNaN(d.getTime())
     ? String(value ?? "")
-    : d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        timeZone: "UTC",
-      });
+    : formatDay(d.toISOString());
 };
 
 /** Plain-text rendering for simple fields; category and linkage have their own views. */

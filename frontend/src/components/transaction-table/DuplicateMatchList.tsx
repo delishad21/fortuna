@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/dates";
 import { DuplicateMatch } from "./types";
 
 interface DuplicateMatchListProps {
@@ -33,9 +34,7 @@ export function DuplicateMatchList({
                           Match {(match.matchScore * 100).toFixed(0)}%:
                         </span>
                         <span>
-                          {new Date(
-                            match.transaction.date,
-                          ).toLocaleDateString()}
+                          {formatDay(match.transaction.date)}
                         </span>
                         <span className="text-dark-5">•</span>
                         <span className="truncate">

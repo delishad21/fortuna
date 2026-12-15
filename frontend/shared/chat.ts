@@ -1,4 +1,5 @@
 /** Public chat wire types shared by Next and Expo. Contains no server dependencies. */
+import { formatDay, formatMonthShort } from "./dates";
 import { proposalState } from "./proposals";
 export type Block =
   | { type: "review"; id: string; title: string }
@@ -153,17 +154,8 @@ export const periodLabel = (
   interval: "day" | "week" | "month",
 ) =>
   interval === "month"
-    ? new Date(period + "-01T00:00:00Z").toLocaleDateString("en-US", {
-        month: "short",
-        year: "2-digit",
-        timeZone: "UTC",
-      })
-    : (interval === "week" ? "Wk " : "") +
-      new Date(period + "T00:00:00Z").toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        timeZone: "UTC",
-      });
+    ? formatMonthShort(period)
+    : (interval === "week" ? "Wk " : "") + formatDay(period, false);
 export const groupLabel = {
   category: "Category",
   merchant: "Merchant",

@@ -1,4 +1,5 @@
 "use client";
+import { REVIEW } from "@/lib/glossary";
 import { accountDisplay } from "@/lib/accounts";
 
 import { useEffect, useRef, useState } from "react";
@@ -379,7 +380,7 @@ export function TransactionFilters({
                       value={filters.entrySource}
                       onChange={(value) => updateFilter("entrySource", value)}
                       options={[
-                        { value: "", label: "All Sources" },
+                        { value: "", label: "All sources" },
                         ...ENTRY_SOURCES.map((source) => ({
                           value: source,
                           label: ENTRY_SOURCE_LABELS[source],
@@ -415,9 +416,9 @@ export function TransactionFilters({
                       updateFilter("reviewStatus", value as ReviewFilter)
                     }
                     options={[
-                      { value: "all", label: "All" },
-                      { value: "to_review", label: "To Review" },
-                      { value: "reviewed", label: "Reviewed" },
+                      { value: "all", label: REVIEW.all },
+                      { value: "to_review", label: REVIEW.toReview },
+                      { value: "reviewed", label: REVIEW.reviewed },
                     ]}
                     className="mt-1 w-full"
                     buttonClassName="w-full"

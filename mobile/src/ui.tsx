@@ -1,3 +1,5 @@
+import { REVIEW, STATEMENT } from "../../frontend/shared/glossary";
+import { formatDay } from "../../frontend/shared/dates";
 import React, {
   createContext,
   useContext,
@@ -1207,16 +1209,13 @@ export function Tabs({
     </View>
   );
 }
-/** "23 OCTOBER 2026" divider used to group transactions by day. */
+/** "23 Oct 2026" divider used to group transactions by day. */
 export function DateHeader({ date, right }: { date: string; right?: React.ReactNode }) {
   const { colors } = useTheme();
-  const d = new Date(`${String(date).slice(0, 10)}T12:00:00`);
-  const label = Number.isFinite(d.getTime())
-    ? d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }).toUpperCase()
-    : String(date);
+  const label = formatDay(String(date).slice(0, 10));
   return (
     <View style={[styles.row, { gap: 10, paddingTop: 16, paddingBottom: 8 }]}>
-      <Txt bold size={12} style={{ letterSpacing: 0.4 }}>
+      <Txt bold size={12}>
         {label}
       </Txt>
       <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
@@ -1471,9 +1470,9 @@ export function statementNote(item: { entrySource?: string | null; reconciled?: 
 
 export function StatementPill({ statement }: { statement: "waiting" | "missing" }) {
   return statement === "waiting" ? (
-    <Pill label="Waiting for statement" icon="time-outline" />
+    <Pill label={STATEMENT.waiting} icon="time-outline" />
   ) : (
-    <Pill label="Not on its statement" tone="amber" />
+    <Pill label={STATEMENT.missing} tone="amber" />
   );
 }
 
@@ -1775,13 +1774,8 @@ export const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
-/** "2026-09-20" → "20 Sep 2026" */
-export const fmtDate = (value: any, withYear = true) => {
-  const s = String(value || "").slice(0, 10);
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return s;
-  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}${withYear ? ` ${m[1]}` : ""}`;
-};
+/** "2026-09-20" → "20 Sep 2026" (or "20 Sep"), as on the web. */
+export const fmtDate = (value: any, withYear = true) => formatDay(String(value || "").slice(0, 10), withYear);
 /** "2026-09" → "September 2026" (short: "Sep 2026") */
 export const fmtMonth = (value: any, short = false) => {
   const m = /^(\d{4})-(\d{2})/.exec(String(value || ""));
@@ -2208,7 +2202,7 @@ export function TransactionRow({
   if (item.metadata?.sourceDetached) badges.push({ label: "Bank row removed", tone: "red" });
   if (!tripEntry && item.reimbursable) badges.push({ label: "Reimbursable", tone: "purple" });
   if (!tripEntry && item.reimbursementResolvedAt) badges.push({ label: "Resolved manually", tone: "purple" });
-  if (!tripEntry && item.reviewStatus === "to_review") badges.unshift({ label: "To review", tone: "amber" });
+  if (!tripEntry && item.reviewStatus === "to_review") badges.unshift({ label: REVIEW.toReview, tone: "amber" });
   // A foreign purchase whose SGD amount is Fortuna's estimate, or not known yet.
   const foreign = !tripEntry && item.originalCurrency && item.originalAmount != null;
   const missingAmount = foreign && item.sgdAmountStatus === "missing";

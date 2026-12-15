@@ -1,4 +1,5 @@
 "use client";
+import { formatDay } from "@/lib/dates";
 
 import { TransactionCard, type LinkedTransaction, type TransactionCardTransaction } from "./TransactionCard";
 
@@ -25,12 +26,7 @@ interface ExpandableTransactionListProps {
   >;
 }
 
-const formatGroupDate = (date: string) =>
-  new Date(date).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
+const formatGroupDate = (date: string) => formatDay(date);
 
 export function ExpandableTransactionList({
   transactions,

@@ -748,8 +748,8 @@ export function TripFundingMatchReviewClient({
                       {currentFunding.sourceType === "opening_balance"
                         ? "Skip Opening Balance"
                         : currentFunding.sourceType === "imported_topup"
-                          ? "Skip Linkage (keep topup as funding)"
-                          : "Skip Linkage (keep funding)"}
+                          ? "Skip the link (keep the top-up as funding)"
+                          : "Skip the link (keep the funding)"}
                     </Button>
                   </div>
                 </CardContent>

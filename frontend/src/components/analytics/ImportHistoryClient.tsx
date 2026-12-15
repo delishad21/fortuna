@@ -1,4 +1,5 @@
 "use client";
+import { TABS, withCount } from "@/lib/glossary";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -82,10 +83,10 @@ export function ImportHistoryClient({
     <div className="flex h-full flex-col gap-6">
       <PageTabs
         tabs={[
-          { key: "import", label: "Import" },
-          { key: "staged", label: `Staged (${staged.length})` },
-          { key: "history", label: "Imported history" },
-          { key: "statements", label: "Statements" },
+          { key: "import", label: TABS.imports.import },
+          { key: "staged", label: withCount(TABS.imports.staged, staged.length) },
+          { key: "history", label: TABS.imports.history },
+          { key: "statements", label: TABS.imports.statements },
         ]}
         activeTab={tab}
         onChange={setTab}
@@ -136,6 +137,7 @@ export function ImportHistoryClient({
               onReview={(ids) => void reviewSelected(ids)}
               reviewing={loadingTogether}
               draftHref={(id) => `/imports/drafts/${id}`}
+              onUpload={() => setTab("import")}
             />
           )}
         </>

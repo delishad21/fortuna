@@ -24,7 +24,7 @@ const formatCurrency = (value: number) =>
   }).format(value || 0);
 
 const formatDate = (date: string | null | undefined) =>
-  date ? format(parseISO(date), "dd MMM yyyy") : "Unknown";
+  date ? format(parseISO(date), "d MMM yyyy") : "Unknown";
 
 const formatDateRange = (startDate?: string | null, endDate?: string | null) => {
   if (!startDate && !endDate) return null;

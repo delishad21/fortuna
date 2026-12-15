@@ -1,3 +1,4 @@
+import { REVIEW, entryCount } from "../../frontend/shared/glossary";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -59,7 +60,7 @@ import { EntryCard, entryOfReview, useEntryChoices, type EntryData } from "./ent
  * become rules. It uses the same review routes as twee, so both work one queue.
  */
 
-const STATUS_LABELS: Record<string, string> = { to_review: "To review", reviewed: "Reviewed", all: "All" };
+const STATUS_LABELS: Record<string, string> = { to_review: REVIEW.toReview, reviewed: REVIEW.reviewed, all: REVIEW.all };
 
 /** Accounts Fortuna created for entries that matched none: keep them, or merge into an existing one. */
 function NewAccounts({ accounts, onChanged }: { accounts: Account[]; onChanged: () => Promise<any> | void }) {
@@ -403,7 +404,7 @@ export function ReviewScreen({ navigation }: any) {
       const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
       if (saved.some((ok) => !ok)) return;
       await call("setReviewEntriesStatus", ids, "reviewed");
-      toast(ids.length === 1 ? "Marked reviewed" : `${ids.length} marked reviewed`);
+      toast(ids.length === 1 ? REVIEW.markedReviewed : `${entryCount(ids.length)} ${REVIEW.markedReviewed.toLowerCase()}`);
       setSelected((now) => now.filter((id) => !ids.includes(id)));
       await reload();
     } catch (error) {
@@ -438,7 +439,7 @@ export function ReviewScreen({ navigation }: any) {
               {status !== "reviewed" && (
                 <View style={{ flex: 1 }}>
                   <Button
-                    title="Mark reviewed"
+                    title={REVIEW.markReviewed}
                     compact
                     secondary
                     disabled={!chosen.length}
@@ -474,14 +475,14 @@ export function ReviewScreen({ navigation }: any) {
               {queue.loaded ? queue.total : "–"}
             </Txt>
             <Txt muted size={13}>
-              {status === "to_review" ? "waiting for review" : status === "reviewed" ? "reviewed" : "entries"}
+              {status === "to_review" ? REVIEW.waiting : status === "reviewed" ? REVIEW.reviewed.toLowerCase() : "entries"}
             </Txt>
           </View>
           {!selecting && queue.items.length > 0 && (
             <View style={{ gap: 6, alignItems: "flex-end" }}>
               {status !== "reviewed" && queue.items.some((e) => e.reviewStatus === "to_review") && (
                 <Button
-                  title="Mark the rest reviewed"
+                  title={REVIEW.markAllReviewed}
                   compact
                   icon="checkmark-done"
                   onPress={() => void markReviewed(queue.items.filter((e) => e.reviewStatus === "to_review").map((e) => e.id))}
@@ -551,11 +552,11 @@ export function ReviewScreen({ navigation }: any) {
               <Ionicons name="checkmark-done" size={28} color={colors.green} />
             </View>
             <Txt bold size={18}>
-              {status === "to_review" && !reason && !source && !account ? "All caught up" : "No entries match these filters"}
+              {status === "to_review" && !reason && !source && !account ? REVIEW.allCaughtUp : "No entries match these filters"}
             </Txt>
             {status === "to_review" && !reason && !source && !account && (
               <Txt muted size={14}>
-                Nothing waiting for review.
+                {REVIEW.nothingWaiting}.
               </Txt>
             )}
           </Card>
@@ -633,7 +634,7 @@ export function ReviewScreen({ navigation }: any) {
                         <View />
                       )}
                       {item.reviewStatus === "to_review" && (
-                        <Button title="Mark reviewed" compact icon="checkmark" onPress={() => void markReviewed([item.id])} />
+                        <Button title={REVIEW.markReviewed} compact icon="checkmark" onPress={() => void markReviewed([item.id])} />
                       )}
                     </View>
                   )}

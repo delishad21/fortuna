@@ -1,3 +1,4 @@
+import { EMPTY, TABS, withCount } from "../../frontend/shared/glossary";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -343,7 +344,7 @@ function UploadTab({ navigation, onStaged }: any) {
     </>
   );
 }
-function StagedTab({ navigation, drafts, reload }: any) {
+function StagedTab({ navigation, drafts, reload, onUpload }: any) {
   const { call } = useApi();
   const [selected, setSelected] = useState<string[]>([]);
   const staged = (drafts.data?.drafts || []).filter((d: any) => !CLOSED.includes(d.status));
@@ -372,8 +373,10 @@ function StagedTab({ navigation, drafts, reload }: any) {
         <Card>
           <Empty
             icon="layers-outline"
-            title="No staged statements"
-            message="Statements you upload, or that your agent stages, wait here until you commit them."
+            title={EMPTY.staged.title}
+            message={EMPTY.staged.message}
+            action={EMPTY.staged.action}
+            onAction={onUpload}
           />
         </Card>
       )}
@@ -599,12 +602,12 @@ export function ImportsScreen({ navigation, route }: any) {
     >
       <Tabs
         values={["Upload", "Staged", "History", "Statements"]}
-        labels={{ Upload: "Import", Staged: `Staged (${count})`, History: "Imported history", Statements: "Statements" }}
+        labels={{ Upload: TABS.imports.import, Staged: withCount(TABS.imports.staged, count), History: TABS.imports.history, Statements: TABS.imports.statements }}
         value={tab}
         onChange={setTab}
       />
       {tab === "Upload" && <UploadTab navigation={navigation} onStaged={drafts.reload} />}
-      {tab === "Staged" && <StagedTab navigation={navigation} drafts={drafts} reload={drafts.reload} />}
+      {tab === "Staged" && <StagedTab navigation={navigation} drafts={drafts} reload={drafts.reload} onUpload={() => setTab("Upload")} />}
       {tab === "History" && <HistoryTab navigation={navigation} history={history} />}
       {tab === "Statements" && <StatementsTab navigation={navigation} />}
     </Screen>

@@ -1,4 +1,5 @@
 "use client";
+import { EXPORT, TABS, waitingForReview } from "@/lib/glossary";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -167,7 +168,7 @@ function WaitingLine({ amount, count }: { amount: number; count: number }) {
   if (count === 0) return null;
   return (
     <Link href="/review" className="mt-0.5 block text-primary hover:underline">
-      +{formatCurrency(amount)} waiting for review
+      {waitingForReview(formatCurrency(amount))}
     </Link>
   );
 }
@@ -196,8 +197,8 @@ export function AnalyticsClient({
     <div className="flex flex-col gap-6">
       <PageTabs
         tabs={[
-          { key: "reports", label: "Reports" },
-          { key: "insights", label: "Month insights" },
+          { key: "reports", label: TABS.analytics.reports },
+          { key: "insights", label: TABS.analytics.month },
         ]}
         activeTab={activeTab}
         onChange={setActiveTab}
@@ -453,7 +454,7 @@ function ReportsTab({ initialReport }: { initialReport: ReportData }) {
             </button>
           ) : null}
           <div className="ml-auto">
-            <Button variant="secondary" size="sm" onClick={exportCsv} leftIcon={<Download className="size-4" />}>Export CSV</Button>
+            <Button variant="secondary" size="sm" onClick={exportCsv} leftIcon={<Download className="size-4" />}>{EXPORT.csv}</Button>
           </div>
         </div>
       </Card>

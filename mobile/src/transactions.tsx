@@ -1,3 +1,4 @@
+import { EXPORT, PAGES, REVIEW } from "../../frontend/shared/glossary";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -204,9 +205,9 @@ function FilterSheet({ visible, onClose, filters, onApply, categories, accounts 
         onChange={(entrySource) => set({ entrySource: entrySource || undefined })}
       />
       <Section title="Reconciled">
-        <Segmented
+        <Chips
           values={["", "reconciled", "waiting", "unreconciled"]}
-          labels={{ "": "All", reconciled: "Reconciled", waiting: "Waiting", unreconciled: "Not yet" }}
+          labels={{ "": "All", ...Object.fromEntries(RECONCILED_FILTER_OPTIONS.slice(1).map((option) => [option.value, option.label])) }}
           value={draft.reconciled || ""}
           onChange={(reconciled) => set({ reconciled: reconciled || undefined })}
         />
@@ -214,7 +215,7 @@ function FilterSheet({ visible, onClose, filters, onApply, categories, accounts 
       <Section title="Review">
         <Segmented
           values={["", "to_review", "reviewed"]}
-          labels={{ "": "All", to_review: "To review", reviewed: "Reviewed" }}
+          labels={{ "": REVIEW.all, to_review: REVIEW.toReview, reviewed: REVIEW.reviewed }}
           value={draft.reviewStatus || ""}
           onChange={(reviewStatus) => set({ reviewStatus: reviewStatus || undefined })}
         />
@@ -372,7 +373,7 @@ export function TransactionsScreen({ navigation, route }: any) {
         ListHeaderComponent={
           <View style={[styles.stack, { marginBottom: 6 }]}>
             <Heading
-              title={plural(list.total, "transaction")}
+              title={list.loaded ? plural(list.total, "transaction") : PAGES.transactions}
               right={
                 <View style={[styles.row, { gap: 8 }]}>
                   <IconButton
@@ -382,7 +383,7 @@ export function TransactionsScreen({ navigation, route }: any) {
                   />
                   <ActionMenu
                     actions={[
-                      { label: "Export filtered CSV", icon: "share-outline", onPress: () => exportCsv("filtered") },
+                      { label: EXPORT.filteredCsv, icon: "share-outline", onPress: () => exportCsv("filtered") },
                       { label: "Analytics", icon: "stats-chart-outline", onPress: () => navigation.navigate("Analytics") },
                       { label: "Import a statement", icon: "cloud-upload-outline", onPress: () => navigation.navigate("Import") },
                     ]}
@@ -458,7 +459,7 @@ export function TransactionsScreen({ navigation, route }: any) {
                   <Pill
                     icon="eye-outline"
                     tone="purple"
-                    label={filters.reviewStatus === "to_review" ? "To review" : "Reviewed"}
+                    label={filters.reviewStatus === "to_review" ? REVIEW.toReview : REVIEW.reviewed}
                   />
                 )}
                 <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={() => setFilters({})}>
@@ -744,7 +745,7 @@ export function TransactionScreen({ navigation, route }: any) {
           {reimbursedBy.length > 0 && <Pill tone="green" label="Reimbursed" />}
           {t.metadata?.splitFromTransactionId && <Pill tone="amber" label="Split" />}
           {!!statementNote(t) && <StatementPill statement={statementNote(t)!} />}
-          {t.reviewStatus === "to_review" && <Pill tone="amber" label="To review" />}
+          {t.reviewStatus === "to_review" && <Pill tone="amber" label={REVIEW.toReview} />}
           {isEstimated(t) && <Pill tone="amber" label="Estimated" />}
           {isAmountMissing(t) && <Pill tone="amber" label="No SGD amount" />}
         </View>
@@ -781,12 +782,12 @@ export function TransactionScreen({ navigation, route }: any) {
       <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
         {t.reviewStatus === "to_review" && (
           <Button
-            title="Mark reviewed"
+            title={REVIEW.markReviewed}
             compact
             icon="checkmark-done-outline"
             onPress={async () => {
               await call("setTransactionsReviewStatus", [t.id], "reviewed");
-              toast("Marked reviewed");
+              toast(REVIEW.markedReviewed);
               await reload();
             }}
           />
@@ -847,7 +848,7 @@ export function TransactionScreen({ navigation, route }: any) {
           {t.reviewStatus === "to_review" && (
             <KeyValue
               label="Review"
-              value={t.reviewReasons?.length ? `To review · ${reviewReasonsText(t.reviewReasons)}` : "To review"}
+              value={t.reviewReasons?.length ? `${REVIEW.toReview} · ${reviewReasonsText(t.reviewReasons)}` : REVIEW.toReview}
             />
           )}
           {!!t.entrySource && (

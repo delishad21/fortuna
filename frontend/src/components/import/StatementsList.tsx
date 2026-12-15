@@ -1,4 +1,5 @@
 "use client";
+import { formatDay } from "@/lib/dates";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -28,12 +29,7 @@ export type Statement = {
 const OPEN = (status: string) =>
   !["committed", "discarded", "expired", "failed"].includes(status);
 
-const day = (value: string) =>
-  new Date(value).toLocaleDateString("en-SG", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+const day = (value: string) => formatDay(new Date(value));
 
 export function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;

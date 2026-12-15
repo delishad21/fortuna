@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -74,12 +75,7 @@ const formatAmount = (amountIn?: number | null, amountOut?: number | null) => {
   return "$0.00";
 };
 
-const formatDate = (date: string) =>
-  new Date(date).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const formatDate = (date: string) => formatDay(date);
 
 export function ExistingTransactionsSelector({
   className,

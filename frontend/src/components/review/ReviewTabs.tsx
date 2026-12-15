@@ -1,4 +1,6 @@
 "use client";
+import { formatDay } from "@/lib/dates";
+import { TABS, withCount } from "@/lib/glossary";
 
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -36,7 +38,7 @@ export function ReviewTabs({
   const labelling = staged.reduce((sum, draft) => sum + Number(draft.reviewSummary?.labelling || 0), 0);
   const expiries = staged.map((draft) => Date.parse(String(draft.expiresAt))).filter(Number.isFinite);
   const firstExpiry = expiries.length
-    ? new Date(Math.min(...expiries)).toLocaleDateString("en-SG", { day: "numeric", month: "short" })
+    ? formatDay(new Date(Math.min(...expiries)), false)
     : "";
 
   const changeTab = (next: Tab) => {
@@ -54,10 +56,10 @@ export function ReviewTabs({
     <div className="flex flex-col gap-5">
       <PageTabs
         tabs={[
-          { key: "entries", label: `Logged entries (${entryCount})` },
+          { key: "entries", label: withCount(TABS.review.entries, entryCount) },
           {
             key: "staged",
-            label: staged.length ? `Staged imports (${summary.text})` : "Staged imports",
+            label: staged.length ? `${TABS.review.staged} (${summary.text})` : TABS.review.staged,
           },
         ]}
         activeTab={tab}

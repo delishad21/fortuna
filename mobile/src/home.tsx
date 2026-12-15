@@ -1,3 +1,4 @@
+import { EXPORT, TABS, entriesWaiting, waitingForReview } from "../../frontend/shared/glossary";
 import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -349,7 +350,7 @@ function WaitingLine({ waiting, currency, short, onPress }: any) {
   if (!waiting?.count) return null;
   return (
     <Txt size={12} tone="purple" onPress={onPress}>
-      +{money(waiting.amountOut ?? 0, currency)} waiting{short ? "" : " for review"}
+      {waitingForReview(money(waiting.amountOut ?? 0, currency), short)}
     </Txt>
   );
 }
@@ -369,7 +370,7 @@ function ReviewBanner({ attention, navigation }: any) {
       <ListItem
         icon="checkmark-done-outline"
         tone="amber"
-        title={`${attention.toReview} waiting for review`}
+        title={entriesWaiting(attention.toReview)}
         subtitle={details.length ? details.join(" · ") : undefined}
         chevron
         onPress={() => navigation.navigate("Review")}
@@ -636,8 +637,8 @@ export function HomeScreen({ navigation }: any) {
       <Tabs
         values={[...HOME_TABS[workflow.mode]]}
         labels={{
-          month: "This month",
-          statement: workflow.mode === "daily" ? "Statements" : "Overview",
+          month: TABS.dashboard.month,
+          statement: workflow.mode === "daily" ? TABS.dashboard.statements : TABS.dashboard.overview,
         }}
         value={tab}
         onChange={setTab}
@@ -1055,7 +1056,7 @@ function ReportTab({ navigation, currency }: any) {
           </Section>
           <SpentForOthers summary={r.reimbursable} />
           <Button
-            title="Share CSV"
+            title={EXPORT.csv}
             icon="share-outline"
             secondary
             compact
@@ -1203,14 +1204,14 @@ function InsightsTab({ navigation, currency }: any) {
 }
 
 export function AnalyticsScreen({ navigation }: any) {
-  const [tab, setTab] = useState("Reports");
+  const [tab, setTab] = useState<"reports" | "month">("reports");
   const user = useResource("getCurrentUser");
   const currency = user.data?.baseCurrency || "SGD";
   return (
     <Screen>
-      <Tabs values={["Reports", "Month"]} value={tab} onChange={setTab} />
-      {tab === "Reports" && <ReportTab navigation={navigation} currency={currency} />}
-      {tab === "Month" && <InsightsTab navigation={navigation} currency={currency} />}
+      <Tabs values={["reports", "month"]} labels={TABS.analytics} value={tab} onChange={(next) => setTab(next as "reports" | "month")} />
+      {tab === "reports" && <ReportTab navigation={navigation} currency={currency} />}
+      {tab === "month" && <InsightsTab navigation={navigation} currency={currency} />}
     </Screen>
   );
 }

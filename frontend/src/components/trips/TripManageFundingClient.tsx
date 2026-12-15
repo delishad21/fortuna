@@ -2717,7 +2717,7 @@ export function TripManageFundingClient({
                   size="sm"
                   onClick={() => setFundingDetailTab("linkage")}
                 >
-                  Linkage
+                  Links
                 </Button>
               </div>
 
@@ -4145,7 +4145,7 @@ export function TripManageFundingClient({
 
                   <div className="rounded-lg border border-stroke dark:border-dark-3 p-3">
                     <p className="text-sm font-semibold text-dark dark:text-white">
-                      Funding Linkage Review
+                      Funding links to review
                     </p>
                     <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
                       After import, topup/funding matches can be reviewed in the

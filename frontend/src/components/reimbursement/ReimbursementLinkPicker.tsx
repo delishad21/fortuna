@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowRightCircle, Receipt, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -60,10 +61,7 @@ const NO_FILTERS: Filters = { categoryId: null, dateFrom: "", dateTo: "", sameAm
 
 const money = (value: number) => Number(Number(value || 0).toFixed(2));
 const formatAmount = (amount: number) => `$${money(amount).toFixed(2)}`;
-const formatDate = (date: string | null) =>
-  date
-    ? new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : "";
+const formatDate = (date: string | null) => formatDay(date);
 
 const endOf = (key: string): LinkEnd =>
   key.startsWith("t:") ? { transactionId: key.slice(2) } : { draftRowId: key.slice(2) };

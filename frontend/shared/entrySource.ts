@@ -1,3 +1,4 @@
+import { STATEMENT } from "./glossary";
 /** Where a transaction came from, and whether a statement has confirmed it. Shared by web and mobile. */
 export const ENTRY_SOURCES = ["assistant", "manual", "statement", "mobile"] as const;
 export type EntrySource = (typeof ENTRY_SOURCES)[number];
@@ -21,9 +22,9 @@ export type ReconciledFilter = "all" | "reconciled" | "waiting" | "unreconciled"
 
 export const RECONCILED_FILTER_OPTIONS: Array<{ value: ReconciledFilter; label: string }> = [
   { value: "all", label: "All" },
-  { value: "reconciled", label: "Reconciled" },
-  { value: "waiting", label: "Waiting for statement" },
-  { value: "unreconciled", label: "Not reconciled" },
+  { value: "reconciled", label: STATEMENT.reconciled },
+  { value: "waiting", label: STATEMENT.waiting },
+  { value: "unreconciled", label: STATEMENT.notReconciled },
 ];
 
 /** The data service's ?statement= filter. */
@@ -36,7 +37,7 @@ export const reconciledParam = (filter: ReconciledFilter | undefined) =>
   filter === "reconciled" ? true : filter === "unreconciled" ? false : undefined;
 
 export const reconciledLabel = (reconciled: boolean | null | undefined) =>
-  reconciled ? "Reconciled" : "Not reconciled";
+  reconciled ? STATEMENT.reconciled : STATEMENT.notReconciled;
 
 /** Where an entry stands against its account's statements (the data service's statementStatus). */
 export type StatementStatus =
@@ -54,9 +55,9 @@ export const statementDay = (value: string) => {
 
 /** "Reconciled", "Waiting for statement (closes ~21 Dec)" or "Not reconciled". */
 export const statementStatusLabel = (status: StatementStatus | null | undefined, reconciled?: boolean | null) => {
-  if (reconciled || status?.state === "reconciled") return "Reconciled";
-  if (status?.state === "waiting") return `Waiting for statement (closes ~${statementDay(status.expectedClosing)})`;
-  return "Not reconciled";
+  if (reconciled || status?.state === "reconciled") return STATEMENT.reconciled;
+  if (status?.state === "waiting") return `${STATEMENT.waiting} (closes ~${statementDay(status.expectedClosing)})`;
+  return STATEMENT.notReconciled;
 };
 
 /** The line under it in an entry's detail, when there's more to say. */

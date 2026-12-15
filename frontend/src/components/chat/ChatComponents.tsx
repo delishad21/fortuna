@@ -1,4 +1,5 @@
 "use client";
+import { formatDayRange } from "@/lib/dates";
 import { useState } from "react";
 import {
   Bar,
@@ -48,13 +49,7 @@ function Frame({
 const rangeLabel = (query: Record<string, unknown>) => {
   const from = new Date(String(query.dateFrom)),
     to = new Date(new Date(String(query.dateTo)).getTime() - 1);
-  const fmt = (d: Date) =>
-    d.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  return Number.isNaN(from.getTime()) ? "" : `${fmt(from)} – ${fmt(to)}`;
+  return Number.isNaN(from.getTime()) ? "" : formatDayRange(from, to);
 };
 
 function TransactionList({

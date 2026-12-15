@@ -1,4 +1,5 @@
 "use client";
+import { formatDay } from "@/lib/dates";
 
 import { useState, useCallback, useRef, Fragment } from "react";
 import {
@@ -625,9 +626,7 @@ export function TransactionTable({
                                         {(match.matchScore * 100).toFixed(0)}%:
                                       </span>
                                       <span>
-                                        {new Date(
-                                          match.transaction.date,
-                                        ).toLocaleDateString()}
+                                        {formatDay(match.transaction.date)}
                                       </span>
                                       <span className="text-dark-5">•</span>
                                       <span className="truncate">

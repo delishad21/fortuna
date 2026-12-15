@@ -1,4 +1,5 @@
 "use client";
+import { entriesWaiting, waitingForReview } from "@/lib/glossary";
 
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -182,7 +183,7 @@ function StatSub({ main, waiting, long }: { main: ReactNode; waiting: WaitingTot
       <div>{main}</div>
       {waiting.count > 0 ? (
         <Link href="/review" className="mt-0.5 block text-primary hover:underline">
-          +{formatCurrency(waiting.amountOut)} waiting{long ? " for review" : ""}
+          {waitingForReview(formatCurrency(waiting.amountOut), !long)}
         </Link>
       ) : null}
     </>
@@ -224,7 +225,7 @@ export function ReviewBanner({ attention }: { attention: DailyOverviewData["atte
     <Link href="/review">
       <Card className="flex items-center justify-between gap-3 p-4 transition hover:border-primary">
         <p className="min-w-0 text-sm">
-          <span className="font-semibold text-dark dark:text-white">{plural(attention.toReview, "entry", "entries")} waiting for review</span>
+          <span className="font-semibold text-dark dark:text-white">{entriesWaiting(attention.toReview)}</span>
           {details.length ? <span className="text-dark-5 dark:text-dark-6"> · {details.join(" · ")}</span> : null}
         </p>
         <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">

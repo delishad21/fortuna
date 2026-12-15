@@ -77,7 +77,7 @@ const formatCurrency = (value: number) =>
   }).format(value || 0);
 
 const formatDate = (date: string | null | undefined) =>
-  date ? format(parseISO(date), "dd MMM yyyy") : "Unknown";
+  date ? format(parseISO(date), "d MMM yyyy") : "Unknown";
 
 const formatDateRange = (startDate: string | null, endDate: string | null) => {
   if (!startDate && !endDate) return "No transaction dates";
@@ -200,11 +200,11 @@ export function ImportDetailClient({ importDetail }: { importDetail: ImportDetai
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 12, fill: "var(--chart-muted)" }}
-                  tickFormatter={(value) => format(parseISO(String(value)), "dd MMM")}
+                  tickFormatter={(value) => format(parseISO(String(value)), "d MMM")}
                 />
                 <YAxis tick={{ fontSize: 12, fill: "var(--chart-muted)" }} />
                 <Tooltip
-                  labelFormatter={(value) => format(parseISO(String(value)), "dd MMM yyyy")}
+                  labelFormatter={(value) => format(parseISO(String(value)), "d MMM yyyy")}
                   formatter={(value: number) => formatCurrency(Number(value))}
                 />
                 <Bar dataKey="totalOut" name="Spending" fill="#F23030" barSize={28} radius={[6, 6, 0, 0]} />

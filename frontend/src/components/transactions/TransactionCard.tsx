@@ -1,5 +1,7 @@
 "use client";
 
+import { REVIEW, STATEMENT } from "@/lib/glossary";
+import { formatDay } from "@/lib/dates";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -224,14 +226,7 @@ export function TransactionCard({
   const isReimbursement = linkageType === "reimbursement";
   const isReimbursed = linkageType === "reimbursed";
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
+  const formatDate = (dateString: string) => formatDay(dateString);
 
   const formatAmountInCurrency = (amount: number | null, currency?: string | null) => {
     if (amount === null) return "-";
@@ -260,9 +255,9 @@ export function TransactionCard({
     !transaction.entrySource || transaction.reconciled
       ? null
       : transaction.statementStatus?.state === "waiting"
-        ? "Waiting for statement"
+        ? STATEMENT.waiting
         : transaction.statementStatus?.state === "missing"
-          ? "Not on its statement"
+          ? STATEMENT.missing
           : null;
   // Category, account and statement state as one plain line.
   const metaLine = [
@@ -493,7 +488,7 @@ export function TransactionCard({
                   label="Transaction actions"
                   items={[
                     {
-                      label: "Mark reviewed",
+                      label: REVIEW.markReviewed,
                       icon: <Check className="h-4 w-4" />,
                       hidden: !(toReview && onMarkReviewed),
                       onSelect: () => onMarkReviewed?.(transaction.id),

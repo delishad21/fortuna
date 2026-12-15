@@ -1,4 +1,5 @@
 "use client";
+import { TABS } from "@/lib/glossary";
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -122,8 +123,8 @@ export function DashboardClient({
     }
   };
 
-  const monthTab = { key: "month" as const, label: "This month" };
-  const overviewTab = { key: "overview" as const, label: mode === "daily" ? "Statements" : "Overview" };
+  const monthTab = { key: "month" as const, label: TABS.dashboard.month };
+  const overviewTab = { key: "overview" as const, label: mode === "daily" ? TABS.dashboard.statements : TABS.dashboard.overview };
 
   return (
     <div className="flex flex-col gap-6">

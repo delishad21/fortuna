@@ -1,4 +1,5 @@
 "use client";
+import { formatDay } from "@/lib/dates";
 
 import { cn } from "@/lib/utils";
 import { useState, useRef, useEffect } from "react";
@@ -161,12 +162,7 @@ export function DatePicker({
 
   const formatDisplayDate = (dateStr: string) => {
     if (!dateStr) return "";
-    const date = new Date(dateStr + "T00:00:00");
-    return date.toLocaleDateString("en-SG", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    return formatDay(dateStr);
   };
 
   const renderCalendar = () => {

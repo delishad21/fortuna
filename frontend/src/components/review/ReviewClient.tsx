@@ -1,5 +1,6 @@
 "use client";
 
+import { REVIEW, entryCount } from "@/lib/glossary";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, ChevronDown, GitBranch, Landmark, SlidersHorizontal, X } from "lucide-react";
@@ -132,7 +133,7 @@ export function ReviewClient({
       const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
       if (saved.some((ok) => !ok)) { setLoading(false); return; }
       await setReviewEntriesStatus(ids, "reviewed");
-      setNotice(`${ids.length === 1 ? "1 entry" : `${ids.length} entries`} marked reviewed.`);
+      setNotice(`${entryCount(ids.length)} ${REVIEW.markedReviewed.toLowerCase()}.`);
       await refresh();
     } catch (err) {
       fail(err, "Failed to mark reviewed");
@@ -169,7 +170,7 @@ export function ReviewClient({
   const isNeedsYou = (reason: string) => (NEEDS_YOU_REASONS as readonly string[]).includes(reason);
   const routineActive = reasonFilter.some((reason) => !isNeedsYou(reason));
   const moreActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || routineActive);
-  const title = filters.status === "reviewed" ? "reviewed" : filters.status === "all" ? "entries" : "waiting for review";
+  const title = filters.status === "reviewed" ? REVIEW.reviewed.toLowerCase() : filters.status === "all" ? "entries" : REVIEW.waiting;
   const shownReasons = REVIEW_REASONS.filter((reason) => (queue.reasons?.[reason] ?? 0) > 0 || reasonFilter.includes(reason));
   const reasonChips = shownReasons.filter(isNeedsYou);
   const routineChips = shownReasons.filter((reason) => !isNeedsYou(reason));
@@ -267,9 +268,9 @@ export function ReviewClient({
           <div className="flex flex-wrap items-center gap-3">
             <Segmented
               options={[
-                { value: "to_review", label: "To review" },
-                { value: "reviewed", label: "Reviewed" },
-                { value: "all", label: "All" },
+                { value: "to_review", label: REVIEW.toReview },
+                { value: "reviewed", label: REVIEW.reviewed },
+                { value: "all", label: REVIEW.all },
               ]}
               value={(filters.status || "to_review") as "to_review" | "reviewed" | "all"}
               onChange={(status) => changeFilters({ status })}
@@ -280,7 +281,7 @@ export function ReviewClient({
                 disabled={loading}
                 onClick={() => void markReviewed(rows.filter((row) => row.reviewStatus === "to_review").map((row) => row.id))}
               >
-                Mark {rows.filter((row) => row.reviewStatus === "to_review").length === rows.length ? "all" : "the rest"} reviewed
+                {REVIEW.markAllReviewed}
               </Button>
             ) : null}
           </div>
@@ -350,8 +351,8 @@ export function ReviewClient({
                 <CheckCircle2 className="size-7" />
               </span>
               <div>
-                <h3 className="text-lg font-semibold text-dark dark:text-white">All caught up</h3>
-                <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">Nothing waits for review.</p>
+                <h3 className="text-lg font-semibold text-dark dark:text-white">{REVIEW.allCaughtUp}</h3>
+                <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">{REVIEW.nothingWaiting}.</p>
               </div>
             </Card>
           ) : (
@@ -380,7 +381,7 @@ export function ReviewClient({
             renderActions={(entry) =>
               rowById.get(entry.id)?.reviewStatus === "to_review" ? (
                 <Button size="sm" leftIcon={<Check className="size-4" />} disabled={loading} onClick={() => void markReviewed([entry.id])}>
-                  Mark reviewed
+                  {REVIEW.markReviewed}
                 </Button>
               ) : null
             }
@@ -621,7 +622,7 @@ function BulkCorrection({
         </p>
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" disabled={disabled || saving} onClick={onMarkReviewed}>
-            Mark reviewed
+            {REVIEW.markReviewed}
           </Button>
           <Button variant="secondary" size="sm" disabled={disabled || saving} onClick={() => setReimbursable((open) => !open)}>
             Reimbursable…

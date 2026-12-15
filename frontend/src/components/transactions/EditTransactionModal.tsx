@@ -1,5 +1,6 @@
 "use client";
 
+import { ENTRY_TYPE } from "@/lib/glossary";
 import { useMemo, useState, useEffect } from "react";
 import { X, ArrowLeftRight, Receipt, Scissors } from "lucide-react";
 import { TextInput } from "@/components/ui/TextInput";
@@ -445,14 +446,14 @@ export function EditTransactionModal({
             />
             {(linkageType === "internal" || linkageType === "reimbursement") && (
               <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
-                Category is managed automatically for linkage types.
+                The category follows the type.
               </p>
             )}
           </div>
 
           <div>
             <label className="block text-sm font-medium text-dark dark:text-white mb-2">
-              Linkage
+              {ENTRY_TYPE.field}
             </label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Button
