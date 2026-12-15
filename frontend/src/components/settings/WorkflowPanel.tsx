@@ -8,7 +8,7 @@ import { setWorkflowMode } from "@/app/actions/user";
 import { WORKFLOW_OPTIONS, type WorkflowMode } from "@/lib/workflow";
 import { cn } from "@/lib/utils";
 
-/** Settings → Workflow: daily tracking or statement uploads. Only changes what comes first. */
+/** Settings › Account › How you use Fortuna: daily tracking or statement uploads. Only changes what comes first. */
 export function WorkflowPanel({ initial }: { initial: { mode: WorkflowMode; chosen: boolean } | null }) {
   const router = useRouter();
   const [mode, setMode] = useState<WorkflowMode>(initial?.mode ?? "statements");
@@ -41,7 +41,7 @@ export function WorkflowPanel({ initial }: { initial: { mode: WorkflowMode; chos
         <div className="flex items-center gap-3 min-w-0">
           <CalendarClock className="h-6 w-6 shrink-0 text-primary" />
           <div className="min-w-0">
-            <CardTitle>Workflow</CardTitle>
+            <CardTitle>How you use Fortuna</CardTitle>
             <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
               Changes what the dashboard and menu show first. Every screen stays available.
             </p>

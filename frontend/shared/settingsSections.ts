@@ -1,10 +1,10 @@
 /** The five Settings sections, each at /settings/<key>, in the order the section list shows them. */
 export const SETTINGS_SECTIONS = [
   { key: "accounts", title: "Accounts & cards", hint: "Accounts, cards and how entries arrive" },
-  { key: "categories", title: "Categories", hint: "Categories and what analytics counts" },
+  { key: "categories", title: "Categories", hint: "Categories and what counts as spending" },
   { key: "rules", title: "Rules & AI", hint: "Instructions, rules and the AI provider" },
   { key: "connections", title: "Connections", hint: "Gmail and SimplyGo" },
-  { key: "account", title: "Account", hint: "Profile, password and tokens" },
+  { key: "account", title: "Account", hint: "Profile, password, phones and tokens" },
 ] as const;
 
 export type SettingsSectionKey = (typeof SETTINGS_SECTIONS)[number]["key"];
