@@ -29,6 +29,10 @@ import {
   MonthSwitcher,
   SectionCard,
   Segmented,
+  chartCursor,
+  chartGrid,
+  chartXAxis,
+  chartYAxis,
   StatCard,
   TransactionRows,
   formatCurrency,
@@ -590,10 +594,10 @@ function SeriesChart({
         }}
         style={onSelect ? { cursor: "pointer" } : undefined}
       >
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-        <XAxis dataKey="label" tick={{ fontSize: 12, fill: "var(--chart-muted)" }} axisLine={false} tickLine={false} minTickGap={16} />
-        <YAxis tick={{ fontSize: 12, fill: "var(--chart-muted)" }} axisLine={false} tickLine={false} width={56} tickFormatter={(value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value))} />
-        <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--chart-grid)", opacity: 0.4 }} />
+        <CartesianGrid {...chartGrid} />
+        <XAxis dataKey="label" {...chartXAxis} minTickGap={16} />
+        <YAxis {...chartYAxis} />
+        <Tooltip content={<ChartTooltip />} cursor={chartCursor} />
         {(metric === "income" || metric === "inOut") && <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={[4, 4, 0, 0]} maxBarSize={barSize} />}
         {(metric === "spending" || metric === "inOut") && <Bar dataKey="totalOut" name="Spending" fill="#F23030" radius={[4, 4, 0, 0]} maxBarSize={barSize} />}
         {metric === "net" && (

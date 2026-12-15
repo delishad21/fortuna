@@ -49,6 +49,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { categoryIconKey, type CategoryIconKey } from "@/lib/categoryIcons";
+import { tintTile } from "@/lib/tint";
 
 export const CATEGORY_LUCIDE_ICONS: Record<CategoryIconKey, LucideIcon> = {
   "shopping-cart": ShoppingCart,
@@ -102,7 +103,7 @@ const UNCATEGORIZED_COLOR = "#9ca3af";
 
 type CategoryLike = { icon?: string | null; name?: string | null; color?: string | null };
 
-/** A category's icon in a tinted circle of its colour. */
+/** A category's icon on a tile tinted in its colour. */
 export function CategoryIcon({
   category,
   size = 36,
@@ -113,11 +114,11 @@ export function CategoryIcon({
   className?: string;
 }) {
   const Icon = CATEGORY_LUCIDE_ICONS[categoryIconKey(category)];
-  const color = category?.color || UNCATEGORIZED_COLOR;
+  const tile = tintTile(category?.color || UNCATEGORIZED_COLOR);
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full ${className}`}
-      style={{ width: size, height: size, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`, color }}
+      className={`inline-flex shrink-0 items-center justify-center rounded-lg ${tile.className} ${className}`}
+      style={{ width: size, height: size, ...tile.style }}
       title={category?.name || "Uncategorized"}
     >
       <Icon style={{ width: size * 0.5, height: size * 0.5 }} />
@@ -141,7 +142,7 @@ export function TransactionAvatar({
       <img
         src={`/api/images/${transaction.imageId}`}
         alt=""
-        className={`shrink-0 rounded-full border border-stroke object-cover dark:border-dark-3 ${className}`}
+        className={`shrink-0 rounded-lg border border-stroke object-cover dark:border-dark-3 ${className}`}
         style={{ width: size, height: size }}
       />
     );

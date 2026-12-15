@@ -10,6 +10,7 @@ import type { TransactionCardTransaction } from "@/components/transactions/Trans
 import { accountDisplayMap } from "@/lib/accounts";
 import type { CardNetwork } from "@/lib/accountTypes";
 import { Select } from "@/components/ui/Select";
+import { segmentedItem, segmentedTrack } from "@/components/ui/PageTabs";
 import { cn } from "@/lib/utils";
 
 export const formatCurrency = (value: number, options: { signed?: boolean } = {}) => {
@@ -46,7 +47,7 @@ export function SectionCard({
   return (
     <Card className={cn("flex flex-col", className)}>
       <div className="mb-4 flex min-h-8 items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-dark dark:text-white">{title}</h3>
+        <h3 className="text-lg font-semibold text-dark dark:text-white">{title}</h3>
         {action}
       </div>
       <div className="flex-1">{children}</div>
@@ -63,11 +64,14 @@ export function StatCard({
   value,
   tone = "default",
   sub,
+  empty,
 }: {
   label: string;
   value: string;
   tone?: "default" | "good" | "bad" | "primary";
   sub?: ReactNode;
+  /** Shown instead of the figure when there's nothing yet ("Nothing yet today"). */
+  empty?: string | null;
 }) {
   const toneClass = {
     default: "text-dark dark:text-white",
@@ -76,11 +80,94 @@ export function StatCard({
     primary: "text-primary",
   }[tone];
   return (
-    <Card className="p-5">
-      <p className="text-sm font-medium text-dark-5 dark:text-dark-6">{label}</p>
-      <p className={cn("mt-2 text-2xl font-bold tabular-nums", toneClass)}>{value}</p>
-      {sub ? <div className="mt-1.5 text-xs text-dark-5 dark:text-dark-6">{sub}</div> : null}
+    <Card className="p-3 sm:p-5">
+      <p className="label-caps text-dark-5 dark:text-dark-6">{label}</p>
+      {empty ? (
+        <p className="mt-2 flex min-h-[30px] items-end text-sm font-medium text-dark-5 sm:text-base dark:text-dark-6">{empty}</p>
+      ) : (
+        <p className={cn("figure mt-2 text-lg sm:text-figure", toneClass)}>{value}</p>
+      )}
+      {sub ? <div className="mt-2 text-xs text-dark-5 dark:text-dark-6">{sub}</div> : null}
     </Card>
+  );
+}
+
+/**
+ * A change as a small tinted badge (more spending red, less green; `invert`
+ * for income), with an optional muted suffix after it.
+ */
+export function DeltaBadge({
+  value,
+  previous,
+  suffix,
+  invert = false,
+}: {
+  value: number;
+  previous?: number | null;
+  suffix?: string;
+  invert?: boolean;
+}) {
+  if (Math.abs(value) < 0.005) {
+    return <span className="text-sm text-dark-5 dark:text-dark-6">No change{suffix ? ` ${suffix}` : ""}</span>;
+  }
+  const up = value > 0;
+  const good = invert ? up : !up;
+  const percent = previous ? Math.round((value / previous) * 100) : null;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+      <span
+        className={cn(
+          "inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums",
+          good ? "bg-green/15 text-green" : "bg-red/15 text-red",
+        )}
+      >
+        <Icon className="size-3.5" />
+        {formatCurrency(Math.abs(value))}
+        {percent !== null && Number.isFinite(percent) ? ` (${up ? "+" : ""}${percent}%)` : ""}
+      </span>
+      {suffix ? <span className="text-xs text-dark-5 dark:text-dark-6">{suffix}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * One bar split by share (categories of a month, in their colours), with a
+ * legend of the largest few.
+ */
+export function CompositionBar({
+  rows,
+  legend = 5,
+}: {
+  rows: Array<{ key: string; name: string; color?: string | null; value: number }>;
+  legend?: number;
+}) {
+  const shown = rows.filter((row) => row.value > 0);
+  const total = shown.reduce((sum, row) => sum + row.value, 0);
+  if (!total) return null;
+  const share = (value: number) => Math.round((value / total) * 100);
+  return (
+    <div>
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-gray-2 dark:bg-dark-3">
+        {shown.map((row) => (
+          <span
+            key={row.key}
+            className="h-full first:rounded-l-full last:rounded-r-full"
+            style={{ width: `${(row.value / total) * 100}%`, minWidth: 3, backgroundColor: row.color || "#9ca3af" }}
+            title={`${row.name}: ${formatCurrency(row.value)} (${share(row.value)}%)`}
+          />
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-dark-5 dark:text-dark-6">
+        {shown.slice(0, legend).map((row) => (
+          <span key={row.key} className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full" style={{ backgroundColor: row.color || "#9ca3af" }} />
+            {row.name} <span className="tabular-nums">{share(row.value)}%</span>
+          </span>
+        ))}
+        {shown.length > legend ? <span>{shown.length - legend} more</span> : null}
+      </div>
+    </div>
   );
 }
 
@@ -298,19 +385,14 @@ export function Segmented<T extends string>({
   disabled?: boolean;
 }) {
   return (
-    <div className="no-scrollbar inline-flex h-11 max-w-full items-stretch overflow-x-auto rounded-lg border border-stroke bg-white p-1 dark:border-dark-3 dark:bg-dark-2">
+    <div className={cn(segmentedTrack, "h-11")}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           disabled={disabled}
           onClick={() => onChange(option.value)}
-          className={cn(
-            "flex items-center whitespace-nowrap rounded-md px-3 text-sm font-medium transition",
-            value === option.value
-              ? "bg-primary text-white"
-              : "text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white",
-          )}
+          className={segmentedItem(value === option.value)}
         >
           {option.label}
         </button>
@@ -331,7 +413,7 @@ export function ChartTooltip({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="min-w-40 rounded-lg border border-stroke bg-white px-3 py-2 text-sm shadow-dropdown dark:border-dark-3 dark:bg-dark-2">
+    <div className="min-w-40 rounded-lg border border-stroke bg-white px-3 py-2 text-sm shadow-card dark:border-dark-3 dark:bg-dark-2">
       {label !== undefined ? <p className="mb-1 font-semibold text-dark dark:text-white">{label}</p> : null}
       {payload.map((item) => (
         <p key={item.name} className="flex items-center justify-between gap-4 text-dark-5 dark:text-dark-6">
@@ -345,6 +427,23 @@ export function ChartTooltip({
     </div>
   );
 }
+
+/**
+ * The one chart style (Recharts): thin solid horizontal grid lines, muted
+ * axis text with no axis lines, and ChartTooltip. Spread these on the
+ * Recharts parts: <CartesianGrid {...chartGrid} />.
+ */
+export const chartGrid = { stroke: "var(--chart-grid)", strokeWidth: 1, vertical: false } as const;
+export const chartAxisTick = { fontSize: 12, fill: "var(--chart-muted)" };
+export const chartXAxis = { tick: chartAxisTick, axisLine: false, tickLine: false } as const;
+export const chartYAxis = {
+  tick: chartAxisTick,
+  axisLine: false,
+  tickLine: false,
+  width: 56,
+  tickFormatter: (value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value)),
+} as const;
+export const chartCursor = { fill: "var(--chart-grid)", opacity: 0.5 };
 
 /** Wider bars when there are only a few of them. */
 export const barSizeFor = (count: number) =>

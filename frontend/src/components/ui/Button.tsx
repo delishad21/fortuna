@@ -15,13 +15,16 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children: React.ReactNode;
 }
 
+/**
+ * One button system: primary filled, secondary outlined, ghost. Green is for
+ * status only, so "success" looks like primary (kept so callers still compile).
+ */
+const primary = "bg-primary text-white hover:bg-primary/90 disabled:bg-dark-5";
 const variantStyles: Record<ButtonVariant, string> = {
-  primary:
-    "bg-primary text-white hover:bg-primary/90 disabled:bg-dark-5",
+  primary,
   secondary:
-    "bg-white dark:bg-dark-3 text-dark dark:text-white border border-stroke dark:border-dark-3 hover:bg-gray-2 dark:hover:bg-dark-2 disabled:bg-gray-2 dark:disabled:bg-dark-3",
-  success:
-    "bg-green text-white hover:bg-green/90 disabled:bg-dark-5",
+    "bg-transparent text-dark dark:text-white border border-stroke dark:border-dark-4 hover:bg-gray-2 dark:hover:bg-dark-3 disabled:bg-transparent",
+  success: primary,
   danger:
     "bg-red text-white hover:bg-red/90 disabled:bg-dark-5",
   ghost:

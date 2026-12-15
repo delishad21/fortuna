@@ -130,6 +130,25 @@
   --shadow-card-2: 0px 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-dropdown: 0px 10px 15px -3px rgba(0, 0, 0, 0.1), 0px 4px 6px -2px rgba(0, 0, 0, 0.05);
   --shadow-1: 0px 1px 2px 0px rgba(0, 0, 0, 0.06), 0px 1px 3px 0px rgba(0, 0, 0, 0.1);
+  /* Cards: a soft two-layer shadow in light; dark mode swaps it in .dark below. */
+  --shadow-card: var(--card-shadow);
+
+  /* ─────────────────────────────────────────────
+   * Figures and labels
+   * ──────────────────────────────────────────── */
+  /* The one hero number on a screen. */
+  --text-figure-xl: 44px;
+  --text-figure-xl--line-height: 1;
+  --text-figure-xl--font-weight: 600;
+  /* Secondary figures (stat cards, account strip). */
+  --text-figure: 26px;
+  --text-figure--line-height: 1.15;
+  --text-figure--font-weight: 600;
+  /* Small quiet labels over figures; .label-caps adds the case and tracking. */
+  --text-label: 11px;
+  --text-label--line-height: 16px;
+  --text-label--letter-spacing: 0.08em;
+  --text-label--font-weight: 600;
 
   /* ─────────────────────────────────────────────
    * Font sizes
@@ -155,6 +174,56 @@
 }
 
 /* Base styles */
+:root {
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px rgb(17 25 40 / 0.06);
+}
+
+.dark {
+  --card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+/* Figures: Montserrat, tabular digits. Size with text-figure-xl / text-figure. */
+@utility figure {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* 11px uppercase label over a figure. */
+@utility label-caps {
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  letter-spacing: var(--text-label--letter-spacing);
+  font-weight: var(--text-label--font-weight);
+  text-transform: uppercase;
+}
+
+/*
+ * Colour tiles (category icons, pickers): the colour at 16% behind it in full.
+ * Set --tint on the element (tintTile() / tintInk() in lib/tint.ts do). Light colours
+ * (yellow, cyan, light green) add .tint-ink-deep: a darker text tone in light
+ * mode so they stay readable on the pale tile.
+ */
+@layer components {
+  .tint-tile {
+    background-color: color-mix(in srgb, var(--tint) 16%, transparent);
+    color: var(--tint);
+  }
+
+  /* Text in the colour, without the tile (a category name beside a tile). */
+  .tint-ink {
+    color: var(--tint);
+  }
+
+  .tint-ink-deep {
+    color: color-mix(in srgb, var(--tint) 62%, black);
+  }
+
+  .dark .tint-ink-deep {
+    color: var(--tint);
+  }
+}
+
 *,
 *::before,
 *::after {

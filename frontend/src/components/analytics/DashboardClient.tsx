@@ -26,6 +26,10 @@ import { TransactionCard } from "@/components/transactions/TransactionCard";
 import {
   BarList,
   ChartTooltip,
+  chartCursor,
+  chartGrid,
+  chartXAxis,
+  chartYAxis,
   SpendingPie,
   accountMaps,
   toCardTransaction,
@@ -264,7 +268,7 @@ function OverviewTab({
     <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
       {uploadMonth ? <UploadPrompt month={uploadMonth} latest={overview.latestStatementMonth ?? null} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold text-dark dark:text-white">{formatMonth(overview.selectedMonth, "MMMM yyyy")}</h2>
+        <h2 className="text-2xl font-semibold text-dark dark:text-white">{formatMonth(overview.selectedMonth, "MMMM yyyy")}</h2>
         <MonthSwitcher
           months={overview.importedMonths.map((item) => item.month)}
           value={overview.selectedMonth}
@@ -303,10 +307,10 @@ function OverviewTab({
                 if (month && month !== overview.selectedMonth) onMonthChange(month);
               }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 12, fill: "var(--chart-muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: "var(--chart-muted)" }} axisLine={false} tickLine={false} width={56} tickFormatter={(value: number) => (value >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value))} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--chart-grid)", opacity: 0.4 }} />
+              <CartesianGrid {...chartGrid} />
+              <XAxis dataKey="label" {...chartXAxis} />
+              <YAxis {...chartYAxis} />
+              <Tooltip content={<ChartTooltip />} cursor={chartCursor} />
               <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={[4, 4, 0, 0]} maxBarSize={barSizeFor(trend.length * 2)}>
                 {trend.map((item) => (
                   <Cell key={item.month} fill="#22AD5C" fillOpacity={item.month === overview.selectedMonth ? 1 : 0.35} />
