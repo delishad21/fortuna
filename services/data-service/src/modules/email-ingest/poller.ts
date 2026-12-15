@@ -56,7 +56,7 @@ export const gmailIdOf = (emailId: string) => BigInt(emailId).toString(16);
 /** A run's error for the settings page, without anything from a message. */
 function runError(error: unknown) {
   const e = error as { authenticationFailed?: boolean; status?: number; message?: string };
-  if (e?.authenticationFailed) return "Gmail rejected the saved app password. Connect Gmail again in Settings › AI connection.";
+  if (e?.authenticationFailed) return "Gmail rejected the saved app password. Connect Gmail again in Settings › Connections.";
   if (typeof e?.status === "number" && e.message) return e.message.slice(0, 200);
   return "Could not read Gmail. It will be tried again in 5 minutes.";
 }

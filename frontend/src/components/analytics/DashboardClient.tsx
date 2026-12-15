@@ -497,7 +497,7 @@ function ReviewTab({
         </Card>
         <StatCard label="Without a category" value={String(uncategorizedCount)} tone={uncategorizedCount ? "bad" : "default"} sub={`of ${health.transactionCount} transactions`} />
         <StatCard label="Staged imports" value={String(stagedImports.length)} tone={stagedImports.length ? "primary" : "default"} sub={stagedImports.length ? "Waiting to be committed" : "Nothing waiting"} />
-        <StatCard label="Import rules" value={String(health.ruleCount)} sub={<Link href="/settings"><span className="text-primary">Manage rules</span></Link>} />
+        <StatCard label="Import rules" value={String(health.ruleCount)} sub={<Link href="/settings/rules"><span className="text-primary">Manage rules</span></Link>} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">

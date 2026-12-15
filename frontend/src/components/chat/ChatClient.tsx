@@ -422,7 +422,7 @@ export function ChatClient() {
             {value.content}
           </span>
           <Link
-            href="/settings?tab=rules#instructions"
+            href="/settings/rules#instructions"
             className="ml-auto text-xs text-primary"
           >
             Manage
@@ -832,7 +832,7 @@ export function ChatClient() {
             )}
           </nav>
           <Link
-            href="/settings?tab=ai"
+            href="/settings/rules"
             className="m-2 flex items-center gap-2 rounded-lg border-t border-stroke p-3 text-sm dark:border-stroke-dark"
           >
             <Settings2 size={16} />

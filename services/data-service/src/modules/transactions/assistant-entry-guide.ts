@@ -119,11 +119,11 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
     },
     emailReader: {
       ...step("get_email_reader_status", "GET /api/agent/email/status"),
-      use: "Fortuna reads bank alert emails itself every 5 minutes (Settings › Email), parses known layouts in code and the rest with its own AI, and writes them as entries with the email:<gmail id>@gmail-id ids twee-bank-alerts used. An email it has read is already an entry: never write it again. list_email_entries (GET /api/agent/email/entries?since=…) gives the newest ones, for a live card. Classify them (update_transaction with decision) like any entry that was decided by a pattern, history or nothing.",
+      use: "Fortuna reads bank alert emails itself every 5 minutes (Settings › Connections), parses known layouts in code and the rest with its own AI, and writes them as entries with the email:<gmail id>@gmail-id ids twee-bank-alerts used. An email it has read is already an entry: never write it again. list_email_entries (GET /api/agent/email/entries?since=…) gives the newest ones, for a live card. Classify them (update_transaction with decision) like any entry that was decided by a pattern, history or nothing.",
     },
     simplygo: {
       ...step("get_simplygo_status", "GET /api/agent/simplygo/status"),
-      use: "With the SimplyGo add-on on (Settings › SimplyGo), Fortuna reads the user's SimplyGo journey history itself every 1–2 hours and writes one entry per journey (SimplyGo: <first stop> - <last stop>, the legs and card in metadata.assistant.simplygo) to the account of the card it was tapped with, under simplygo:history:<first leg's key> or the notif:sg.com.transitlink:… id twee used. Never write SimplyGo journeys yourself. list_simplygo_journeys (GET /api/agent/simplygo/journeys) gives the newest. Whose journey it was is a classification decision (update_transaction with decision), from the user's instructions and the card.",
+      use: "With the SimplyGo add-on on (Settings › Connections), Fortuna reads the user's SimplyGo journey history itself every 1–2 hours and writes one entry per journey (SimplyGo: <first stop> - <last stop>, the legs and card in metadata.assistant.simplygo) to the account of the card it was tapped with, under simplygo:history:<first leg's key> or the notif:sg.com.transitlink:… id twee used. Never write SimplyGo journeys yourself. list_simplygo_journeys (GET /api/agent/simplygo/journeys) gives the newest. Whose journey it was is a classification decision (update_transaction with decision), from the user's instructions and the card.",
     },
     context: {
       accounts: step("get_entry_accounts", "GET /api/agent/transactions/context/accounts"),

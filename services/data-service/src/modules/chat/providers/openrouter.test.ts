@@ -174,7 +174,7 @@ test("the model list offers only models with tool calls, and runs and tests use 
   assert.equal((await provider.testConnection("alice")).modelAvailable, true);
   const missing = await provider.testConnection("alice", { model: "no/tools", effort: null });
   assert.equal(missing.modelAvailable, false);
-  assert.match(missing.error!, /no\/tools is unavailable.*Settings → AI Connection/);
+  assert.match(missing.error!, /no\/tools is unavailable.*Settings › Rules & AI/);
   for await (const _ of provider.run(
     { userId: "alice", messages: [], model: { model: "fast/model", effort: null }, tools: [], executeTool: async () => ({ blocks: [] }) },
     new AbortController().signal,

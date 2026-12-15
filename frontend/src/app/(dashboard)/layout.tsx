@@ -54,6 +54,7 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const config =
     pageConfig[pathname] ||
+    (pathname.startsWith("/settings/") ? pageConfig["/settings"] : null) ||
     (pathname.startsWith("/trips/")
       ? {
           title: "Trip",

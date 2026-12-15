@@ -29,7 +29,7 @@ export function modelChoice(
     ? { model: connection.model, effort: connection.effort ?? null }
     : DEFAULT_MODELS[provider];
 }
-const PLACE = "Choose another in Settings → AI Connection.";
+const PLACE = "Choose another in Settings › Rules & AI.";
 /**
  * Checks a choice against the account's live catalog. Never falls back: a model or effort
  * the account no longer offers is an error that says what to change.

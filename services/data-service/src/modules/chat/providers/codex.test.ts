@@ -110,11 +110,11 @@ test("the chosen model and effort are checked against the account's catalog, wit
   });
   assert.throws(
     () => selectCodexModel(catalog, { model: "gpt-6.2-sol", effort: "light" }),
-    /GPT-6.2-Sol light reasoning is unavailable.*Settings → AI Connection/,
+    /GPT-6.2-Sol light reasoning is unavailable.*Settings › Rules & AI/,
   );
   assert.throws(
     () => selectCodexModel(catalog, { model: "gpt-7", effort: "low" }),
-    /gpt-7 is unavailable.*Settings → AI Connection/,
+    /gpt-7 is unavailable.*Settings › Rules & AI/,
   );
   assert.throws(
     () => selectCodexModel(catalog, { model: "gpt-6-luna", effort: null }),

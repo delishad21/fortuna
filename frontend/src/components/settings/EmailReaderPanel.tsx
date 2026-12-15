@@ -142,8 +142,8 @@ export function EmailReaderPanel() {
               {status.connection.connected ? (
                 status.connection.address
               ) : (
-                <a className="text-primary" href="/settings?tab=ai">
-                  Connect Gmail in AI Connection
+                <a className="text-primary" href="/settings/connections">
+                  Connect Gmail in Connections
                 </a>
               )}
               {check ? (

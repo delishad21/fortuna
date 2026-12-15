@@ -127,7 +127,7 @@ export function Sidebar() {
                   <ul className="space-y-2">
                     {section.items.map((item) => {
                       const Icon = item.icon;
-                      const isActive = pathname === item.url;
+                      const isActive = pathname === item.url || (item.url === "/settings" && pathname.startsWith("/settings/"));
 
                       return (
                         <li key={item.title}>

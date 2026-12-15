@@ -281,7 +281,7 @@ export class MailConnectionService {
     if (!record)
       throw new ChatError(
         409,
-        "No mailbox is connected. Ask the user to connect Gmail in Settings → AI (Gmail for PayLah emails) first.",
+        "No mailbox is connected. Ask the user to connect Gmail in Settings › Connections first.",
       );
     let pass: string;
     try {

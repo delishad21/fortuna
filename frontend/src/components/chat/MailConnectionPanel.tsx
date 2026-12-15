@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { chatApi, MailConnection } from "@/lib/chat/client";
 
-/** Gmail for PayLah alerts: the chat reads them read-only to name PayLah rows in a draft. */
+/** Settings › Connections › Gmail: the read-only mailbox the email reader and the chat read. */
 export function MailConnectionPanel() {
   const [mail, setMail] = useState<MailConnection | null>(null),
     [address, setAddress] = useState(""),

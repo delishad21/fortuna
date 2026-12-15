@@ -184,7 +184,7 @@ export async function requestExtraction(userId: string, input: ExtractRequest, r
   } catch {
     throw new AiUnavailable("The chat worker didn't answer");
   }
-  if (response.status === 409) throw new AiUnavailable("No AI connection is set up in Settings › AI connection");
+  if (response.status === 409) throw new AiUnavailable("No AI connection is set up in Settings › Rules & AI");
   if (!response.ok) throw new AiUnavailable(`The AI call failed (HTTP ${response.status})`);
   const body = (await response.json().catch(() => null)) as { reply?: unknown; usage?: AiUsage } | null;
   if (!body?.usage) throw new AiUnavailable("The AI call gave no answer");

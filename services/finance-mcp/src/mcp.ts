@@ -470,7 +470,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     {
       title: "Fortuna's bank email reader",
       description:
-        "Fortuna reads bank alert emails itself every 5 minutes (Settings › Email) and writes them as entries like create_transaction would, with the same email:<gmail id>@gmail-id externalIds as the old twee-bank-alerts job. This returns the reader's state: connected mailbox and whether it is the one bank alerts go to (mailboxCheck), paused, lastCheckAt/lastSuccessAt/lastError, the last run's counts, emails waiting for the AI, its email templates (active, candidate, broken, retired; with samples, matches, trust and corrections), approved and ignored senders, recent AI extractions with cost, and the AI cost of the last 30 days. Read-only; needs transactions:write, transactions:review or accounts:read.",
+        "Fortuna reads bank alert emails itself every 5 minutes (Settings › Connections) and writes them as entries like create_transaction would, with the same email:<gmail id>@gmail-id externalIds as the old twee-bank-alerts job. This returns the reader's state: connected mailbox and whether it is the one bank alerts go to (mailboxCheck), paused, lastCheckAt/lastSuccessAt/lastError, the last run's counts, emails waiting for the AI, its email templates (active, candidate, broken, retired; with samples, matches, trust and corrections), approved and ignored senders, recent AI extractions with cost, and the AI cost of the last 30 days. Read-only; needs transactions:write, transactions:review or accounts:read.",
       inputSchema: z.object({}),
     },
     async () => result(await dataServiceRequest("/api/agent/email/status")),
@@ -498,7 +498,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     {
       title: "Fortuna's SimplyGo add-on",
       description:
-        "Fortuna reads the user's SimplyGo journey history itself when the SimplyGo add-on is on (Settings › SimplyGo), about every 1–2 hours from 06:00 to 23:59, and writes one entry per journey (externalId simplygo:history:<first leg's key>, or the notif:sg.com.transitlink:… id of an entry twee wrote for the same journey) to the account of the card it was tapped with. This returns its state (off, signed_out, otp: waiting for the emailed code, paused, backoff, stopped by the kill switch, ok), the last and next check, the last error with what SimplyGo said, the last run's counts, the cards and what each is booked to (or excluded, or still to be linked), legs waiting for a card, and whether BUS/MRT charges on linked cards are Internal. Never a password, token or code. Read-only; needs transactions:write, transactions:review or accounts:read. Never write SimplyGo journeys with create_transaction: Fortuna writes them.",
+        "Fortuna reads the user's SimplyGo journey history itself when the SimplyGo add-on is on (Settings › Connections), about every 1–2 hours from 06:00 to 23:59, and writes one entry per journey (externalId simplygo:history:<first leg's key>, or the notif:sg.com.transitlink:… id of an entry twee wrote for the same journey) to the account of the card it was tapped with. This returns its state (off, signed_out, otp: waiting for the emailed code, paused, backoff, stopped by the kill switch, ok), the last and next check, the last error with what SimplyGo said, the last run's counts, the cards and what each is booked to (or excluded, or still to be linked), legs waiting for a card, and whether BUS/MRT charges on linked cards are Internal. Never a password, token or code. Read-only; needs transactions:write, transactions:review or accounts:read. Never write SimplyGo journeys with create_transaction: Fortuna writes them.",
       inputSchema: z.object({}),
     },
     async () => result(await dataServiceRequest("/api/agent/simplygo/status")),
@@ -509,7 +509,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     {
       title: "SimplyGo cards and their links",
       description:
-        "The cards on the user's SimplyGo account: kind (emv: a credit or debit card, by its masked number; abt: an EZ-Link card, a stored-value wallet), label, whether it's still on the account, excluded, the Fortuna card or account it's booked to (link), and a suggestion for one not linked yet. Linking is the user's, in Settings › SimplyGo. Read-only; needs transactions:write, transactions:review or accounts:read.",
+        "The cards on the user's SimplyGo account: kind (emv: a credit or debit card, by its masked number; abt: an EZ-Link card, a stored-value wallet), label, whether it's still on the account, excluded, the Fortuna card or account it's booked to (link), and a suggestion for one not linked yet. Linking is the user's, in Settings › Connections. Read-only; needs transactions:write, transactions:review or accounts:read.",
       inputSchema: z.object({}),
     },
     async () => result(await dataServiceRequest("/api/agent/simplygo/cards")),
