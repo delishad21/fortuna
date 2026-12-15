@@ -1,3 +1,4 @@
+import { ENTRY_TYPE } from "../../frontend/shared/glossary";
 import { ReimbursableSheet } from "./reimbursables";
 import type { ReimbursableFlag } from "../../frontend/shared/reimbursables";
 import React, { useEffect, useState } from "react";
@@ -348,10 +349,10 @@ export function EntryEditSheet({
   return (
     <Sheet visible={visible} onClose={onClose} title="Edit" subtitle={entry.label || entry.description}>
       {!!reconciliation && (
-        <Section title="Reconciliation">
+        <Section title={ENTRY_TYPE.field}>
           <Segmented
             values={income ? ["none", "internal", "reimbursement"] : ["none", "internal"]}
-            labels={{ none: "None", internal: "Internal", reimbursement: "Reimbursement" }}
+            labels={{ none: ENTRY_TYPE.none, internal: ENTRY_TYPE.internal, reimbursement: ENTRY_TYPE.reimbursement }}
             value={kind}
             onChange={(next) => next !== kind && reconciliation.setKind(next as "none" | "internal" | "reimbursement")}
           />

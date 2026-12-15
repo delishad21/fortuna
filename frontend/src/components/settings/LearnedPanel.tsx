@@ -1,4 +1,5 @@
 "use client";
+import { RULES } from "@/lib/glossary";
 
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -97,13 +98,13 @@ export function LearnedPanel({
         }).length;
 
   return (
-    <section id="learned" aria-label="Learned from your history">
+    <section id="learned" aria-label={RULES.learned}>
       <Card>
         <CardContent className="pt-6">
           <details className="group">
             <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2">
               <span>
-                <span className="text-base font-semibold text-dark dark:text-white">Learned from your history</span>
+                <span className="text-base font-semibold text-dark dark:text-white">{RULES.learned}</span>
                 <span className="ml-2 text-sm text-dark-5 dark:text-dark-6">· {learnedSummary(patterns)}</span>
               </span>
               <span className="text-xs font-medium text-primary">

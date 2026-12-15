@@ -1,6 +1,6 @@
 "use client";
 
-import { REVIEW, entryCount } from "@/lib/glossary";
+import { REVIEW, RULES, entryCount } from "@/lib/glossary";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, ChevronDown, GitBranch, Landmark, SlidersHorizontal, X } from "lucide-react";
@@ -238,7 +238,7 @@ export function ReviewClient({
           {queue.newRules?.length ? (
             <Card className="flex flex-col gap-1 p-4">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-dark dark:text-white">
-                <GitBranch className="size-4 text-primary" /> New rules from the assistant
+                <GitBranch className="size-4 text-primary" /> {RULES.newRules}
                 <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{queue.newRules.length}</span>
               </h3>
               <div className="divide-y divide-stroke dark:divide-stroke-dark">

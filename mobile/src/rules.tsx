@@ -1,3 +1,4 @@
+import { RULES } from "../../frontend/shared/glossary";
 import React, { useEffect, useState } from "react";
 import { RefreshControl, Switch, View } from "react-native";
 import { useApi, useResource } from "./api";
@@ -91,7 +92,7 @@ export function RulesSettingsScreen({ navigation }: any) {
         />
       }
     >
-      <Section title="Your instructions" action="Edit" onAction={() => navigation.navigate("Instructions")}>
+      <Section title={RULES.instructions} action="Edit" onAction={() => navigation.navigate("Instructions")}>
         <Group>
           {activeInstructions.slice(0, 3).map((instruction) => (
             <ListItem
@@ -116,7 +117,7 @@ export function RulesSettingsScreen({ navigation }: any) {
       </Section>
 
       <Section
-        title="Rules"
+        title={RULES.rules}
         hint="Facts that always hold, for statements, emails and assistant entries alike."
         action="Add"
         onAction={() => navigation.navigate("RuleEditor", {})}
@@ -178,13 +179,13 @@ export function RulesSettingsScreen({ navigation }: any) {
       <Group>
         <ListItem
           icon="bulb-outline"
-          title="Learned from your history"
+          title={RULES.learned}
           subtitle={patterns.data ? learnedSummary(patterns.data) : "Patterns picked up from entries you reviewed"}
           onPress={() => navigation.navigate("Patterns")}
         />
       </Group>
 
-      <Section title="AI provider">
+      <Section title={RULES.aiProvider}>
         <Group>
           <ListItem icon="chatbubbles-outline" title="AI connection" subtitle="Who classifies: Codex or OpenRouter" onPress={() => navigation.navigate("AIConnection")} />
         </Group>

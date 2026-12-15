@@ -51,7 +51,7 @@ export const STATEMENT = {
 /** An entry's type (its linkage, in the data): what it is besides its category. */
 export const ENTRY_TYPE = {
   field: "Type",
-  none: "Normal",
+  none: "None",
   internal: "Internal",
   reimbursement: "Reimbursement",
   reimbursed: "Reimbursed",

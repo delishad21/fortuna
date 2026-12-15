@@ -1,4 +1,5 @@
 "use client";
+import { ENTRY_TYPE } from "@/lib/glossary";
 
 import { useEffect, useMemo, useState } from "react";
 import { inTripPeriod } from "../../../shared/tripPeriod";
@@ -1800,7 +1801,7 @@ export function TripImportReviewClient({
                       >
                         {isReimbursement
                           ? "Unmark Reimbursement"
-                          : "Mark as Reimbursement"}
+                          : ENTRY_TYPE.markReimbursement}
                       </Button>
                     </div>
 

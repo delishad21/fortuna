@@ -1,3 +1,4 @@
+import { ENTRY_TYPE } from "@/lib/glossary";
 import { ArrowLeftRight, Receipt, Scissors, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
@@ -151,7 +152,7 @@ export function TransactionRowDetails({
                 >
                   {linkage?.type === "internal"
                     ? "Marked as Internal"
-                    : "Mark as Internal"}
+                    : ENTRY_TYPE.markInternal}
                 </Button>
 
                 {onSplitTransaction && (
@@ -186,7 +187,7 @@ export function TransactionRowDetails({
                 >
                   {linkage?.type === "reimbursement"
                     ? `Reimbursement (${linkedCount} linked)`
-                    : "Mark as Reimbursement"}
+                    : ENTRY_TYPE.markReimbursement}
                 </Button>
 
                 {onSelectReimbursedBy && canBeReimbursed && (

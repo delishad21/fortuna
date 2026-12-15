@@ -1,4 +1,4 @@
-import { EXPORT, PAGES, REVIEW } from "../../frontend/shared/glossary";
+import { ENTRY_TYPE, EXPORT, PAGES, REVIEW } from "../../frontend/shared/glossary";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -936,10 +936,10 @@ export function TransactionScreen({ navigation, route }: any) {
         </Sheet>
       </Section>
       {!income && kind === "none" && <ReimbursableSection transaction={t} onChanged={reload} />}
-      <Section title="Reconciliation"      >
+      <Section title={ENTRY_TYPE.field}>
         <Segmented
           values={income ? ["none", "internal", "reimbursement"] : ["none", "internal"]}
-          labels={{ none: "None", internal: "Internal", reimbursement: "Reimbursement" }}
+          labels={{ none: ENTRY_TYPE.none, internal: ENTRY_TYPE.internal, reimbursement: ENTRY_TYPE.reimbursement }}
           value={kind}
           onChange={(v) => setKind(v as LinkKind)}
         />
@@ -1061,7 +1061,7 @@ export function TransactionScreen({ navigation, route }: any) {
           }}
         >
           {!income && kind === "none" && <ReimbursableSection transaction={t} onChanged={reload} />}
-          {income && kind === "none" && <Button secondary title="Mark as Reimbursement" onPress={() => { setEditing(false); setKind("reimbursement"); }} />}
+          {income && kind === "none" && <Button secondary title={ENTRY_TYPE.markReimbursement} onPress={() => { setEditing(false); setKind("reimbursement"); }} />}
           {kind !== "none" && (
             <Txt muted size={12}>
               The category follows the {kind === "internal" ? "internal transfer" : "reimbursement"} link.

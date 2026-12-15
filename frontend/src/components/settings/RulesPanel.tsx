@@ -1,4 +1,5 @@
 "use client";
+import { RULES } from "@/lib/glossary";
 
 import { useState } from "react";
 import { GripVertical, Plus, WandSparkles } from "lucide-react";
@@ -376,14 +377,14 @@ export function RulesPanel({
   };
 
   return (
-    <section id="rules" aria-label="Rules">
+    <section id="rules" aria-label={RULES.rules}>
       <Card>
         <CardHeader>
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <WandSparkles className="h-6 w-6 shrink-0 text-primary" />
               <div className="min-w-0">
-                <CardTitle>Rules</CardTitle>
+                <CardTitle>{RULES.rules}</CardTitle>
                 <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">
                   Facts that always hold. They apply to statements, emails and assistant entries alike, before the AI
                   decides.

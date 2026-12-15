@@ -1,4 +1,4 @@
-import { REVIEW, entryCount } from "../../frontend/shared/glossary";
+import { REVIEW, RULES, entryCount } from "../../frontend/shared/glossary";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -144,7 +144,7 @@ function NewRules({ rules, onChanged }: { rules: PublicRule[]; onChanged: () => 
   const { call } = useApi();
   if (!rules.length) return null;
   return (
-    <Section title="New rules" hint="The assistant created these from entries it logged.">
+    <Section title={RULES.newRules} hint="The assistant created these from entries it logged.">
       <Group>
         {rules.map((rule) => (
           <ListItem

@@ -7,7 +7,7 @@ import { entryTypeLabel, waitingForReview, withCount } from "../../shared/glossa
 test("names an entry's type in plain words", () => {
   assert.equal(entryTypeLabel("internal"), "Internal");
   assert.equal(entryTypeLabel("reimbursed"), "Reimbursed");
-  assert.equal(entryTypeLabel(null), "Normal");
+  assert.equal(entryTypeLabel(null), "None");
   assert.equal(waitingForReview("$12.40"), "+$12.40 waiting for review");
   assert.equal(withCount("Staged", 2), "Staged (2)");
   assert.equal(withCount("Staged", 0), "Staged");

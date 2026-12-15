@@ -1,4 +1,5 @@
 "use client";
+import { RULES } from "@/lib/glossary";
 
 import { useEffect, useState } from "react";
 import { BookOpenText, Pencil, Plus } from "lucide-react";
@@ -201,7 +202,7 @@ export function InstructionsPanel({ accounts }: { accounts: Account[] }) {
             <div className="flex items-center gap-3 min-w-0">
               <BookOpenText className="h-6 w-6 shrink-0 text-primary" />
               <div className="min-w-0">
-                <CardTitle>Classification instructions</CardTitle>
+                <CardTitle>{RULES.instructions}</CardTitle>
                 <p className="text-sm text-dark-5 dark:text-dark-6 mt-1">
                   How you want things classified, in your words. Fortuna&apos;s chat and your other assistants all
                   follow these, each only where it applies.

@@ -1,4 +1,5 @@
 "use client";
+import { RULES } from "@/lib/glossary";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -196,7 +197,7 @@ export function ConnectionPanel() {
           id="ai-heading"
           className="text-xl font-semibold text-dark dark:text-white"
         >
-          AI connection
+          {RULES.aiProvider}
         </h2>
         <p className="mt-2 text-sm text-dark-5 dark:text-dark-6">
           Connect a provider for your Fortuna account. Messages and attached

@@ -1,4 +1,4 @@
-import { EMPTY, TABS, withCount } from "../../frontend/shared/glossary";
+import { EMPTY, ENTRY_TYPE, TABS, withCount } from "../../frontend/shared/glossary";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -1398,7 +1398,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
           {!!proposal.proposedLinkage && (
             <Txt size={13} muted>
               {proposal.proposedLinkage.type === "internal"
-                ? "Mark as an internal transfer"
+                ? ENTRY_TYPE.markInternal
                 : `Reimbursement for ${(proposal.proposedLinkage.reimbursesAllocations || []).length} expense(s)`}
             </Txt>
           )}
@@ -1411,10 +1411,10 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
         </Card>
       ))}
       {main && !closed && (
-        <Section title="Reconciliation">
+        <Section title={ENTRY_TYPE.field}>
           <Segmented
             values={income ? ["none", "internal", "reimbursement"] : ["none", "internal"]}
-            labels={{ none: "None", internal: "Internal", reimbursement: "Reimbursement" }}
+            labels={{ none: ENTRY_TYPE.none, internal: ENTRY_TYPE.internal, reimbursement: ENTRY_TYPE.reimbursement }}
             value={kind}
             onChange={(v) => void setKind(v)}
           />

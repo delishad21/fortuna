@@ -1,6 +1,6 @@
 "use client";
 
-import { REVIEW, STATEMENT } from "@/lib/glossary";
+import { ENTRY_TYPE, REVIEW, STATEMENT } from "@/lib/glossary";
 import { formatDay } from "@/lib/dates";
 import { useState } from "react";
 import {
@@ -410,19 +410,19 @@ export function TransactionCard({
                   {isInternal && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-gray-2 dark:bg-dark-3 text-dark-5 dark:text-dark-6">
                       <ArrowLeftRight className="w-3 h-3" />
-                      Internal
+                      {ENTRY_TYPE.internal}
                     </span>
                   )}
                   {isReimbursement && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-green/10 text-green dark:text-green-light">
                       <Receipt className="w-3 h-3" />
-                      Reimbursement
+                      {ENTRY_TYPE.reimbursement}
                     </span>
                   )}
                   {isReimbursed && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-green/10 text-green dark:text-green-light">
                       <Link2 className="w-3 h-3" />
-                      Reimbursed
+                      {ENTRY_TYPE.reimbursed}
                     </span>
                   )}
                 </div>
