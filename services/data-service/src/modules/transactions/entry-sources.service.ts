@@ -4,7 +4,7 @@ import { DATE_THRESHOLD_DAYS } from "../duplicates/duplicate-scoring";
 import { pickSource, scoreChannelPair, type ParsedExternalId, type SourceRow } from "../sources/sources";
 
 /**
- * Which source (Settings → Sources) an assistant entry came from, the report
+ * Which source (Settings › Accounts & cards) an assistant entry came from, the report
  * that ties its externalId to the transaction, and main/backup merging: when
  * a card's backup channel reports a purchase its main channel already
  * reported (or the other way round), the two become one transaction.
@@ -103,7 +103,7 @@ export async function resolveEntrySource(
     warnings: [
       fitting.length > 1
         ? `${fitting.length} sources fit ${sender}; send sourceId so Fortuna knows which`
-        : `No enabled source in Settings → Sources has ${sender}; the entry is saved without one`,
+        : `No enabled source in Settings › Accounts & cards has ${sender}; the entry is saved without one`,
     ],
   };
 }

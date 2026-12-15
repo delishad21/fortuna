@@ -459,7 +459,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     {
       title: "What to watch for entries",
       description:
-        "The enabled sources (Settings → Sources), grouped by kind: notification.packages is the app allowlist for the phone notification listener, email.senders (with each source's subjectPatterns) is what the mail job searches. Each source names its account or card, its identifiers (e.g. 'card ending 1234') and whether it is the card's main or backup channel. Never watch an app or sender that isn't listed. Needs transactions:write, transactions:review or accounts:read.",
+        "The enabled sources (Settings › Accounts & cards), grouped by kind: email.senders (with each source's subjectPatterns) is what the mail job searches. Each source names its account or card, its identifiers (e.g. 'card ending 1234') and whether it is the card's main or backup channel. Phone notifications are no longer read, so notification.packages stays empty. Never watch an app or sender that isn't listed. Needs transactions:write, transactions:review or accounts:read.",
       inputSchema: z.object({}),
     },
     async () => result(await dataServiceRequest("/api/agent/transactions/context/sources")),

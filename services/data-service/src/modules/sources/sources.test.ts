@@ -64,6 +64,12 @@ describe("source input", () => {
     assert.equal(SourceInputSchema.safeParse({ kind: "notification", senders: ["sg.com.transitlink"] }).success, false);
     assert.equal(SourceInputSchema.safeParse({ kind: "notification", accountId: "a", senders: [] }).success, false);
   });
+
+  it("no longer adds phone-notification sources", () => {
+    const result = SourceInputSchema.safeParse({ kind: "notification", accountId: "a", senders: ["sg.com.transitlink"] });
+    assert.equal(result.success, false);
+    assert.match(JSON.stringify(result.error?.issues), /no longer read/);
+  });
 });
 
 const source = (overrides: Partial<SourceRow>): SourceRow => ({
@@ -132,7 +138,7 @@ describe("watch list and suggestions", () => {
     assert.equal(list.email.externalId, "email:<Message-ID>");
   });
 
-  it("suggests PayLah emails and the SimplyGo app from imports, once, and never enabled", () => {
+  it("suggests PayLah emails from imports, once, never enabled, and never the SimplyGo app", () => {
     const accounts = [
       { id: "p", name: "Paylah", institution: null, archived: false, identifiers: ["8888880012044058"], parserIds: ["dbs_paylah_statement"], cards: [] },
       { id: "s", name: "SimplyGo (UOB Credit Card)", institution: null, archived: false, identifiers: ["SimplyGo"], parserIds: [], cards: [] },
@@ -141,13 +147,10 @@ describe("watch list and suggestions", () => {
     const suggestions = suggestSources(accounts, []);
     assert.deepEqual(
       suggestions.map((item) => [item.accountId, item.kind, item.senders[0]]),
-      [
-        ["p", "email", "paylah.alert@dbs.com"],
-        ["s", "notification", "sg.com.transitlink"],
-      ],
+      [["p", "email", "paylah.alert@dbs.com"]],
     );
     assert.ok(suggestions.every((item) => !("enabled" in item)));
     assert.deepEqual(suggestions[0].subjectPatterns, ["Transaction Alerts"]);
-    assert.equal(suggestSources(accounts, [{ accountId: "p", kind: "email", senders: ["paylah.alert@dbs.com"] }]).length, 1);
+    assert.equal(suggestSources(accounts, [{ accountId: "p", kind: "email", senders: ["paylah.alert@dbs.com"] }]).length, 0);
   });
 });

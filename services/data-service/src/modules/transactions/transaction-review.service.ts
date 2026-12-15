@@ -119,7 +119,7 @@ async function accountAudit(
  * Answers an account question: adds the card to an existing account, links
  * the identifier to one, or makes a new account, then books every open entry
  * asking the same question there and adds the entry source the message came
- * through (Settings → Sources), so the next message finds it by itself.
+ * through (Settings › Accounts & cards), so the next message finds it by itself.
  */
 async function applyAccountAnswer(userId: string, asked: EntryQuestion, option: string, actor: EntryActor) {
   const context = record(asked.context) as { last4?: string; identifier?: string; name?: string; newSender?: boolean };

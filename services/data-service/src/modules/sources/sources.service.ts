@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import {
+  NOTIFICATIONS_DROPPED,
   checkedSenders,
   suggestSources,
   watchList,
@@ -107,6 +108,9 @@ export async function updateSource(db: Db, userId: string, sourceId: string, inp
   const current = await db.transactionSource.findFirst({ where: { id: sourceId, userId } });
   if (!current) return fail(404, "Source not found");
   const kind = (input.kind ?? current.kind) as SourceKind;
+  // A notification source can be edited, turned off or deleted, never turned (back) on.
+  if (kind === "notification" && (input.enabled === true || (input.kind === "notification" && current.kind !== "notification")))
+    fail(400, NOTIFICATIONS_DROPPED);
   const senders = input.senders ?? current.senders;
   if (!senders.length) fail(400, kind === "email" ? "Give at least one sender address" : "Give at least one app package");
   const moved =

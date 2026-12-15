@@ -118,7 +118,7 @@ export const CreateEntrySchema = z
   .object({
     externalId: ExternalIdSchema,
     ...EntryFields,
-    /** The source (Settings → Sources) the message came from, from get_entry_sources. */
+    /** The source (Settings › Accounts & cards) the message came from, from get_entry_sources. */
     sourceId: z.string().trim().min(1).max(120).nullish(),
     /** An email's From address; finds the source when sourceId is left out. */
     sender: z.string().trim().min(1).max(320).nullish(),

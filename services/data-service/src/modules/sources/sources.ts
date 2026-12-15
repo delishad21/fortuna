@@ -3,14 +3,23 @@ import { scoreDuplicatePair, DUPLICATE_THRESHOLD, type DuplicateCandidate } from
 import { PAYLAH_ALERT_SENDER, PAYLAH_ALERT_SUBJECT } from "../imports/paylah-emails";
 
 /**
- * Sources: how an account's or one card's transactions reach the assistant.
- * A notification source names the bank app's Android package (twee's listener
- * allows it); an email source names the alert sender (Hermes's mail job
- * searches it). Like the PayLah email rules, the list lives in Fortuna and is
- * served to the assistant, so adding a bank is a settings change.
+ * Sources: how an account's or one card's transactions reach Fortuna. An
+ * email source names the alert sender Fortuna's email reader (and the
+ * assistant) reads. Like the PayLah email rules, the list lives in Fortuna and
+ * is served to the assistant, so adding a bank is a settings change.
+ *
+ * Phone-notification sources (the bank app's Android package, read by twee's
+ * listener) were dropped: notifications kept missing purchases, and SimplyGo
+ * is read from its own journey history. Existing ones were turned off and stay
+ * readable for the entries they reported, but no new one can be added or
+ * turned back on.
  */
 
 export const SOURCE_KINDS = ["notification", "email"] as const;
+/** The kinds a source can still be added as, or turned on as. */
+export const ACTIVE_SOURCE_KINDS = ["email"] as const satisfies readonly SourceKind[];
+export const NOTIFICATIONS_DROPPED =
+  "Phone notifications are no longer read. Add the bank's alert emails instead; SimplyGo journeys come from Settings › Connections.";
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const SOURCE_CHANNELS = ["main", "backup"] as const;
 export type SourceChannel = (typeof SOURCE_CHANNELS)[number];
@@ -114,6 +123,10 @@ export const SourceInputSchema = z
   .object({ kind: z.enum(SOURCE_KINDS), ...SourceFields })
   .strict()
   .superRefine((value, context) => {
+    if (value.kind === "notification") {
+      context.addIssue({ code: "custom", message: NOTIFICATIONS_DROPPED });
+      return;
+    }
     if (!value.accountId && !value.cardId)
       context.addIssue({ code: "custom", message: "Give the account (accountId) or the card (cardId)" });
     if (!value.senders?.length)
@@ -328,9 +341,9 @@ type SuggestionAccount = {
 
 /**
  * Sources that are obvious from what Fortuna already knows: PayLah alert
- * emails for the account PayLah statements import into, and the SimplyGo app
- * for the SimplyGo account. They are offered, never added or enabled by
- * themselves; one the user already has is left out.
+ * emails for the account PayLah statements import into. They are offered,
+ * never added or enabled by themselves; one the user already has is left out.
+ * (SimplyGo is no longer offered: the add-on reads its journey history.)
  */
 export function suggestSources(
   accounts: SuggestionAccount[],
@@ -363,25 +376,6 @@ export function suggestSources(
         why: account.parserIds.some((id) => id.startsWith("dbs_paylah"))
           ? "PayLah statements import into this account"
           : "The account is named PayLah",
-      });
-    const simplygo = account.parserIds.some((id) => id.startsWith("simplygo")) || named(account, /simply\s?go/i);
-    if (simplygo && !have(account.id, "notification", "sg.com.transitlink"))
-      suggestions.push({
-        key: `${account.id}:notification:sg.com.transitlink`,
-        accountId: account.id,
-        accountName: account.name,
-        cardId: account.cards.length === 1 ? account.cards[0].id : null,
-        kind: "notification",
-        name: "SimplyGo app",
-        senders: ["sg.com.transitlink"],
-        subjectPatterns: [],
-        textPatterns: [],
-        identifiers: account.cards.length === 1 ? [`ending ${account.cards[0].last4}`] : [],
-        channel: "main",
-        notes: "Fare notifications from the SimplyGo app; twee's listener already allows this package.",
-        why: account.parserIds.some((id) => id.startsWith("simplygo"))
-          ? "SimplyGo statements import into this account"
-          : "The account is named SimplyGo",
       });
   }
   return suggestions;

@@ -137,7 +137,7 @@ export type UnknownAccount = {
 
 /**
  * What Fortuna's own email reader knows about the message (email-ingest): the
- * sender and its bank, and whether any source in Settings › Sources has the
+ * sender and its bank, and whether any source in Settings › Accounts & cards has the
  * sender. It turns an unknown card, account or sender into a discovery
  * question ("New: UOB card ending 1234 from unialerts@uobgroup.com. Add it?").
  */

@@ -8,7 +8,7 @@ import type { TemplateSpecInput } from "./templates";
  *
  * Nothing here is the user's: no card numbers or accounts. Alerts that name
  * no card (PayLah, MariBank's repayment) are booked through the sender's
- * source in Settings → Sources.
+ * source in Settings › Accounts & cards.
  */
 
 export type SeedTemplate = { key: string; senders: string[]; spec: TemplateSpecInput };

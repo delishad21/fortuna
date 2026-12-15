@@ -21,7 +21,7 @@ const step = (tool: string, http: string) => ({ tool, http });
 export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
   return {
     appliesTo:
-      "Spending and income the assistant reads from emails, phone notifications or receipts as they happen. Month-end statement uploads are a separate workflow and reconcile these entries later.",
+      "Spending and income the assistant reads from emails or receipts as they happen. Month-end statement uploads are a separate workflow and reconcile these entries later.",
     scopes: {
       "transactions:write": "Write entries, and read the context below.",
       "transactions:review":
@@ -114,7 +114,7 @@ export function assistantEntryGuide(watching?: ReturnType<typeof watchList>) {
     },
     sources: {
       ...step("get_entry_sources", "GET /api/agent/transactions/context/sources"),
-      use: "What to watch, grouped by kind: notification.packages is the app allowlist for twee's notification listener; email.senders (with each source's subjectPatterns) is what the mail job searches. Each source names its account or card, its identifiers (e.g. 'card ending 1234') and whether it is the main or backup channel. Only enabled sources are listed; the user manages them in Settings → Sources. Never watch an app or sender that isn't listed.",
+      use: "What to watch, grouped by kind: email.senders (with each source's subjectPatterns) is what the mail job searches. Each source names its account or card, its identifiers (e.g. 'card ending 1234') and whether it is the main or backup channel. Only enabled sources are listed; the user manages them on each account's page in Settings › Accounts & cards. Phone notifications are no longer read, so notification.packages stays empty. Never watch an app or sender that isn't listed.",
       ...(watching ? { watching } : {}),
     },
     emailReader: {
