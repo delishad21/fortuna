@@ -28,6 +28,8 @@ import { TripRepository } from "../trips/trips.repository";
 import { knownAmountPatch, refreshEstimates, rowOriginal } from "../transactions/foreign-amounts";
 import {
   buildReconcilePlan,
+  isTransitRow,
+  JOURNEY_ID_PREFIXES,
   matchingWindow,
   statementPeriods,
   type ElsewhereHint,
@@ -62,6 +64,8 @@ const amount = (value: unknown) =>
   value === null || value === undefined || value === "" ? null : Number(value);
 const day = (value: unknown) =>
   value instanceof Date ? value.toISOString().slice(0, 10) : String(value || "").slice(0, 10);
+
+const isJourneyId = (externalId: string | null) => !!externalId && JOURNEY_ID_PREFIXES.some((prefix) => externalId.startsWith(prefix));
 
 export function readOverrides(value: unknown): ReconcileOverrides {
   const stored = record(value);
@@ -194,7 +198,29 @@ export async function loadReconcilePlan(
       ? db.transaction.findMany({ where: { userId, id: { in: manualIds } }, select: entrySelect })
       : [],
   ]);
+  // A SimplyGo statement's journeys may be booked to each card's own account (the SimplyGo add-on): they match too.
+  const transitAccounts = [...new Set(rows.filter((row) => row.selected && row.accountId && isTransitRow(row)).map((row) => row.accountId as string))];
+  const journeys = transitAccounts.length
+    ? await db.transaction.findMany({
+        where: {
+          userId,
+          reconciled: false,
+          accountId: { notIn: transitAccounts },
+          OR: JOURNEY_ID_PREFIXES.map((prefix) => ({ externalId: { startsWith: prefix } })),
+          AND: [
+            {
+              OR: windows
+                .filter((window) => transitAccounts.includes(window.accountId))
+                .map((window) => ({ date: { gte: new Date(`${window.from}T00:00:00Z`), lt: new Date(`${window.to}T00:00:00Z`) } })),
+            },
+          ],
+        },
+        select: entrySelect,
+        orderBy: [{ date: "asc" }, { id: "asc" }],
+      })
+    : [];
   const byId = new Map([...scoped, ...manual].map((row) => [row.id, toEntry(row)]));
+  for (const row of journeys) if (!byId.has(row.id)) byId.set(row.id, { ...toEntry(row), matchAccountId: transitAccounts[0] });
   const entries = [...byId.values()];
   if (!entries.length && !manualIds.length) return null;
 
@@ -377,6 +403,7 @@ export async function applyReconcilePlan(
         where: { userId, id: { in: ids } },
         select: {
           id: true,
+          externalId: true,
           reconciled: true,
           accountId: true,
           amountIn: true,
@@ -458,7 +485,7 @@ export async function applyReconcilePlan(
           : {}),
         ...(sameAmount ? {} : { amountIn: statementIn, amountOut: statementOut }),
         ...(sameCurrency ? {} : { currency: statementCurrency }),
-        ...(accountId && accountId !== entry.accountId
+        ...(accountId && accountId !== entry.accountId && !(isTransitRow(payload) && isJourneyId(entry.externalId))
           ? { accountId, accountIdentifier: String(payload.accountIdentifier || "").trim() || undefined }
           : {}),
         ...(foreign && "metadata" in foreign ? {} : { metadata: metadata as Prisma.InputJsonValue }),

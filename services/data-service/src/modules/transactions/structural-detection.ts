@@ -21,6 +21,12 @@ import type { StructuralResult } from "./entry-decision";
  *   payment received, match by amount within BILL_WINDOW days. Both sides are
  *   Internal.
  *
+ * - EZ-Link top-up: an EZ-Link card (a wallet account, institution EZ-Link,
+ *   as the SimplyGo add-on makes it) holds stored value. Money in on it that
+ *   says top-up, and a bank or PayLah charge naming EZ-Link (not a BUS/MRT
+ *   fare), match by amount within PAYLAH_WINDOW days. Both sides are Internal:
+ *   the journeys paid from the card are the spending.
+ *
  * Detection is symmetric: whichever side arrives second finds the first, and
  * the first side (an assistant entry no review has corrected) is updated too.
  */
@@ -37,6 +43,14 @@ const WALLET_LEG = /top[\s-]?up wallet|wallet top[\s-]?up|from my account|to my 
 const BILL_WORDS = /\bbill\b|card payment|credit card|payment to/i;
 /** Words a card account uses for a payment it received. */
 const PAYMENT_RECEIVED = /payment|thank you|received|giro|credit/i;
+/** An EZ-Link card's own account. */
+const EZLINK_ACCOUNT = /\bez[\s-]?link\b/i;
+/** A bank or PayLah charge that paid an EZ-Link top-up; a BUS/MRT fare isn't one. */
+const EZLINK_CHARGE = /\bez[\s-]?link\b|simply\s?go.{0,30}top[\s-]?up|transitlink.{0,30}top[\s-]?up/i;
+const FARE_LINE = /bus\s*\/\s*mrt|simplygo:/i;
+/** The EZ-Link card's side: money in that says top-up. */
+const EZLINK_TOP_UP = /top[\s-]?up|reload|add[\s-]?value/i;
+
 /** Words in account names that say nothing about which account it is. */
 const GENERIC = new Set(["card", "credit", "debit", "account", "bank", "savings", "current", "the", "and", "visa", "mastercard"]);
 
@@ -46,6 +60,7 @@ type AccountInfo = {
   type: string;
   institution: string | null;
   wallet: boolean;
+  ezlink: boolean;
   last4s: string[];
   nameWords: string[];
 };
@@ -88,6 +103,7 @@ async function loadAccounts(userId: string): Promise<AccountInfo[]> {
       type: account.type,
       institution: account.institution,
       wallet: isWallet(account),
+      ezlink: account.type !== "credit_card" && EZLINK_ACCOUNT.test(`${account.name} ${account.institution ?? ""}`),
       last4s: [...new Set([...account.cards.map((card) => card.last4), ...digits.map((value) => value.slice(-4))])],
       nameWords: `${account.name} ${account.institution ?? ""}`
         .toLowerCase()
@@ -221,6 +237,34 @@ async function detectPaylah(userId: string, entry: StructuralEntry, account: Acc
   };
 }
 
+async function detectEzlink(userId: string, entry: StructuralEntry, account: AccountInfo, accounts: AccountInfo[]) {
+  const cards = accounts.filter((item) => item.ezlink).map((item) => item.id);
+  if (!cards.length) return null;
+  if (account.ezlink) {
+    if (!entry.amountIn || !EZLINK_TOP_UP.test(entry.description)) return null;
+    const payers = accounts.filter((item) => !item.ezlink).map((item) => item.id);
+    const charge = (await candidates(userId, entry, payers, PAYLAH_WINDOW, "out")).find(
+      (row) => EZLINK_CHARGE.test(row.description) && !FARE_LINE.test(row.description),
+    );
+    return {
+      kind: "ezlink_topup" as const,
+      internal: true,
+      reason: "EZ-Link top-up: money moved into the card",
+      counterpartId: charge?.id ?? null,
+      counterpartToMark: charge && markable(charge) ? { id: charge.id, reason: "EZ-Link top-up: money moved into the card" } : null,
+    };
+  }
+  if (!entry.amountOut || !EZLINK_CHARGE.test(entry.description) || FARE_LINE.test(entry.description)) return null;
+  const topUp = (await candidates(userId, entry, cards, PAYLAH_WINDOW, "in")).find((row) => EZLINK_TOP_UP.test(row.description));
+  return {
+    kind: "ezlink_topup" as const,
+    internal: true,
+    reason: "EZ-Link top-up: money moved into the card",
+    counterpartId: topUp?.id ?? null,
+    counterpartToMark: topUp && markable(topUp) ? { id: topUp.id, reason: "EZ-Link top-up: money moved into the card" } : null,
+  };
+}
+
 /** The card accounts a bank alert's text names, by card digits or a distinctive name word. */
 function namedCardAccounts(description: string, cards: AccountInfo[]) {
   const text = description.toLowerCase();
@@ -274,10 +318,16 @@ async function detectBillPayment(userId: string, entry: StructuralEntry, account
 /** Structural detection for one entry; null when it isn't one side of a known pair. */
 export async function detectStructural(userId: string, entry: StructuralEntry): Promise<StructuralMatch | null> {
   if (!entry.accountId || !(amountOf(entry) > 0)) return null;
+  // A SimplyGo journey is a fare, never a transfer (an account named SimplyGo would otherwise read as its card's bill).
+  if (/^simplygo:/i.test(entry.description.trim())) return null;
   const accounts = await loadAccounts(userId);
   const account = accounts.find((item) => item.id === entry.accountId);
   if (!account) return null;
-  return (await detectPaylah(userId, entry, account, accounts)) ?? (await detectBillPayment(userId, entry, account, accounts));
+  return (
+    (await detectEzlink(userId, entry, account, accounts)) ??
+    (await detectPaylah(userId, entry, account, accounts)) ??
+    (await detectBillPayment(userId, entry, account, accounts))
+  );
 }
 
 /**

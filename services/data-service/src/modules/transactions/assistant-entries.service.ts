@@ -1420,7 +1420,7 @@ export const AssistantEntries = {
         dateParts = { ...parsed, time };
       }
       const resolved =
-        input.account !== undefined || input.accountName != null || input.card?.last4
+        input.account !== undefined || input.accountName != null || input.card?.last4 || input.card?.id
           ? await resolveAccount(userId, { ...input, externalId: existing.externalId })
           : null;
 

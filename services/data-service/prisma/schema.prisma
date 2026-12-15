@@ -94,6 +94,10 @@ model User {
   emailIngestState EmailIngestState?
   emailTemplates EmailTemplate[]
   emailMessages EmailMessage[]
+  simplygoConnection SimplyGoConnection?
+  simplygoCards SimplyGoCard[]
+  simplygoLegs SimplyGoLeg[]
+  simplygoEntries SimplyGoEntry[]
   chatConversations ChatConversation[]
   classificationInstructions ClassificationInstruction[]
   reimbursementLinks ReimbursementLink[]
@@ -1504,4 +1508,130 @@ model EmailMessage {
   @@index([userId, createdAt])
   @@index([userId, status])
   @@map("email_messages")
+}
+
+/// The SimplyGo add-on (modules/simplygo): one per user, off until they switch it on.
+/// The password and the session are sealed (chat/credentials.ts) and never returned or logged.
+model SimplyGoConnection {
+  id             String    @id @default(cuid())
+  userId         String    @unique @map("user_id")
+  /// The add-on switch (Settings › SimplyGo).
+  enabled        Boolean   @default(false)
+  /// The kill switch: nothing is asked of SimplyGo while it's on.
+  stopped        Boolean   @default(false)
+  email          String?
+  /// The sealed password (purpose simplygo-password).
+  secret         Json?
+  /// The sealed session: access and refresh tokens and the account's client id (purpose simplygo-session).
+  session        Json?
+  /// The "device" Fortuna signs in as, the same every time, so SimplyGo asks for a code once.
+  deviceId       String    @map("device_id")
+  /// A one-time code is waited for: { since, until, tries, sent, clientId }.
+  otp            Json?
+  /// Stopped by a failure: { reason, message, at, until }.
+  pause          Json?
+  errors         Int       @default(0)
+  notBefore      DateTime? @map("not_before")
+  nextRunAt      DateTime? @map("next_run_at")
+  cardsAt        DateTime? @map("cards_at")
+  lastCheckAt    DateTime? @map("last_check_at")
+  lastSuccessAt  DateTime? @map("last_success_at")
+  /// { at, message, said?, shape? }: what SimplyGo said and the answer's shape (keys and types, never values).
+  lastError      Json?     @map("last_error")
+  /// Counts of the last run.
+  lastRun        Json?     @map("last_run")
+  /// Asked "Mark BUS/MRT charges from linked cards as Internal?", and the answer.
+  busMrtPrompted Boolean   @default(false) @map("bus_mrt_prompted")
+  busMrtInternal Boolean   @default(false) @map("bus_mrt_internal")
+  enabledAt      DateTime? @map("enabled_at")
+  leaseUntil     DateTime? @map("lease_until")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("simplygo_connections")
+}
+
+/// A card on the user's SimplyGo account, and the Fortuna account or card its journeys are booked to.
+model SimplyGoCard {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  /// What its history is asked by: an EZ-Link card's CAN, a bank card's LTA token.
+  ref        String
+  /// abt (SimplyGo EZ-Link, stored value) | emv (credit or debit card)
+  kind       String
+  maskedPan  String?   @map("masked_pan")
+  last4      String?   @db.VarChar(4)
+  /// What the app sends back for an EZ-Link card's history: { created, lastTxn, tokenized }.
+  dates      Json?
+  accountId  String?   @map("account_id")
+  cardId     String?   @map("card_id")
+  /// Not read, and its journeys not written.
+  excluded   Boolean   @default(false)
+  /// Still on the SimplyGo account at the last card list.
+  present    Boolean   @default(true)
+  seenAt     DateTime  @default(now()) @map("seen_at")
+  linkedAt   DateTime? @map("linked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, ref])
+  @@map("simplygo_cards")
+}
+
+/// A leg read from SimplyGo's journey history, kept 60 days so journeys can be grouped again and a card linked later is filled.
+model SimplyGoLeg {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  /// historyKeyOf: a hash of what the leg says, the same in every read (twee's too).
+  key       String
+  cardRef   String    @map("card_ref")
+  /// The day (Singapore) it ended, yyyy-mm-dd.
+  day       String
+  start     DateTime?
+  end       DateTime?
+  mode      String
+  line      String?
+  fromStop  String    @map("from_stop")
+  toStop    String    @map("to_stop")
+  fareCents Int       @map("fare_cents")
+  /// { can, maskedPan } as the history names the card.
+  card      Json
+  /// leg | topup
+  kind      String    @default("leg")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId, day])
+  @@map("simplygo_legs")
+}
+
+/// What was written to the ledger for a journey (or an EZ-Link top-up): its externalId, so it's written again only when it changes.
+model SimplyGoEntry {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  /// The first leg's key (a top-up's own key).
+  firstLegKey   String   @map("first_leg_key")
+  /// simplygo:history:<key>, or the notif: id of the entry twee wrote for the same journey.
+  externalId    String   @map("external_id")
+  transactionId String?  @map("transaction_id")
+  /// journey | topup
+  kind          String   @default("journey")
+  hash          String
+  day           String
+  /// created | updated | unchanged | adopted | skipped
+  status        String
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, firstLegKey])
+  @@index([userId, externalId])
+  @@map("simplygo_entries")
 }

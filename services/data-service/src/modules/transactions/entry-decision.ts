@@ -25,7 +25,7 @@ import type { AssistantDecision, ClassificationDecision, EntryQuestion } from ".
  */
 
 export type StructuralResult = {
-  kind: "paylah_transfer" | "card_bill_payment";
+  kind: "paylah_transfer" | "card_bill_payment" | "ezlink_topup";
   /** This entry is the internal leg (the other side may be the real transaction). */
   internal: boolean;
   reason: string;

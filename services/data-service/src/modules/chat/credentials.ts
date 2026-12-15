@@ -14,7 +14,7 @@ function encryptionKey(version: string) {
   return key;
 }
 /** What a sealed secret is for; a secret sealed for one purpose cannot be opened as another. */
-export type CredentialPurpose = "openrouter" | "gmail-imap";
+export type CredentialPurpose = "openrouter" | "gmail-imap" | "simplygo-password" | "simplygo-session";
 const aad = (userId: string, version: string, purpose: CredentialPurpose) =>
   Buffer.from(JSON.stringify(["fortuna", purpose, userId, version]));
 export function sealCredential(

@@ -80,7 +80,7 @@ export interface EntryClassification {
   instructionPending?: string[];
   suggestedCategory?: string;
   /** A transfer between two of the user's own accounts, found in code. */
-  structural?: { kind: "paylah_transfer" | "card_bill_payment"; counterpartId: string | null; reason: string };
+  structural?: { kind: "paylah_transfer" | "card_bill_payment" | "ezlink_topup"; counterpartId: string | null; reason: string };
   /** A rule and the assistant disagreed on the category; the rule won. */
   conflict?: { ruleId: string; rule: string; assistant: string };
   assistant?: AssistantDecision;

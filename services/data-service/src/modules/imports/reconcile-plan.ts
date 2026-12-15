@@ -61,7 +61,21 @@ export type ReconcileEntry = {
   sgdAmountStatus?: string | null;
   /** False when a statement has confirmed it since it was picked: it can't be matched any more. */
   available?: boolean;
+  /**
+   * A SimplyGo journey booked to its card's own account, matched against a
+   * SimplyGo transit statement's account as if it were on it: it pairs with
+   * the statement's rows, stays on its account, and is never a leftover there.
+   */
+  matchAccountId?: string | null;
 };
+
+/** A row of SimplyGo's monthly Transit Statement (file-parser's simplygo_transit_parser). */
+export const isTransitRow = (row: { metadata?: unknown }) =>
+  (row.metadata as { statement?: unknown } | null | undefined)?.statement === "SimplyGo Transit Statement";
+/** The externalIds SimplyGo journeys are written under: Fortuna's add-on and twee's (history and notification ids). */
+export const JOURNEY_ID_PREFIXES = ["simplygo:history:", "notif:sg.com.transitlink:"] as const;
+const borrowed = (entry: ReconcileEntry) => !!entry.matchAccountId && entry.matchAccountId !== entry.accountId;
+const homeOf = (entry: ReconcileEntry) => entry.matchAccountId ?? entry.accountId;
 
 export type LeftoverAction = "keep" | "delete" | "move";
 
@@ -279,7 +293,8 @@ export function buildReconcilePlan(input: {
   const entriesById = new Map(input.entries.map((entry) => [entry.id, entry]));
 
   const inWindow = (entry: ReconcileEntry) => {
-    const period = entry.accountId ? periods.get(entry.accountId) : undefined;
+    const home = homeOf(entry);
+    const period = home ? periods.get(home) : undefined;
     if (!period) return false;
     const window = matchingWindow(period);
     return day(entry.date) >= window.from && day(entry.date) < window.to;
@@ -346,7 +361,7 @@ export function buildReconcilePlan(input: {
       warnings.push(
         `The statement shows ${amountText(row)}, the entry ${amountText(entry)}; the statement amount is saved and the logged one kept in its details.`,
       );
-    if (entry.accountId !== row.accountId)
+    if (homeOf(entry) !== row.accountId)
       warnings.push(`Logged on ${accountName(entry.accountId)}; it moves to this statement's account.`);
     claimedEntries.add(id);
     claimedRows.add(row.rowId);
@@ -370,7 +385,7 @@ export function buildReconcilePlan(input: {
   for (const row of selected) {
     if (claimedRows.has(row.rowId) || row.rowId in rowOverrides || !row.accountId) continue;
     for (const entry of scoped) {
-      if (claimedEntries.has(entry.id) || entry.accountId !== row.accountId) continue;
+      if (claimedEntries.has(entry.id) || homeOf(entry) !== row.accountId) continue;
       const score = scoreReconcilePair(rowSide(row), entrySide(entry));
       if (score) pairs.push({ row, entry, score });
     }
@@ -428,7 +443,7 @@ export function buildReconcilePlan(input: {
 
   // Entries dated in the days before the statement's first row are only left
   // over with a specific reason: otherwise they belong to the previous statement.
-  const leftovers: ReconcileLeftover[] = unmatchedEntries.map((entry) => {
+  const leftovers: ReconcileLeftover[] = unmatchedEntries.filter((entry) => !borrowed(entry)).map((entry) => {
     const reasons: LeftoverReason[] = [];
     const period = periods.get(entry.accountId as string)!;
     let suggestedAction: ReconcileLeftover["suggestedAction"] = "keep";

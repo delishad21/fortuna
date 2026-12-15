@@ -159,7 +159,7 @@ export type ClassificationDecision = {
   ruleName?: string;
   patternId?: string;
   /** Structural detection: what kind of pair, and the other side. */
-  structural?: { kind: "paylah_transfer" | "card_bill_payment"; counterpartId: string | null; reason: string };
+  structural?: { kind: "paylah_transfer" | "card_bill_payment" | "ezlink_topup"; counterpartId: string | null; reason: string };
   /** The assistant's decision as sent, kept even when a rule decided. */
   assistant?: AssistantDecision;
   /** The category the assistant suggested (the older suggestedCategory field). */
