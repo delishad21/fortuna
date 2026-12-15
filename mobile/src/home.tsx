@@ -1,14 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useApi, useResource } from "./api";
+import { useResource } from "./api";
 import { SpentForOthers } from "./reimbursables";
 import {
   BRAND,
   Button,
   Card,
   Choice,
-  Chips,
   DateField,
   Empty,
   fmtDate,
@@ -31,7 +30,6 @@ import {
   State,
   styles,
   tap,
-  toast,
   TransactionRow,
   Txt,
   useTheme,
@@ -167,37 +165,6 @@ function ImportSummaryCard({ item, onPress }: any) {
   );
 }
 export { ImportSummaryCard };
-function CategorizeRow({ item, categories, onDone, navigation }: any) {
-  const { call } = useApi();
-  return (
-    <View style={{ paddingHorizontal: 12, paddingBottom: 10 }}>
-      <TransactionRow
-        item={item}
-        leading={<TransactionThumb item={item} />}
-        onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
-      />
-      <Choice
-        compact
-        label="Set category"
-        value={null}
-        options={categories.map((c: any) => ({
-          label: c.name,
-          value: c.id,
-          color: c.color,
-        }))}
-        onChange={(categoryId) =>
-          void call("updateTransaction", item.id, { categoryId })
-            .then(() => {
-              toast("Category saved");
-              onDone();
-            })
-            .catch(notice)
-        }
-      />
-    </View>
-  );
-}
-/** Up to `radius` items either side of `index`, shifted to stay in range. */
 const around = <T,>(items: T[], index: number, radius: number) => {
   const size = Math.min(items.length, radius * 2 + 1);
   const start = Math.min(Math.max(index - radius, 0), Math.max(items.length - size, 0));
@@ -377,77 +344,64 @@ function WorkflowPrompt() {
   );
 }
 
-/** Today, this week, the month so far and where it is heading. */
-function DailyView({ data, currency, navigation, onShowReview }: any) {
+/** "+$X waiting for review" under a figure, when anything is waiting. */
+function WaitingLine({ waiting, currency, short, onPress }: any) {
+  if (!waiting?.count) return null;
+  return (
+    <Txt size={12} tone="purple" onPress={onPress}>
+      +{money(waiting.amountOut ?? 0, currency)} waiting{short ? "" : " for review"}
+    </Txt>
+  );
+}
+
+/** One banner for everything waiting for review, at the top of the dashboard. */
+function ReviewBanner({ attention, navigation }: any) {
+  if (!attention?.toReview) return null;
+  const sgd = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
+  const accounts = attention.autoCreatedAccounts?.length || 0;
+  const details = [
+    accounts > 0 && plural(accounts, "new account"),
+    sgd.missing > 0 && `${sgd.missing} without an SGD amount`,
+    sgd.missing === 0 && sgd.estimated > 0 && `${sgd.estimated} estimated SGD`,
+  ].filter(Boolean);
+  return (
+    <Group>
+      <ListItem
+        icon="checkmark-done-outline"
+        tone="amber"
+        title={`${attention.toReview} waiting for review`}
+        subtitle={details.length ? details.join(" · ") : undefined}
+        chevron
+        onPress={() => navigation.navigate("Review")}
+      />
+    </Group>
+  );
+}
+
+/**
+ * Today, this week and the month so far, from reviewed entries only; what's
+ * still to review is shown next to each figure.
+ */
+function DailyView({ data, currency, navigation }: any) {
   const { colors } = useTheme();
   const m = data.monthToDate;
   const attention = data.attention;
   const previous = m.previous;
+  const waiting = m.waiting;
+  const openReview = () => navigation.navigate("Review");
   const sameDayLabel = `vs ${fmtDate(previous.sameDay, false)}`;
-  const projectionChange = m.projected != null && previous.hasData ? m.projected - previous.spentTotal : null;
   const categories = (m.categories || []) as any[];
   const unreconciled = attention.unreconciledPastMonths;
   const notOnStatement = attention.notOnStatement ?? { count: 0, groups: [] };
   const overdue = attention.overdueStatements ?? [];
-  const sgdAmounts = attention.sgdAmounts ?? { missing: 0, estimated: 0 };
   const monthStart = `${m.month}-01`;
   const dayBefore = (() => {
     const d = new Date(`${monthStart}T12:00:00`);
     d.setDate(d.getDate() - 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   })();
+  // Statement items only; everything to review is in the banner.
   const items = [
-    attention.toReview > 0 && (
-      <ListItem
-        key="review"
-        icon="checkmark-done-outline"
-        tone="amber"
-        title="To review"
-        subtitle="Entries the assistant logged, waiting for a check"
-        value={String(attention.toReview)}
-        chevron
-        onPress={() => navigation.navigate("Review")}
-      />
-    ),
-    sgdAmounts.missing + sgdAmounts.estimated > 0 && (
-      <ListItem
-        key="sgd-amounts"
-        icon="cash-outline"
-        tone="amber"
-        title={sgdAmounts.missing > 0 ? "Without an SGD amount" : "Estimated SGD amounts"}
-        subtitle={
-          sgdAmounts.missing > 0
-            ? `Foreign purchases not counted yet${sgdAmounts.estimated ? ` · ${sgdAmounts.estimated} more estimated` : ""}`
-            : "Confirm them from the bank's app, or the statement fills them in"
-        }
-        value={String(sgdAmounts.missing > 0 ? sgdAmounts.missing : sgdAmounts.estimated)}
-        chevron
-        onPress={() => navigation.navigate("Review")}
-      />
-    ),
-    attention.autoCreatedAccounts.length > 0 && (
-      <ListItem
-        key="accounts"
-        icon="card-outline"
-        tone="amber"
-        title="Accounts to confirm"
-        subtitle={attention.autoCreatedAccounts.map((a: any) => a.name).join(", ")}
-        value={String(attention.autoCreatedAccounts.length)}
-        chevron
-        onPress={() => navigation.navigate("Review")}
-      />
-    ),
-    attention.uncategorizedCount > 0 && (
-      <ListItem
-        key="uncategorized"
-        icon="pricetag-outline"
-        tone="amber"
-        title="Without a category"
-        value={String(attention.uncategorizedCount)}
-        chevron
-        onPress={onShowReview}
-      />
-    ),
     notOnStatement.count > 0 && (
       <ListItem
         key="not-on-statement"
@@ -505,8 +459,18 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
   return (
     <>
       <StatGrid>
-        <Stat label="Today" tone="red" value={money(m.todaySpent, currency)} detail={fmtDate(m.today, false)} />
-        <Stat label="This week" tone="red" value={money(m.weekSpent, currency)} detail={`Since ${fmtDate(m.weekStart, false)}`} />
+        <Stat
+          label="Today"
+          tone="red"
+          value={money(m.todaySpent, currency)}
+          detail={`${fmtDate(m.today, false)}${waiting?.today?.count ? `\n+${money(waiting.today.amountOut, currency)} waiting` : ""}`}
+        />
+        <Stat
+          label="This week"
+          tone="red"
+          value={money(m.weekSpent, currency)}
+          detail={`Since ${fmtDate(m.weekStart, false)}${waiting?.week?.count ? `\n+${money(waiting.week.amountOut, currency)} waiting` : ""}`}
+        />
       </StatGrid>
       <Card style={{ gap: 6 }}>
         <Txt muted bold size={13}>
@@ -515,38 +479,18 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
         <Txt mono size={30} tone="red" numberOfLines={1} adjustsFontSizeToFit>
           {money(m.spent, currency)}
         </Txt>
+        <WaitingLine waiting={waiting} currency={currency} onPress={openReview} />
         <Txt size={13} tone={previous.hasData ? changeTone(m.change) : undefined} muted={!previous.hasData}>
           {previous.hasData
             ? `${changeText(m.change, previous.spentSameDay, currency)} ${sameDayLabel} (${money(previous.spentSameDay, currency)})`
             : "Nothing last month to compare"}
         </Txt>
-        <View style={{ height: 1, backgroundColor: colors.line, marginVertical: 6 }} />
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Txt muted size={12}>
-              Projected month-end
-            </Txt>
-            <Txt mono size={16} numberOfLines={1} adjustsFontSizeToFit>
-              {m.projected != null ? money(m.projected, currency) : "–"}
-            </Txt>
-            {projectionChange != null && (
-              <Txt size={12} tone={changeTone(projectionChange)}>
-                {changeText(projectionChange, previous.spentTotal, currency)} vs {fmtMonth(previous.month, true)}
-              </Txt>
-            )}
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Txt muted size={12}>
-              Income so far
-            </Txt>
-            <Txt mono size={16} tone="green" numberOfLines={1} adjustsFontSizeToFit>
-              {money(m.income, currency)}
-            </Txt>
-          </View>
-        </View>
+        <Txt muted size={13}>
+          Income so far {money(m.income, currency)}
+        </Txt>
       </Card>
       {items.length > 0 && (
-        <Section title="Needs attention">
+        <Section title="Statements">
           <Group>{items}</Group>
         </Section>
       )}
@@ -584,36 +528,65 @@ function DailyView({ data, currency, navigation, onShowReview }: any) {
                 </Txt>
               </View>
             ))}
+            {categories.length > 8 && (
+              <Txt muted size={12} onPress={() => navigation.navigate("Analytics")}>
+                {categories.length - 8} more in Analytics
+              </Txt>
+            )}
           </Card>
         </Section>
       )}
       <Section title="Latest" action="See all" onAction={() => navigation.navigate("Transactions")}>
-        <Card style={{ paddingVertical: 6, gap: 0 }}>
-          {data.recent.length === 0 && <Empty title="No entries yet" />}
-          {data.recent.map((item: any) => (
-            <TransactionRow
-              key={item.id}
-              item={{
-                ...item,
-                amountIn: item.originalAmountIn ?? item.amountIn,
-                amountOut: item.originalAmountOut ?? item.amountOut,
-                accountColor: item.account?.color,
-                accountLabel: item.card ? cardDisplay(item.card) : item.account?.name,
-              }}
-              leading={<TransactionThumb item={item} />}
-              showDate
-              onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
-            />
-          ))}
-        </Card>
+        <Group>
+          {data.recent.length === 0 && <Empty title="No reviewed entries yet" />}
+          {data.recent.slice(0, 8).map((item: any) => {
+            const amountIn = Number(item.originalAmountIn ?? item.amountIn) || 0;
+            const amountOut = Number(item.originalAmountOut ?? item.amountOut) || 0;
+            return (
+              <ListItem
+                key={item.id}
+                title={item.label || item.description}
+                subtitle={[fmtDate(item.date, false), item.category?.name || "Uncategorized", item.card ? cardDisplay(item.card) : item.account?.name]
+                  .filter(Boolean)
+                  .join(" · ")}
+                value={amountIn > 0 ? `+${money(amountIn, currency)}` : `-${money(amountOut, currency)}`}
+                valueTone={amountIn > 0 ? "green" : undefined}
+                onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
+              />
+            );
+          })}
+        </Group>
       </Section>
     </>
   );
 }
 
+/** Reimbursements has its own screen; the dashboard shows what's owed and opens it. */
+function ReimbursementsRow({ navigation, currency }: any) {
+  const data = useResource("getOutstandingReimbursements");
+  const totals = data.data?.totals;
+  return (
+    <Group>
+      <ListItem
+        icon="cash-outline"
+        title="Reimbursements"
+        subtitle={
+          totals
+            ? totals.owed > 0
+              ? `${money(totals.owed, currency)} owed to you`
+              : "Nothing owed to you"
+            : undefined
+        }
+        chevron
+        onPress={() => navigation.navigate("Reimbursements")}
+      />
+    </Group>
+  );
+}
+
 const HOME_TABS = {
-  daily: ["month", "statement", "review"],
-  statements: ["statement", "month", "review"],
+  daily: ["month", "statement"],
+  statements: ["statement", "month"],
 } as const;
 
 export function HomeScreen({ navigation }: any) {
@@ -622,15 +595,13 @@ export function HomeScreen({ navigation }: any) {
   const [chosenTab, setTab] = useState<string | null>(null);
   // Daily trackers open on the month so far, statement uploaders on the last full month.
   const tab = chosenTab ?? HOME_TABS[workflow.mode][0];
-  const [uncategorizedShown, setUncategorizedShown] = useState(8);
   const todayKey = localToday();
   const overview = useResource("getDashboardOverview", month, todayKey);
   const daily = useResource("getDailyOverview", todayKey);
   const review = useResource("getDashboardReview");
   const user = useResource("getCurrentUser");
-  const categories = useResource("getCategories", { scope: "main" });
   const accountColors = useAccountColors();
-  const resource = tab === "statement" ? overview : tab === "month" ? daily : review;
+  const resource = tab === "statement" ? overview : daily;
   const o = overview.data;
   const d = daily.data;
   const uploadMonth = o?.latestStatementMonth ? nextMonth(o.latestStatementMonth) : null;
@@ -638,8 +609,6 @@ export function HomeScreen({ navigation }: any) {
   const r = review.data;
   const currency = user.data?.baseCurrency || "SGD";
   const { colors } = useTheme();
-  const reviewCount =
-    (r?.dataHealth?.uncategorizedCount || 0) + (r?.stagedImports?.length || 0);
   const openTransaction = (item: any) => navigation.navigate("Transaction", { id: item.id, item });
 
   const months: string[] = (o?.importedMonths || []).map((m: any) => m.month);
@@ -657,6 +626,7 @@ export function HomeScreen({ navigation }: any) {
           refreshing={resource.loading && !!resource.data}
           onRefresh={() => {
             void resource.reload();
+            if (resource !== daily) void daily.reload();
             void user.reload();
             void workflow.reload();
           }}
@@ -668,12 +638,12 @@ export function HomeScreen({ navigation }: any) {
         labels={{
           month: "This month",
           statement: workflow.mode === "daily" ? "Statements" : "Overview",
-          review: reviewCount ? `Review (${reviewCount})` : "Review",
         }}
         value={tab}
         onChange={setTab}
       />
       <WorkflowPrompt />
+      <ReviewBanner attention={d?.attention} navigation={navigation} />
       <State {...resource} />
       {tab === "month" && d && !d.hasTransactions && (
         <Card>
@@ -689,7 +659,7 @@ export function HomeScreen({ navigation }: any) {
         </Card>
       )}
       {tab === "month" && d?.hasTransactions && (
-        <DailyView data={d} currency={d.monthToDate.currency || currency} navigation={navigation} onShowReview={() => setTab("review")} />
+        <DailyView data={d} currency={d.monthToDate.currency || currency} navigation={navigation} />
       )}
       {tab === "statement" && o && !o.hasTransactions && (
         <Card>
@@ -791,120 +761,29 @@ export function HomeScreen({ navigation }: any) {
           )}
         </>
       )}
-      {tab === "review" && r && (
-        <>
-          <Card style={{ gap: 8 }}>
-            <View style={styles.between}>
-              <Txt bold size={16}>
-                Categorised
-              </Txt>
-              <Txt mono size={22} tone={r.dataHealth.categorizedPercent >= 90 ? "green" : "amber"}>
-                {r.dataHealth.categorizedPercent}%
-              </Txt>
-            </View>
-            <Progress
-              value={r.dataHealth.categorizedPercent / 100}
-              color={r.dataHealth.categorizedPercent >= 90 ? undefined : "#F59E0B"}
-            />
-            <Txt muted size={13}>
-              {r.dataHealth.uncategorizedCount} of {r.dataHealth.transactionCount} without a category ·{" "}
-              {r.dataHealth.ruleCount} import rules
-            </Txt>
-          </Card>
-
-          {(r.stagedImports || []).length > 0 && (
-            <Section title="Waiting to commit">
-              <Group>
-                {r.stagedImports.map((draft: any) => (
-                  <ListItem
-                    key={draft.id}
-                    icon="layers-outline"
-                    title={draft.filename}
-                    subtitle={`${draft.rowCount} rows · staged ${fmtDate(draft.updatedAt, false)}`}
-                    chevron
-                    onPress={() => navigation.navigate("Draft", { ids: [draft.id] })}
-                  />
-                ))}
-              </Group>
-            </Section>
-          )}
-
-          <Section title={`Without a category${r.dataHealth.uncategorizedCount ? ` (${r.dataHealth.uncategorizedCount})` : ""}`}>
-            <Card style={{ padding: 0, gap: 0, paddingTop: 6 }}>
-              {r.reviewQueue.uncategorized.length === 0 && (
-                <Empty icon="checkmark-done-outline" title="Everything has a category" />
-              )}
-              {r.reviewQueue.uncategorized.slice(0, uncategorizedShown).map((item: any) => (
-                <CategorizeRow
-                  key={item.id}
-                  item={item}
-                  categories={categories.data || []}
-                  navigation={navigation}
-                  onDone={review.reload}
-                />
-              ))}
-              {r.reviewQueue.uncategorized.length > uncategorizedShown && (
-                <View style={{ padding: 12, paddingTop: 0 }}>
-                  <Button
-                    title={`Show more (${r.reviewQueue.uncategorized.length - uncategorizedShown})`}
-                    secondary
-                    compact
-                    onPress={() => setUncategorizedShown((n) => n + 10)}
-                  />
-                </View>
-              )}
-            </Card>
-          </Section>
-
-          {missing.length > 0 && (
-            <Section title="Possibly missing statements" hint="Months with no transactions after an account's first statement.">
-              <Group>
-                {missing.map((account: any) => (
-                  <ListItem
-                    key={account.label}
-                    color={account.color}
-                    title={account.label}
-                    subtitle={account.missingMonths.map((m: string) => fmtMonth(m, true)).join(", ")}
-                    onPress={() => navigation.navigate("Import")}
-                  />
-                ))}
-              </Group>
-            </Section>
-          )}
-
-          {r.reviewQueue.newMerchants.length > 0 && (
-            <Section title={`New in ${fmtMonth(r.reviewQueue.newMerchantsMonth || selected, true)}`}>
-              <Group>
-                {r.reviewQueue.newMerchants.slice(0, 5).map((m: any) => (
-                  <ListItem
-                    key={m.key}
-                    icon="storefront-outline"
-                    title={m.name}
-                    subtitle={m.transactionCount ? `${m.transactionCount} transaction${m.transactionCount === 1 ? "" : "s"}` : undefined}
-                    value={m.totalOut ? `-${money(m.totalOut, currency)}` : undefined}
-                    valueTone="red"
-                    onPress={() => navigation.navigate("Transactions", { search: m.name })}
-                  />
-                ))}
-              </Group>
-            </Section>
-          )}
-
-          <Button
-            title="Import history"
-            icon="time-outline"
-            secondary
-            onPress={() => navigation.navigate("Import", { openTab: "History", refreshKey: Date.now() })}
-          />
-        </>
+      {tab === "statement" && missing.length > 0 && (
+        <Section title="Possibly missing statements" hint="Months with no transactions after an account's first statement.">
+          <Group>
+            {missing.map((account: any) => (
+              <ListItem
+                key={account.label}
+                color={account.color}
+                title={account.label}
+                subtitle={account.missingMonths.map((m: string) => fmtMonth(m, true)).join(", ")}
+                onPress={() => navigation.navigate("Import")}
+              />
+            ))}
+          </Group>
+        </Section>
       )}
+      <ReimbursementsRow navigation={navigation} currency={currency} />
     </Screen>
   );
 }
 
 type Period = "month" | "last3" | "last12" | "ytd" | "custom";
 const PERIODS: Record<Period, string> = {
-  month: "Month",
+  month: "One month",
   last3: "3 months",
   last12: "12 months",
   ytd: "Year to date",
@@ -913,22 +792,15 @@ const PERIODS: Record<Period, string> = {
 const METRICS: Record<string, string> = {
   spending: "Spending",
   income: "Income",
-  inOut: "Both",
-  net: "Net",
+  inOut: "Income and spending",
+  net: "Net flow",
 };
-const ORDERINGS = [
-  { value: "newest", label: "Newest first" },
-  { value: "oldest", label: "Oldest first" },
-  { value: "largest", label: "Largest amount" },
-  { value: "smallest", label: "Smallest amount" },
-];
 const csvCell = (v: any) => JSON.stringify(String(v ?? ""));
 const daysBetween = (from?: string, to?: string) =>
   from && to ? (Date.parse(to) - Date.parse(from)) / 86400000 : Infinity;
 
 function ReportTab({ navigation, currency }: any) {
   const { colors } = useTheme();
-  const accountColors = useAccountColors();
   const [period, setPeriod] = useState<Period>("month");
   const [month, setMonth] = useState<string | undefined>();
   const [dateFrom, setDateFrom] = useState("");
@@ -939,8 +811,6 @@ function ReportTab({ navigation, currency }: any) {
   const [accountId, setAccountId] = useState("");
   const [cardId, setCardId] = useState("");
   const [breakdown, setBreakdown] = useState("Category");
-  const [ordering, setOrdering] = useState("newest");
-  const [shown, setShown] = useState(20);
   const [lastTap, setLastTap] = useState<string | null>(null);
 
   const custom = period === "custom";
@@ -982,7 +852,6 @@ function ReportTab({ navigation, currency }: any) {
       return;
     }
     setLastTap(null);
-    setShown(20);
     if (interval === "month") {
       setPeriod("month");
       setMonth(d.key);
@@ -1006,42 +875,46 @@ function ReportTab({ navigation, currency }: any) {
   };
   const rows = (breakdownRows[breakdown] || []).filter((b: any) => Math.abs(Number(b.metricValue)) > 0.004);
   const partial = r?.partial;
-  const projected = partial
-    ? metric === "income"
-      ? partial.projected.totalIn
-      : metric === "spending" || metric === "inOut"
-        ? partial.projected.totalOut
-        : null
-    : null;
+  // The server's calendar days; the raw dates can shift a day across timezones.
+  const periodFrom = r ? r.period.from ?? String(r.period.start).slice(0, 10) : "";
+  const periodTo = r ? r.period.to ?? String(r.period.end).slice(0, 10) : "";
   const comparedWith = r?.previousPeriod?.sameDays
     ? period === "month"
       ? "vs the same days last month"
       : "vs the same days of the previous period"
     : "vs previous period";
   const merchantName = r?.merchants?.find((m: any) => m.key === merchantKey)?.name;
-  const amount = (t: any) => Math.max(Number(t.originalAmountIn ?? t.amountIn) || 0, Number(t.originalAmountOut ?? t.amountOut) || 0);
-  const transactions = [...(r?.transactions || [])].sort((a: any, b: any) => {
-    if (ordering === "largest") return amount(b) - amount(a);
-    if (ordering === "smallest") return amount(a) - amount(b);
-    const byDate = String(a.date).localeCompare(String(b.date));
-    return ordering === "oldest" ? byDate : -byDate;
-  });
+  const transactions = (r?.transactions || []) as any[];
 
   return (
     <>
-      <Chips
-        values={Object.keys(PERIODS)}
-        labels={PERIODS}
-        value={period}
-        onChange={(next) => {
-          setLastTap(null);
-          if (next === "custom" && r) {
-            setDateFrom(String(r.period.start).slice(0, 10));
-            setDateTo(String(r.period.end).slice(0, 10));
-          }
-          setPeriod(next as Period);
-        }}
-      />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Choice
+            compact
+            label="Period"
+            value={period}
+            options={Object.entries(PERIODS).map(([value, label]) => ({ value, label }))}
+            onChange={(next) => {
+              setLastTap(null);
+              if (next === "custom" && r) {
+                setDateFrom(periodFrom);
+                setDateTo(periodTo);
+              }
+              setPeriod(next as Period);
+            }}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Choice
+            compact
+            label="Show"
+            value={metric}
+            options={Object.entries(METRICS).map(([value, label]) => ({ value, label }))}
+            onChange={setMetric}
+          />
+        </View>
+      </View>
       {period === "month" && r?.importedMonths?.length > 0 && (
         <MonthHeader months={r.importedMonths} value={r.selectedMonth} onChange={setMonth} partialMonth={r.currentMonth} />
       )}
@@ -1055,7 +928,6 @@ function ReportTab({ navigation, currency }: any) {
           </View>
         </View>
       )}
-      <Segmented values={Object.keys(METRICS)} labels={METRICS} value={metric} onChange={setMetric} />
       <Choice
         compact
         label="Category"
@@ -1110,7 +982,7 @@ function ReportTab({ navigation, currency }: any) {
         <>
           <Card style={{ gap: 4 }}>
             <Txt muted bold size={13}>
-              {METRICS[metric] === "Both" ? "Spending" : METRICS[metric]} · {fmtDate(r.period.start, false)} – {fmtDate(r.period.end)}
+              {metric === "inOut" ? "Spending" : METRICS[metric]} · {fmtDate(periodFrom, false)} – {fmtDate(periodTo)}
             </Txt>
             <Txt mono size={28} tone={metric === "income" ? "green" : metric === "net" ? (total >= 0 ? "green" : "red") : "red"}>
               {metric === "net" ? signed(total, currency) : money(total, currency)}
@@ -1118,10 +990,12 @@ function ReportTab({ navigation, currency }: any) {
             <Txt size={13} tone={hasPrev ? changeTone(total - (prevTotal || 0), invert) : undefined} muted={!hasPrev}>
               {hasPrev ? `${changeText(total - (prevTotal || 0), prevTotal, currency)} ${comparedWith}` : "No previous period to compare"}
             </Txt>
+            {metric !== "income" && (
+              <WaitingLine waiting={r.waiting} currency={currency} onPress={() => navigation.navigate("Review")} />
+            )}
             {partial && (
               <Txt muted size={12}>
                 Day {partial.elapsedDays} of {partial.totalDays}
-                {projected != null ? ` · ${money(projected, currency)} at this pace` : ""}
               </Txt>
             )}
             <Txt muted size={12}>
@@ -1168,7 +1042,6 @@ function ReportTab({ navigation, currency }: any) {
                     color: b.color,
                   }))}
                   onSelect={(d) => {
-                    setShown(20);
                     if (breakdown === "Category") setCategoryId(d.key === categoryId ? "" : d.key || "");
                     else if (breakdown === "Account") {
                       setAccountId(d.key === accountId ? "" : d.key || "");
@@ -1181,10 +1054,13 @@ function ReportTab({ navigation, currency }: any) {
             </Card>
           </Section>
           <SpentForOthers summary={r.reimbursable} />
-          <Section
-            title={`Transactions (${transactions.length})`}
-            action="Share CSV"
-            onAction={() =>
+          <Button
+            title="Share CSV"
+            icon="share-outline"
+            secondary
+            compact
+            disabled={transactions.length === 0}
+            onPress={() =>
               void shareCsv(
                 "fortuna-report.csv",
                 [
@@ -1197,31 +1073,7 @@ function ReportTab({ navigation, currency }: any) {
                 ].join("\n"),
               )
             }
-          >
-            <Choice compact label="Order" value={ordering} options={ORDERINGS} onChange={setOrdering} />
-            <Card style={{ paddingVertical: 6, gap: 0 }}>
-              {transactions.length === 0 && <Empty title="No transactions" />}
-              {transactions.slice(0, shown).map((item: any) => (
-                <TransactionRow
-                  key={item.id}
-                  item={{
-                    ...item,
-                    amountIn: item.originalAmountIn ?? item.amountIn,
-                    amountOut: item.originalAmountOut ?? item.amountOut,
-                    accountColor: item.account?.color || accountColors[item.accountIdentifier],
-                  }}
-                  leading={<TransactionThumb item={item} />}
-                  showDate={ordering === "largest" || ordering === "smallest" || interval === "month"}
-                  onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
-                />
-              ))}
-              {transactions.length > shown && (
-                <View style={{ padding: 10 }}>
-                  <Button title={`Show more (${transactions.length - shown})`} secondary compact onPress={() => setShown((n) => n + 30)} />
-                </View>
-              )}
-            </Card>
-          </Section>
+          />
         </>
       )}
     </>
@@ -1270,11 +1122,7 @@ function InsightsTab({ navigation, currency }: any) {
             lines={[
               ...(i.partial
                 ? [
-                    {
-                      text: `Day ${i.partial.elapsedDays} of ${i.partial.totalDays}${
-                        i.partial.projected.totalOut != null ? ` · ${money(i.partial.projected.totalOut, currency)} at this pace` : ""
-                      }`,
-                    },
+                    { text: `Day ${i.partial.elapsedDays} of ${i.partial.totalDays}` },
                   ]
                 : []),
               ...(s.spendingDelta != null && s.previousMonth
@@ -1295,6 +1143,9 @@ function InsightsTab({ navigation, currency }: any) {
                 : []),
             ]}
           />
+          {!!i.waiting?.count && (
+            <WaitingLine waiting={i.waiting} currency={currency} onPress={() => navigation.navigate("Review")} />
+          )}
           {changes.length > 0 && (
             <Section title={s.previousMonth ? `What changed since ${fmtMonth(s.previousMonth, true).split(" ")[0]}` : "What changed"}>
               <ChangeList rows={changes} currency={currency} />
@@ -1351,95 +1202,15 @@ function InsightsTab({ navigation, currency }: any) {
   );
 }
 
-function OverallTab({ navigation, currency }: any) {
-  const { colors } = useTheme();
-  const overview = useResource("getAnalyticsOverview", localToday());
-  const o = overview.data;
-  const months = o?.importedMonths?.length || 0;
-  const net = Number(o?.summary?.net || 0);
-  return (
-    <>
-      <State {...overview} />
-      {o && (
-        <>
-          <StatGrid>
-            <Stat label="Spent a month" tone="red" value={money(months ? o.summary.totalOut / months : 0, currency)} detail="on average" />
-            <Stat label="Earned a month" tone="green" value={money(months ? o.summary.totalIn / months : 0, currency)} detail="on average" />
-          </StatGrid>
-          <Txt muted size={13}>
-            {months} months of statements · net {signed(net, currency)}
-            {o.summary.totalIn > 0 ? ` · ${Math.round((net / o.summary.totalIn) * 100)}% of income kept` : ""}
-          </Txt>
-          <Card>
-            <Txt bold size={16}>
-              Last 12 months
-            </Txt>
-            <ColumnChart
-              currency={currency}
-              primaryLabel="Spending"
-              secondaryLabel="Income"
-              color={colors.red}
-              secondaryColor={colors.green}
-              data={(o.monthlyTrend || []).map((t: any) => ({
-                key: t.month,
-                label: `${fmtMonth(t.month, true)}${t.partial ? " so far" : ""}`,
-                value: t.totalOut,
-                secondary: t.totalIn,
-                partial: t.partial,
-                projected: t.projectedOut,
-              }))}
-            />
-            {(o.monthlyTrend || []).some((t: any) => t.partial) && (
-              <Txt muted size={12}>
-                The latest month is still running; its dashed outline is where it is heading at this pace.
-              </Txt>
-            )}
-          </Card>
-          <Section title="Top categories">
-            <Card>
-              <Donut
-                currency={currency}
-                centerLabel="Spent"
-                limit={6}
-                data={(o.topCategories || [])
-                  .filter((c: any) => c.totalOut > 0)
-                  .map((c: any) => ({ key: c.key, label: c.name, value: c.totalOut, color: c.color }))}
-              />
-            </Card>
-          </Section>
-          {(o.recurringMerchants || []).length > 0 && (
-            <Section title="Recurring payments" hint="Merchants charged in two or more months.">
-              <Group>
-                {o.recurringMerchants.slice(0, 6).map((m: any) => (
-                  <ListItem
-                    key={m.key}
-                    icon="repeat-outline"
-                    title={m.name}
-                    subtitle={`${m.monthsSeen} months · ${m.stability === "fixed" ? "fixed amount" : "varies"}${m.lastDate ? ` · last ${fmtDate(m.lastDate, false)}` : ""}`}
-                    value={money(m.averageAmount, currency)}
-                    detail="typical"
-                    onPress={() => navigation.navigate("Transactions", { search: m.name })}
-                  />
-                ))}
-              </Group>
-            </Section>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
 export function AnalyticsScreen({ navigation }: any) {
   const [tab, setTab] = useState("Reports");
   const user = useResource("getCurrentUser");
   const currency = user.data?.baseCurrency || "SGD";
   return (
     <Screen>
-      <Tabs values={["Reports", "Month", "All time"]} value={tab} onChange={setTab} />
+      <Tabs values={["Reports", "Month"]} value={tab} onChange={setTab} />
       {tab === "Reports" && <ReportTab navigation={navigation} currency={currency} />}
       {tab === "Month" && <InsightsTab navigation={navigation} currency={currency} />}
-      {tab === "All time" && <OverallTab navigation={navigation} currency={currency} />}
     </Screen>
   );
 }
