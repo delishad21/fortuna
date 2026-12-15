@@ -1,15 +1,13 @@
 import prisma from "../../lib/prisma";
 import { asOwnSpending, buildReimbursableSummary } from "./analytics.utils";
 import { buildMonthToDate, buildWaiting, dayDate, monthToDateFrom } from "./month-to-date";
+import { categoriesLeftOutOfSpending } from "./spending-categories";
 
 export const WORKFLOW_MODES = ["daily", "statements"] as const;
 export type WorkflowMode = (typeof WORKFLOW_MODES)[number];
 
 export const isWorkflowMode = (value: unknown): value is WorkflowMode =>
   typeof value === "string" && (WORKFLOW_MODES as readonly string[]).includes(value);
-
-const excludedIds = (value: unknown) =>
-  new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
 
 /**
  * How the user mainly works. Until they choose, someone with assistant
@@ -38,11 +36,11 @@ export async function resolveWorkflowMode(userId: string): Promise<{ mode: Workf
 export async function loadMonthToDate(userId: string, today: string) {
   const settings = await prisma.userSettings.findUnique({
     where: { userId },
-    select: { currency: true, analyticsExcludedCategoryIds: true, analyticsCountReimbursable: true },
+    select: { currency: true, analyticsCountReimbursable: true },
   });
   const currency = settings?.currency || "SGD";
   const countsAsOwn = settings?.analyticsCountReimbursable ?? false;
-  const excluded = excludedIds(settings?.analyticsExcludedCategoryIds);
+  const excluded = new Set(await categoriesLeftOutOfSpending(userId));
   const transactions = await prisma.transaction.findMany({
     where: {
       userId,

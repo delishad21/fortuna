@@ -386,6 +386,7 @@ model UserSettings {
   autoLabelThreshold           Decimal  @default(0.5) @map("auto_label_threshold") @db.Decimal(4, 2)
   paylahInternalPrompted       Boolean  @default(false) @map("paylah_internal_prompted")
   paylahAutoInternal           Boolean  @default(false) @map("paylah_auto_internal")
+  /// Superseded by Category.countInSpending (migrated there); no longer read or written.
   analyticsExcludedCategoryIds Json?    @map("analytics_excluded_category_ids")
   dateFormat                   String   @default("MM/dd/yyyy")
   defaultTimeframe             String   @default("month") @map("default_timeframe")
@@ -669,6 +670,10 @@ model Category {
   color     String   @default("#1976d2") // hex color
   icon      String   @default("category")
   isDefault Boolean  @default(false) @map("is_default")
+  /// Spending in it counts towards totals and analytics. Off for money that
+  /// isn't really spending (transfers, investments). Replaces
+  /// user_settings.analytics_excluded_category_ids.
+  countInSpending Boolean @default(true) @map("count_in_spending")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

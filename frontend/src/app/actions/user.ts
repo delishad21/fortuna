@@ -13,6 +13,7 @@ export interface UserProfile {
   baseCurrency: string;
   autoLabelEnabled: boolean;
   autoLabelThreshold: number;
+  /** Categories whose "Count in spending" is off (kept for older phone builds). */
   analyticsExcludedCategoryIds: string[];
   /** Reimbursable spending counts as the user's own until repaid (default: shown apart). */
   analyticsCountReimbursable: boolean;
@@ -29,6 +30,11 @@ const parseCategoryIdList = (value: unknown): string[] => {
     ),
   );
 };
+
+const categoriesLeftOutOfSpending = async (userId: string) =>
+  (
+    await prisma.category.findMany({ where: { userId, countInSpending: false }, select: { id: true }, orderBy: { name: "asc" } })
+  ).map((category) => category.id);
 
 export async function getCurrentUser(): Promise<UserProfile | null> {
   const session = await auth();
@@ -48,7 +54,6 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
           currency: true,
           autoLabelEnabled: true,
           autoLabelThreshold: true,
-          analyticsExcludedCategoryIds: true,
           analyticsCountReimbursable: true,
         },
       },
@@ -64,9 +69,7 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
     baseCurrency: user.settings?.currency || "SGD",
     autoLabelEnabled: user.settings?.autoLabelEnabled ?? false,
     autoLabelThreshold: Number(user.settings?.autoLabelThreshold ?? 0.5),
-    analyticsExcludedCategoryIds: parseCategoryIdList(
-      user.settings?.analyticsExcludedCategoryIds,
-    ),
+    analyticsExcludedCategoryIds: await categoriesLeftOutOfSpending(user.id),
     analyticsCountReimbursable: user.settings?.analyticsCountReimbursable ?? false,
   };
 }
@@ -122,7 +125,6 @@ export async function updateUserProfile(
           currency: true,
           autoLabelEnabled: true,
           autoLabelThreshold: true,
-          analyticsExcludedCategoryIds: true,
           analyticsCountReimbursable: true,
         },
       },
@@ -136,9 +138,7 @@ export async function updateUserProfile(
     baseCurrency: user.settings?.currency || "SGD",
     autoLabelEnabled: user.settings?.autoLabelEnabled ?? false,
     autoLabelThreshold: Number(user.settings?.autoLabelThreshold ?? 0.5),
-    analyticsExcludedCategoryIds: parseCategoryIdList(
-      user.settings?.analyticsExcludedCategoryIds,
-    ),
+    analyticsExcludedCategoryIds: await categoriesLeftOutOfSpending(user.id),
     analyticsCountReimbursable: user.settings?.analyticsCountReimbursable ?? false,
   };
 }
@@ -179,40 +179,23 @@ export async function updateAutoLabelSettings(
   };
 }
 
+/**
+ * Sets "Count in spending" off for exactly these categories and on for the
+ * rest. Older phone builds still send the whole list; Settings › Categories
+ * now sets each category on its own (setCategoryCountInSpending).
+ */
 export async function updateAnalyticsExcludedCategories(categoryIds: string[]) {
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Not authenticated");
   }
-
-  const validCategories = await prisma.category.findMany({
-    where: {
-      userId: session.user.id,
-      id: { in: parseCategoryIdList(categoryIds) },
-    },
-    select: { id: true },
-  });
-  const analyticsExcludedCategoryIds = validCategories.map((category) => category.id);
-
-  const settings = await prisma.userSettings.upsert({
-    where: { userId: session.user.id },
-    create: {
-      userId: session.user.id,
-      analyticsExcludedCategoryIds,
-    },
-    update: {
-      analyticsExcludedCategoryIds,
-    },
-    select: {
-      analyticsExcludedCategoryIds: true,
-    },
-  });
-
-  return {
-    analyticsExcludedCategoryIds: parseCategoryIdList(
-      settings.analyticsExcludedCategoryIds,
-    ),
-  };
+  const userId = session.user.id;
+  const ids = parseCategoryIdList(categoryIds);
+  await prisma.$transaction([
+    prisma.category.updateMany({ where: { userId, id: { in: ids } }, data: { countInSpending: false } }),
+    prisma.category.updateMany({ where: { userId, id: { notIn: ids } }, data: { countInSpending: true } }),
+  ]);
+  return { analyticsExcludedCategoryIds: await categoriesLeftOutOfSpending(userId) };
 }
 
 /** Whether analytics count reimbursable spending as the user's own (Settings → Analytics). */

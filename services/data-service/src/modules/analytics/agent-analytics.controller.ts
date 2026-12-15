@@ -5,6 +5,7 @@ import { asOwnSpending, buildReimbursableSummary } from "./analytics.utils";
 import { buildSpendingRows, matchesCategory, parseSpendingQuery } from "./spending";
 import { resolveToday } from "./month-to-date";
 import { loadMonthToDate } from "./month-to-date.service";
+import { categoriesLeftOutOfSpending } from "./spending-categories";
 
 /** Read-only analytics for API tokens with the analytics:read scope. */
 export const agentAnalyticsRouter = Router();
@@ -18,7 +19,7 @@ agentAnalyticsRouter.get("/spending", requireApiToken(["analytics:read"]), async
     const userId = authenticatedUserId(request);
     const settings = await prisma.userSettings.findUnique({
       where: { userId },
-      select: { currency: true, analyticsExcludedCategoryIds: true, analyticsCountReimbursable: true },
+      select: { currency: true, analyticsCountReimbursable: true },
     });
     // One currency per answer, like the chat's summaries: rows in other
     // currencies are left out rather than added together.
@@ -46,13 +47,9 @@ agentAnalyticsRouter.get("/spending", requireApiToken(["analytics:read"]), async
     });
 
     // Same exclusions as the app's analytics, and reimbursable spending apart
-    // from the user's own unless they count it (Settings → Analytics).
+    // from the user's own unless they count it (Settings › Categories).
     const countsAsOwn = settings?.analyticsCountReimbursable ?? false;
-    const excluded = new Set(
-      Array.isArray(settings?.analyticsExcludedCategoryIds)
-        ? settings.analyticsExcludedCategoryIds.filter((id): id is string => typeof id === "string")
-        : [],
-    );
+    const excluded = new Set(await categoriesLeftOutOfSpending(userId));
     const kept = asOwnSpending(
       transactions.filter(
         (tx) =>

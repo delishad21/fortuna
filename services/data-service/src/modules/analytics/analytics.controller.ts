@@ -22,6 +22,7 @@ import {
   serializeTransaction,
   summarizeTransactions,
 } from "./analytics.utils";
+import { categoriesLeftOutOfSpending } from "./spending-categories";
 import { inferImportSourceFilename } from "../imports/import-source";
 import { dayDate, partialPeriod, resolveToday, sameDayIn, shiftDayKey } from "./month-to-date";
 import { loadMonthToDate, resolveWorkflowMode } from "./month-to-date.service";
@@ -112,18 +113,6 @@ type CategoryExcludableTransaction = {
   categoryId?: string | null;
 };
 
-const parseAnalyticsExcludedCategoryIds = (value: unknown) => {
-  if (!Array.isArray(value)) return [];
-  return Array.from(
-    new Set(
-      value
-        .filter((item): item is string => typeof item === "string")
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  );
-};
-
 type AnalyticsPreferences = {
   excludedCategoryIds: string[];
   /** Reimbursable spending counts as the user's own (else it is shown apart). */
@@ -131,12 +120,12 @@ type AnalyticsPreferences = {
 };
 
 const getAnalyticsPreferences = async (userId: string): Promise<AnalyticsPreferences> => {
-  const settings = await prisma.userSettings.findUnique({
-    where: { userId },
-    select: { analyticsExcludedCategoryIds: true, analyticsCountReimbursable: true },
-  });
+  const [settings, excludedCategoryIds] = await Promise.all([
+    prisma.userSettings.findUnique({ where: { userId }, select: { analyticsCountReimbursable: true } }),
+    categoriesLeftOutOfSpending(userId),
+  ]);
   return {
-    excludedCategoryIds: parseAnalyticsExcludedCategoryIds(settings?.analyticsExcludedCategoryIds),
+    excludedCategoryIds,
     countReimbursableAsOwn: settings?.analyticsCountReimbursable ?? false,
   };
 };

@@ -52,3 +52,46 @@ test("trip categories seed once and move spending and leftover references togeth
     await prisma.$disconnect();
   }
 });
+
+test("count in spending, entry counts, and deleting a category moves its ledger entries", { skip: !url }, async () => {
+  process.env.DATABASE_URL = url;
+  const { prisma } = await import("@/lib/db/client");
+  const { getCategories, createCategory, deleteCategory, setCategoryCountInSpending } = await import("./categories");
+  const { getCurrentUser, updateAnalyticsExcludedCategories } = await import("./user");
+  const user = await prisma.user.create({ data: { username: randomUUID() } });
+  try {
+    await mobileSessionContext.run({ user: { id: user.id, email: "test@example.invalid" }, expires: "2099-01-01" }, async () => {
+      const shopping = await createCategory("Shopping", "#123456");
+      const gifts = await createCategory("Gifts", "#654321");
+      assert.equal(shopping.countInSpending, true);
+      assert.equal((await setCategoryCountInSpending(shopping.id, false)).countInSpending, false);
+      assert.deepEqual((await getCurrentUser())!.analyticsExcludedCategoryIds, [shopping.id]);
+      await updateAnalyticsExcludedCategories([gifts.id]);
+      const flags = await getCategories();
+      assert.equal(flags.find((c) => c.id === shopping.id)?.countInSpending, true);
+      assert.equal(flags.find((c) => c.id === gifts.id)?.countInSpending, false);
+
+      const tx = await prisma.transaction.create({
+        data: { userId: user.id, date: new Date(), description: "Shoes", amountOut: 40, categoryId: shopping.id },
+      });
+      await prisma.$executeRaw`
+        INSERT INTO import_rules (id, user_id, name, match_type, match_value, set_category_name, updated_at)
+        VALUES (${randomUUID()}, ${user.id}, 'Shoes', 'description_contains', 'SHOES', 'Shopping', now())`;
+      const counted = (await getCategories({ scope: "management" })).find((c) => c.id === shopping.id)!;
+      assert.equal(counted.transactionCount, 1);
+      assert.equal(counted.tripEntryCount, 0);
+      const tripOnly = await createCategory("Ferries", "#000000", undefined, true);
+      await assert.rejects(deleteCategory(shopping.id, tripOnly.id), /Trip-only categories/);
+      await deleteCategory(shopping.id, gifts.id);
+      assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: tx.id } })).categoryId, gifts.id);
+      const [rule] = await prisma.$queryRaw<{ set_category_name: string }[]>`
+        SELECT set_category_name FROM import_rules WHERE user_id = ${user.id}`;
+      assert.equal(rule.set_category_name, "Gifts");
+      await deleteCategory(gifts.id);
+      assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: tx.id } })).categoryId, null);
+    });
+  } finally {
+    await prisma.user.delete({ where: { id: user.id } });
+    await prisma.$disconnect();
+  }
+});

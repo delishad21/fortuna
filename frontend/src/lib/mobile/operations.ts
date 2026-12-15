@@ -70,6 +70,7 @@ import {
   createCategory,
   deleteCategory,
   updateCategory,
+  setCategoryCountInSpending,
 } from "@/app/actions/categories";
 import {
   getAccountNumbers,
@@ -327,6 +328,7 @@ export const mobileOperations = {
   createCategory,
   deleteCategory,
   updateCategory,
+  setCategoryCountInSpending,
   getAccountNumbers,
   upsertAccountNumber,
   updateAccountIdentifier,
