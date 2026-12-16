@@ -81,6 +81,7 @@ import {
 } from "./src/settingsSections";
 import { CategoriesScreen, CategoryScreen } from "./src/categories";
 import { TransactionStylesGallery } from "./src/dev/transactionStyles";
+import { TransactionStylesRound2Gallery } from "./src/dev/transactionStylesRound2";
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 const TAB_TITLES: Record<string, string> = {
@@ -373,6 +374,21 @@ export default function App() {
   });
   if (!loaded && !error)
     return <ActivityIndicator style={{ flex: 1 }} color={BRAND} />;
+  // Round 2 of the transaction-row mockups: category stripe, the account shown another way.
+  if (__DEV__ && Platform.OS === "web" && window.location.pathname === "/dev/transaction-styles-2") {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <TransactionStylesRound2Gallery
+            design={Number(params.get("design") ?? 1)}
+            view={params.get("view") ?? "list"}
+            dark={params.get("theme") === "dark"}
+          />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    );
+  }
   // Design mockups of the transaction row, for screenshots (dev web build only).
   if (__DEV__ && Platform.OS === "web" && window.location.pathname === "/dev/transaction-styles") {
     const params = new URLSearchParams(window.location.search);

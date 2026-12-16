@@ -34,7 +34,7 @@ const LOGOS: Record<string, any> = {
 };
 
 /** The merchant logo on white, else the solid category tile (as TransactionThumb). */
-function Logo({ t, size = 36, round = false }: { t: SampleTransaction; size?: number; round?: boolean }) {
+export function Logo({ t, size = 36, round = false }: { t: SampleTransaction; size?: number; round?: boolean }) {
   const { colors } = useTheme();
   const radius = round ? size / 2 : RADIUS.control;
   if (!t.logo)
@@ -60,10 +60,10 @@ function Logo({ t, size = 36, round = false }: { t: SampleTransaction; size?: nu
   );
 }
 
-const internal = (t: SampleTransaction) => t.linkage?.type === "internal";
+export const internal = (t: SampleTransaction) => t.linkage?.type === "internal";
 const cardText = (t: SampleTransaction) => (t.card ? `•• ${t.card.last4}` : null);
 
-function Amount({ t, size = 15 }: { t: SampleTransaction; size?: number }) {
+export function Amount({ t, size = 15 }: { t: SampleTransaction; size?: number }) {
   const { colors } = useTheme();
   return (
     <Txt
@@ -77,14 +77,14 @@ function Amount({ t, size = 15 }: { t: SampleTransaction; size?: number }) {
   );
 }
 
-function linkText(t: SampleTransaction) {
+export function linkText(t: SampleTransaction) {
   if (!t.linkage || !t.linkedTo) return null;
   if (t.linkage.type === "internal") return `To ${t.linkedTo.label}`;
   if (t.linkage.type === "reimbursed") return `${plainAmount(t.linkedTo.amount)} paid back`;
   return "Pays back Sushiro";
 }
 
-function Flag({ t }: { t: SampleTransaction }) {
+export function Flag({ t }: { t: SampleTransaction }) {
   const flag = sampleFlag(t);
   if (!flag) return null;
   return (
