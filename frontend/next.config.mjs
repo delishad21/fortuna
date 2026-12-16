@@ -3,9 +3,17 @@ const configuredServerActionOrigins =
     .map((origin) => origin.trim())
     .filter(Boolean) || [];
 
+// `next dev` serves its scripts and hot reload only to these hosts besides
+// localhost (the UI dev stack sets it; see docs/UI_DEV.md).
+const allowedDevOrigins =
+  process.env.ALLOWED_DEV_ORIGINS?.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean) || [];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  allowedDevOrigins,
   experimental: {
     // Keep cross-platform release builds within the Docker builder's memory budget.
     cpus: 2,

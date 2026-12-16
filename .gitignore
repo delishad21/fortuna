@@ -89,3 +89,6 @@ deployment/
 .expo/
 test-results/
 playwright-report/
+
+# UI dev stack (scripts/ui-dev.sh): generated dev secrets and local state
+.ui-dev/
