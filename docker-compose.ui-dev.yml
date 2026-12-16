@@ -8,6 +8,13 @@
 # container_name lines, so compose names them fortuna-ui-<service>-1.
 # Background jobs that reach the outside world (mail, SimplyGo, logo
 # fetching) are off, so a restored real-data snapshot stays inert.
+#
+# devbot also runs this file as Fortuna's task preview (.devbot/project.json:
+# compose, opened on edge:80) under its own project name and ports, with no
+# stack.conf. The ":-" fallbacks are fixed, public dev values for that case;
+# the script always sets its own random ones. NEXTAUTH_URL is empty there, so
+# sign-in follows the preview's address (nginx/dev.conf passes Host with the
+# port).
 
 services:
   # One entrypoint for the browser: Next.js plus the data-service paths.
@@ -32,7 +39,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: financeuser
-      POSTGRES_PASSWORD: ${UI_DEV_DB_PASSWORD:?run scripts/ui-dev.sh up}
+      POSTGRES_PASSWORD: ${UI_DEV_DB_PASSWORD:-ui-dev-preview}
       POSTGRES_DB: personal_finance
     ports:
       - "127.0.0.1:${UI_DEV_DB_PORT:-5310}:5432"
@@ -53,9 +60,9 @@ services:
       - "4000"
     environment:
       - PORT=4000
-      - FRONTEND_URL=${UI_DEV_ORIGIN}
+      - FRONTEND_URL=${UI_DEV_ORIGIN:-}
       - DATA_SERVICE_URL=http://data-service:4001
-      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-ui-dev-preview-internal}
       - SANDBOX_QUEUE_DIR=/sandbox
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health', timeout=2)"]
@@ -103,10 +110,10 @@ services:
       - "4001"
     environment:
       - PORT=4001
-      - DATABASE_URL=postgresql://financeuser:${UI_DEV_DB_PASSWORD}@postgres:5432/personal_finance?schema=public
+      - DATABASE_URL=postgresql://financeuser:${UI_DEV_DB_PASSWORD:-ui-dev-preview}@postgres:5432/personal_finance?schema=public
       - NODE_ENV=development
       - PARSER_SERVICE_URL=http://file-parser:4000
-      - CHAT_ENCRYPTION_KEY_V1=${CHAT_ENCRYPTION_KEY_V1}
+      - CHAT_ENCRYPTION_KEY_V1=${CHAT_ENCRYPTION_KEY_V1:-dWktZGV2LXByZXZpZXcta2V5LW5vdC1hLXNlY3JldCE=}
       - CHAT_ENABLED=false
       - EMAIL_INGEST=off
       - SIMPLYGO=off
@@ -115,8 +122,8 @@ services:
       - UI_DEV_SEED=1
       - STATEMENT_STORAGE_DIR=/data/statements
       - IMAGE_STORAGE_DIR=/data/images
-      - COMMIT_TOKEN_SECRET=${COMMIT_TOKEN_SECRET}
-      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - COMMIT_TOKEN_SECRET=${COMMIT_TOKEN_SECRET:-ui-dev-preview-commit}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-ui-dev-preview-internal}
     volumes:
       - ./services/data-service:/app
       - /app/node_modules
@@ -141,18 +148,18 @@ services:
     expose:
       - "3000"
     environment:
-      - DATABASE_URL=postgresql://financeuser:${UI_DEV_DB_PASSWORD}@postgres:5432/personal_finance?schema=public
-      - NEXTAUTH_URL=${UI_DEV_ORIGIN}
-      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
+      - DATABASE_URL=postgresql://financeuser:${UI_DEV_DB_PASSWORD:-ui-dev-preview}@postgres:5432/personal_finance?schema=public
+      - NEXTAUTH_URL=${UI_DEV_ORIGIN:-}
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET:-ui-dev-preview-nextauth}
       - AUTH_TRUST_HOST=true
       - PARSER_SERVICE_URL=http://file-parser:4000
       - DATA_SERVICE_URL=http://data-service:4001
       - NODE_ENV=development
-      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-ui-dev-preview-internal}
       # Hosts next dev serves its scripts and hot reload to.
-      - ALLOWED_DEV_ORIGINS=${UI_DEV_BIND},zenbook,zenbook.husky-gar.ts.net,127.0.0.1,localhost
+      - ALLOWED_DEV_ORIGINS=${UI_DEV_BIND:-100.118.118.42},zenbook,zenbook.husky-gar.ts.net,127.0.0.1,localhost
       # Server actions check the Origin header against this list.
-      - SERVER_ACTION_ALLOWED_ORIGINS=${UI_DEV_BIND}:${UI_DEV_PORT},zenbook:${UI_DEV_PORT},zenbook.husky-gar.ts.net:${UI_DEV_PORT},127.0.0.1:${UI_DEV_PORT},localhost:${UI_DEV_PORT}
+      - SERVER_ACTION_ALLOWED_ORIGINS=${UI_DEV_BIND:-100.118.118.42}:${UI_DEV_PORT:-5300},zenbook:${UI_DEV_PORT:-5300},zenbook.husky-gar.ts.net:${UI_DEV_PORT:-5300},127.0.0.1:${UI_DEV_PORT:-5300},localhost:${UI_DEV_PORT:-5300}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s

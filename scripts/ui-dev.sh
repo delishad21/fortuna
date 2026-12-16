@@ -22,11 +22,22 @@ ENV_FILE="$ROOT/.ui-dev/stack.conf"
 PROJECT="${UI_DEV_PROJECT:-fortuna-ui}"
 DEV_USER="${UI_DEV_USER:-johan}"
 
+# devbot's task preview runs this stack itself and calls `seed` with
+# COMPOSE_PROJECT_NAME (prev-<task>) and COMPOSE_FILE (its copy of the compose
+# file) set. Then dc() follows those, and nothing reads or writes stack.conf.
+PREVIEW=""
+case "${COMPOSE_PROJECT_NAME:-}" in prev-*) [ -n "${COMPOSE_FILE:-}" ] && PREVIEW=1 ;; esac
+
 die() { echo "ui-dev: $*" >&2; exit 1; }
 rand() { openssl rand -hex "${1:-24}"; }
 
 ensure_env() {
   command -v docker >/dev/null || die "docker isn't installed"
+  if [ -n "$PREVIEW" ]; then
+    UI_DEV_PASSWORD="${UI_DEV_PASSWORD:-fortuna-preview}"
+    UI_DEV_ORIGIN="${PREVIEW_URL:-}"
+    return
+  fi
   command -v openssl >/dev/null || die "openssl isn't installed"
   mkdir -p "$ROOT/.ui-dev"
   if [ ! -f "$ENV_FILE" ]; then
@@ -56,7 +67,10 @@ EOF
   DEV_USER="${UI_DEV_USER:-$DEV_USER}"
 }
 
-dc() { docker compose -p "$PROJECT" -f "$ROOT/docker-compose.ui-dev.yml" --env-file "$ENV_FILE" "$@"; }
+dc() {
+  if [ -n "$PREVIEW" ]; then docker compose "$@"
+  else docker compose -p "$PROJECT" -f "$ROOT/docker-compose.ui-dev.yml" --env-file "$ENV_FILE" "$@"; fi
+}
 
 wait_healthy() {
   local svc="$1" tries=0 id state
@@ -89,6 +103,11 @@ print_status() {
   echo
   dc ps --format 'table {{.Service}}\t{{.Status}}'
   echo
+  if [ -n "$PREVIEW" ]; then
+    echo "Preview:    ${UI_DEV_ORIGIN:-(devbot shows its address)}"
+    echo "Sign in:    username $DEV_USER, password $UI_DEV_PASSWORD (preview only)"
+    return
+  fi
   echo "Web app:    $UI_DEV_ORIGIN   (also http://127.0.0.1:$UI_DEV_PORT on the Zenbook)"
   echo "Database:   postgresql://financeuser:<UI_DEV_DB_PASSWORD>@127.0.0.1:$UI_DEV_DB_PORT/personal_finance (Zenbook only)"
   echo "Sign in:    username $DEV_USER, password $UI_DEV_PASSWORD (dev only; change it with: scripts/ui-dev.sh password)"
@@ -96,6 +115,12 @@ print_status() {
 
 cmd="${1:-status}"
 shift || true
+if [ -n "$PREVIEW" ]; then
+  case "$cmd" in
+    seed|status|logs) ;;
+    *) die "this is a devbot preview ($COMPOSE_PROJECT_NAME): only seed, status and logs work here" ;;
+  esac
+fi
 case "$cmd" in
   up)
     ensure_env

@@ -64,6 +64,10 @@ The snapshot has no mail, chat or SimplyGo connections. If you need one in dev, 
 
 `seed` only replaces what it made before. It finds its staged drafts by their parserVersion `ui-dev-seed` and its entries by an externalId starting with `uidev:`. Your own data stays as it is.
 
+## Task previews and workspaces
+
+devbot runs the same stack (`docker-compose.ui-dev.yml`) as Fortuna's task preview. The preview has its own compose project (`prev-<task>`), its own containers and volumes, and a free port. It doesn't use `.ui-dev/stack.conf`. Instead, the compose file's fixed, public dev fallbacks apply. After the preview is up, devbot runs `scripts/ui-dev.sh seed` once in a hands-on workspace or takeover. The script sees devbot's `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` and seeds that stack. Sign in as `johan` with password `fortuna-preview`. In a preview, the script only runs `seed`, `status` and `logs`.
+
 ## Claude Code
 
 Open the folder in VS Code over Remote-SSH and use the Claude Code extension there. Sessions you start yourself use your normal `~/.claude` settings. devbot's guard hooks only apply to the runs devbot starts.
