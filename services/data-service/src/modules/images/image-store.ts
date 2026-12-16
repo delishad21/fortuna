@@ -95,7 +95,13 @@ export async function readImage(db: Db, userId: string, imageId: string) {
   }
 }
 
-/** Deletes an image once no transaction, account, card or merchant logo uses it. */
+/** Draft statuses whose rows can still be committed, so their images stay. */
+const OPEN_DRAFT_STATUSES = { notIn: ["committed", "discarded", "expired"] };
+
+/**
+ * Deletes an image once no transaction, account, card, merchant logo or row
+ * of an open staged import (currentPayload.imageId) uses it.
+ */
 export async function deleteImageIfUnused(db: Db, imageId: string | null | undefined) {
   if (!imageId) return;
   const image = await db.storedImage.findUnique({
@@ -105,6 +111,13 @@ export async function deleteImageIfUnused(db: Db, imageId: string | null | undef
   if (!image) return;
   const { transactions, accounts, cards, merchantLogos } = image._count;
   if (transactions + accounts + cards + merchantLogos > 0) return;
+  const stagedRows = await db.importDraftRow.count({
+    where: {
+      currentPayload: { path: ["imageId"], equals: image.id },
+      draft: { userId: image.userId, status: OPEN_DRAFT_STATUSES },
+    },
+  });
+  if (stagedRows > 0) return;
   await db.storedImage.delete({ where: { id: image.id } });
   await rm(path.join(imageStorageDir(), image.storagePath), { force: true });
 }

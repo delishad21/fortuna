@@ -256,20 +256,28 @@ const fail = (status: number, message: string): never => {
   throw Object.assign(new Error(message), { status });
 };
 
-async function merchantOf(db: Db, userId: string, transactionId: string) {
-  const transaction = await db.transaction.findFirst({
-    where: { id: transactionId, userId },
-    select: { id: true, imageId: true, description: true, label: true, logoMerchantKey: true, category: { select: { name: true } } },
-  });
-  if (!transaction) return fail(404, "Transaction not found");
-  let key = transaction!.logoMerchantKey;
+/** What a merchant is told apart by: a staged row's text, before it is a transaction. */
+export type MerchantSample = { description: string; label?: string | null; categoryName?: string | null };
+
+/** A saved transaction (its id) or a staged row (its text). */
+type MerchantSubject = string | MerchantSample;
+
+async function merchantOf(db: Db, userId: string, subject: MerchantSubject) {
+  let transaction: { id: string; label: string | null; description: string; logoMerchantKey: string | null; category: { name: string } | null } | null = null;
+  if (typeof subject === "string") {
+    transaction = await db.transaction.findFirst({
+      where: { id: subject, userId },
+      select: { id: true, description: true, label: true, logoMerchantKey: true, category: { select: { name: true } } },
+    });
+    if (!transaction) return fail(404, "Transaction not found");
+  }
+  const text = transaction
+    ? { description: transaction.description, label: transaction.label, categoryName: transaction.category?.name }
+    : (subject as MerchantSample);
+  let key = transaction?.logoMerchantKey ?? null;
   let sample: { sampleText: string; sampleLabel: string | null; domain: string | null } | null = null;
   if (!key) {
-    const match = matchMerchant({
-      description: transaction!.description,
-      label: transaction!.label,
-      categoryName: transaction!.category?.name,
-    });
+    const match = matchMerchant({ description: text.description, label: text.label ?? null, categoryName: text.categoryName ?? undefined });
     if (match.skip)
       return fail(400, "This entry isn't from a merchant (a transfer, a person, ATM or SimplyGo); set its image instead");
     key = match.key;
@@ -280,25 +288,29 @@ async function merchantOf(db: Db, userId: string, transactionId: string) {
     create: {
       userId,
       merchantKey: key!,
-      sampleText: sample?.sampleText ?? transaction!.description.slice(0, 200),
-      sampleLabel: sample?.sampleLabel ?? transaction!.label,
+      sampleText: sample?.sampleText ?? text.description.slice(0, 200),
+      sampleLabel: sample?.sampleLabel ?? text.label ?? null,
     },
     update: {},
   });
-  return { transaction: transaction!, merchant };
+  return { transactionId: transaction?.id ?? null, merchant };
 }
 
-/** Moves a merchant's transactions (and this one) from its old logo to imageId. */
-async function repointMerchant(db: Db, userId: string, transactionId: string, merchantKey: string, imageId: string | null) {
+/**
+ * Moves a merchant's transactions (and this one, when it is saved) from its old
+ * logo to imageId.
+ */
+async function repointMerchant(db: Db, userId: string, transactionId: string | null, merchantKey: string, imageId: string | null) {
   const previous = await db.transaction.findMany({
-    where: { userId, OR: [{ logoMerchantKey: merchantKey, imageSource: "auto" }, { id: transactionId }] },
+    where: { userId, OR: [{ logoMerchantKey: merchantKey, imageSource: "auto" }, ...(transactionId ? [{ id: transactionId }] : [])] },
     select: { imageId: true },
     distinct: ["imageId"],
   });
-  await db.transaction.update({
-    where: { id: transactionId },
-    data: { logoMerchantKey: merchantKey, logoCheckedAt: new Date(), imageId, imageSource: imageId ? "auto" : null },
-  });
+  if (transactionId)
+    await db.transaction.update({
+      where: { id: transactionId },
+      data: { logoMerchantKey: merchantKey, logoCheckedAt: new Date(), imageId, imageSource: imageId ? "auto" : null },
+    });
   await db.transaction.updateMany({
     where: {
       userId,
@@ -316,15 +328,18 @@ async function repointMerchant(db: Db, userId: string, transactionId: string, me
 
 export type MerchantLogoInput = { domain?: string; url?: string; base64?: string };
 
-/** Sets the logo of a transaction's merchant from a website, an image URL or an upload. */
+/**
+ * Sets the logo of a transaction's merchant from a website, an image URL or an
+ * upload. A staged row (its text) sets its merchant's logo the same way.
+ */
 export async function setMerchantLogo(
   db: Db,
   userId: string,
-  transactionId: string,
+  subject: MerchantSubject,
   input: MerchantLogoInput,
   options: { find?: (domain: string) => Promise<LogoResult> } = {},
 ) {
-  const { merchant } = await merchantOf(db, userId, transactionId);
+  const { transactionId, merchant } = await merchantOf(db, userId, subject);
   let png: Buffer;
   let sourceUrl: string | null;
   let domain: string | null = null;
@@ -366,8 +381,8 @@ export async function setMerchantLogo(
 }
 
 /** "No logo for this merchant": clears its automatic logos and never looks it up again. */
-export async function clearMerchantLogo(db: Db, userId: string, transactionId: string) {
-  const { merchant } = await merchantOf(db, userId, transactionId);
+export async function clearMerchantLogo(db: Db, userId: string, subject: MerchantSubject) {
+  const { transactionId, merchant } = await merchantOf(db, userId, subject);
   await db.merchantLogo.update({
     where: { id: merchant.id },
     data: { status: "cleared", imageId: null, logoSource: "user", note: null, checkedAt: new Date(), nextAttemptAt: null },

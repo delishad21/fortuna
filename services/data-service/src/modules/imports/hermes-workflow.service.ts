@@ -21,6 +21,7 @@ import {
 } from "./hermes-workflow.utils";
 import { cleanupExpiredWorkflowData } from "./workflow-cleanup";
 import { statementFilesInUse } from "./statement-files";
+import { applyDraftRowImages } from "./draft-row-images";
 import { enrichImportRows } from "./import-enrichment";
 import { findStagedDuplicates, type DuplicateFinding, type StagedRowSummary } from "./staged-duplicates";
 import {
@@ -74,7 +75,7 @@ function commitSecret() {
   return secret;
 }
 
-type Actor = {
+export type Actor = {
   actorType: "api_token" | "trusted_service" | "user" | "system";
   actorId?: string;
   requestId?: string;
@@ -2158,6 +2159,15 @@ export class HermesWorkflowService {
                 },
               });
             }
+            // An image the row was given (uploaded, removed or its merchant's logo).
+            await applyDraftRowImages(
+              tx,
+              userId,
+              selectedIndices.map((index) => ({
+                payload: rows[index],
+                transactionId: rowToTransaction.get(draft.rows[index].id),
+              })),
+            );
             const tripAssignments = await applyTripAssignments(
               tx,
               userId,

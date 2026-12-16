@@ -6,6 +6,7 @@ import { HermesWorkflowService } from "./hermes-workflow.service";
 import { answerDraftAccountQuestion, DraftAccountAnswerSchema } from "./draft-account-questions";
 import { paylahEmailGuide, paylahHint } from "./paylah-emails";
 import { unlockStatement } from "./statement-unlock";
+import { saveDraftRowImage, setDraftRowMerchantLogo } from "./draft-row-images";
 
 export const hermesWorkflowRouter = Router();
 
@@ -179,6 +180,52 @@ hermesWorkflowRouter.patch("/drafts/:draftId/rows/:rowId", requireAccountAuth(["
   try {
     const input = UpdateRowSchema.parse(request.body);
     return response.json({ row: await HermesWorkflowService.updateRow(authenticatedUserId(request), request.params.draftId, request.params.rowId, input, actor(request)) });
+  } catch (error) {
+    return sendError(response, error);
+  }
+});
+
+/**
+ * PUT /api/agent/drafts/:draftId/rows/:rowId/image { base64 } | { url }: stores
+ * an image for a staged row and returns its id, which the caller puts on the
+ * row's payload (imageId, imageSource "manual"); the commit carries it over.
+ */
+hermesWorkflowRouter.put("/drafts/:draftId/rows/:rowId/image", requireAccountAuth(["drafts:write"]), async (request, response) => {
+  try {
+    const input = z
+      .object({ base64: z.string().min(1).optional(), url: z.string().url().max(2000).optional() })
+      .strict()
+      .refine((v) => Boolean(v.base64) !== Boolean(v.url), "Send exactly one of base64 or url")
+      .parse(request.body);
+    return response.json(
+      await saveDraftRowImage(authenticatedUserId(request), request.params.draftId, request.params.rowId, input, actor(request)),
+    );
+  } catch (error) {
+    return sendError(response, error);
+  }
+});
+
+/**
+ * PUT /api/agent/drafts/:draftId/rows/:rowId/merchant-logo { domain }: the logo
+ * of this staged row's merchant, for all of its entries with an automatic
+ * logo. DELETE: no logo for this merchant.
+ */
+hermesWorkflowRouter.put("/drafts/:draftId/rows/:rowId/merchant-logo", requireAccountAuth(["drafts:write", "transactions:write"]), async (request, response) => {
+  try {
+    const { domain } = z.object({ domain: z.string().min(3).max(253) }).strict().parse(request.body);
+    return response.json(
+      await setDraftRowMerchantLogo(authenticatedUserId(request), request.params.draftId, request.params.rowId, domain, actor(request)),
+    );
+  } catch (error) {
+    return sendError(response, error);
+  }
+});
+
+hermesWorkflowRouter.delete("/drafts/:draftId/rows/:rowId/merchant-logo", requireAccountAuth(["drafts:write", "transactions:write"]), async (request, response) => {
+  try {
+    return response.json(
+      await setDraftRowMerchantLogo(authenticatedUserId(request), request.params.draftId, request.params.rowId, null, actor(request)),
+    );
   } catch (error) {
     return sendError(response, error);
   }
