@@ -26,7 +26,7 @@ import {
   useTheme,
 } from "../ui";
 import { AreaChart, Donut } from "../charts";
-import { countNote, isViewer, RolePill, roleOf, TripCover, tripDates, ViewerBanner } from "./common";
+import { countNote, isViewer, RolePill, roleOf, tripDates, ViewerBanner } from "./common";
 
 function Action({ icon, label, onPress, primary }: any) {
   return <Button title={label} icon={icon} compact secondary={!primary} onPress={onPress} />;
@@ -106,43 +106,44 @@ export function TripScreen({ route, navigation }: any) {
       <State {...trip} />
       {t && (
         <>
-          <TripCover trip={t} height={190}>
-            <View style={[styles.between, { alignItems: "flex-end" }]}>
-              <View style={{ flex: 1, gap: 4 }}>
+          {/* No cover here: it shows on the trips list only, so the trip's own page starts with its figures. */}
+          <View style={[styles.between, { alignItems: "flex-start" }]}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Txt style={{ fontFamily: "Montserrat_700Bold", fontSize: 24, lineHeight: 30 }} numberOfLines={2}>
+                {t.name}
+              </Txt>
+              <Txt muted size={13}>
+                {tripDates(t)} · {base}
+              </Txt>
+              {!!t.sharing && (
                 <View style={{ flexDirection: "row", gap: 6 }}>
                   <RolePill trip={t} />
                 </View>
-                <Txt style={{ fontFamily: "Montserrat_700Bold", fontSize: 26, lineHeight: 32, color: "#FFFFFF" }} numberOfLines={2}>
-                  {t.name}
-                </Txt>
-                <Txt size={13} style={{ color: "#E6E2FF" }}>
-                  {tripDates(t)} · {base}
-                </Txt>
-              </View>
-              <ActionMenu
-                title={t.name}
-                actions={[
-                  { label: "Trip details", icon: "create-outline", onPress: () => navigation.navigate("TripEditor", { trip: t }) },
-                  { label: "Members & sharing", icon: "people-outline", onPress: () => navigation.navigate("Members", params) },
-                  t.sharing && { label: "Shared overview", icon: "globe-outline", onPress: () => navigation.navigate("SharedOverview", params) },
-                  { label: "Wallets", icon: "card-outline", onPress: () => navigation.navigate("Wallets", params) },
-                  { label: "People & IOUs", icon: "person-outline", onPress: () => navigation.navigate("People", params) },
-                  !viewer && { label: "Import statement", icon: "cloud-upload-outline", onPress: () => navigation.navigate("TripImport", params) },
-                  roleOf(t) === "owner" && {
-                    label: "Delete trip",
-                    icon: "trash-outline",
-                    danger: true,
-                    onPress: () =>
-                      confirm("Delete this trip?", "This removes the trip and its wallets, entries and funding.", async () => {
-                        await call("deleteTrip", tripId);
-                        toast("Trip deleted");
-                        navigation.goBack();
-                      }, "Delete"),
-                  },
-                ]}
-              />
+              )}
             </View>
-          </TripCover>
+            <ActionMenu
+              title={t.name}
+              actions={[
+                { label: "Trip details", icon: "create-outline", onPress: () => navigation.navigate("TripEditor", { trip: t }) },
+                { label: "Members & sharing", icon: "people-outline", onPress: () => navigation.navigate("Members", params) },
+                t.sharing && { label: "Shared overview", icon: "globe-outline", onPress: () => navigation.navigate("SharedOverview", params) },
+                { label: "Wallets", icon: "card-outline", onPress: () => navigation.navigate("Wallets", params) },
+                { label: "People & IOUs", icon: "person-outline", onPress: () => navigation.navigate("People", params) },
+                !viewer && { label: "Import statement", icon: "cloud-upload-outline", onPress: () => navigation.navigate("TripImport", params) },
+                roleOf(t) === "owner" && {
+                  label: "Delete trip",
+                  icon: "trash-outline",
+                  danger: true,
+                  onPress: () =>
+                    confirm("Delete this trip?", "This removes the trip and its wallets, entries and funding.", async () => {
+                      await call("deleteTrip", tripId);
+                      toast("Trip deleted");
+                      navigation.goBack();
+                    }, "Delete"),
+                },
+              ]}
+            />
+          </View>
           <ViewerBanner trip={t} />
           {!viewer && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
