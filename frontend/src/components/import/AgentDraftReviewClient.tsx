@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Bot, Check, GitCompare, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
 import { flagFromRow } from "@/lib/reimbursables";
@@ -25,7 +24,6 @@ import { getAccountNumbers } from "@/app/actions/accountNumbers";
 import { getAccounts } from "@/app/actions/accounts";
 import type { Account } from "@/lib/accountTypes";
 import { combinedPlans, type ReconcileChange } from "@/lib/reconcile";
-import { entryShownCategoryId, withReservedCategories } from "@/lib/entryEdit";
 import { ReconcilePanel } from "./ReconcilePanel";
 import {
   draftTableRows,
@@ -567,13 +565,6 @@ export function AgentDraftReviewClient({
         }
         onImport={() => void commitSelectedDrafts()}
         look="cards"
-        renderRowLeading={(index) => {
-          const row = transactions[index];
-          if (!row) return null;
-          const shown = withReservedCategories(categories);
-          const id = entryShownCategoryId({ categoryId: row.categoryId, linkage: row.linkage as any }, shown);
-          return <CategoryIcon category={id ? shown.find((category) => category.id === id) ?? null : null} size={32} />;
-        }}
         primaryActionLabel={`Validate & commit (${selectedIndices.size})`}
         reviewActionLeft={
           reconcilePlans.length || reviewActionLeft ? (
