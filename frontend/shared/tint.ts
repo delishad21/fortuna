@@ -2,7 +2,9 @@
  * Colour for categories and accounts. Colour is a solid fill (deepFill, with
  * white on it) or a small dot beside plain text, never a translucent wash
  * behind a label. The 16% tint and inkOn remain for the few icon tiles and
- * press states that still use them. Shared by web and mobile.
+ * press states that still use them; the Transactions page's Calendar rows also
+ * wash the whole row in a 5–8% tint of the category (calendarDays). Shared by
+ * web and mobile.
  */
 
 /** The grey for an entry with no category: its dot and its icon tile. */
@@ -125,3 +127,30 @@ export const deepFill = (color: string) => {
 
 /** Fill and text colours for a solid surface in an account's colour: always white text. */
 export const solidFill = (color: string) => ({ fill: deepFill(color), ink: FILL_INK, soft: FILL_INK_SOFT });
+
+/**
+ * The colour as text on `background`: the same hue and saturation, its
+ * lightness moved away from the background's just enough to reach `ratio`
+ * (deepened on a light background, lightened on a dark one). A colour that
+ * already passes is returned as given.
+ */
+export const readableInk = (color: string, background: string, ratio = AA) => {
+  const rgb = parseHex(color);
+  if (!rgb) return color;
+  const passes = (hex: string) => contrastRatio(hex, background) >= ratio;
+  const given = `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  if (passes(given)) return given;
+  const lighten = (luminance(background) ?? 1) < 0.18;
+  const [h, s, l] = toHsl(rgb);
+  // Search between the colour and the far end (white or black) for the nearest lightness that passes.
+  let near = l;
+  let far = lighten ? 1 : 0;
+  for (let i = 0; i < 24; i++) {
+    const mid = (near + far) / 2;
+    if (passes(fromHsl(h, s, mid))) far = mid;
+    else near = mid;
+  }
+  let ink = fromHsl(h, s, far);
+  for (let step = 1; !passes(ink) && step < 20; step++) ink = fromHsl(h, s, Math.min(1, Math.max(0, far + (lighten ? step : -step) / 512)));
+  return ink;
+};

@@ -2,17 +2,19 @@
 
 /**
  * The Transactions page's list in the Calendar style: each day a section with
- * a date block on the left (day, weekday and month, the day's total), a stripe
+ * a date block on the left (the day number in the accent colour, weekday and
+ * month, the day's total in red when money went out), a stripe and a faint wash
  * in the category's colour on every row, the merchant logo (or the solid
- * category tile) in a circle, and the account as a small solid chip in its
- * colour under the amount. Only the Transactions page uses it; every other
+ * category tile) in a circle, the bank's text under the name when the name
+ * replaced it, the category as a dot and its name in its colour, and the
+ * account as a small solid chip in its colour under the amount. Only the Transactions page uses it; every other
  * list keeps TransactionCard.
  *
  * A row works like TransactionCard: clicking it toggles its selection, the
  * chevron opens its details, the "…" menu edits, deletes or marks it reviewed.
  */
 
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, Check, ChevronDown, ChevronUp, Link2, Pencil, Plane, Receipt, Trash2 } from "lucide-react";
 import { ENTRY_TYPE, REVIEW, STATEMENT } from "@/lib/glossary";
@@ -24,12 +26,16 @@ import { isAmountMissing, isEstimated, originalAmountText } from "@/lib/foreignA
 import {
   accountChipFill,
   accountChipText,
+  categoryInk,
   dayKey,
   dayNet,
   dayParts,
+  dayTone,
   dayTotalText,
   plainMoney,
+  rowDescription,
   rowStripe,
+  rowWash,
 } from "../../../shared/calendarDays";
 import {
   TransactionDetails,
@@ -80,10 +86,11 @@ export function CalendarTransactionList({
       {days.map((day) => {
         const p = dayParts(day.key);
         const total = dayNet(day.rows);
+        const tone = dayTone(total);
         return (
           <section key={day.key} className="flex gap-1.5 sm:gap-4" aria-label={`${p.weekday} ${p.day} ${p.month}`}>
             <div className="w-12 shrink-0 pt-2 text-center sm:w-[76px]">
-              <div className="font-display text-2xl font-bold leading-none text-dark dark:text-white sm:text-[28px]">
+              <div className="font-display text-2xl font-bold leading-none text-primary dark:text-[#9A91FF] sm:text-[28px]">
                 {p.day}
               </div>
               <div className={`mt-1 text-[10px] font-semibold uppercase tracking-wider sm:text-[11px] ${muted}`}>
@@ -93,7 +100,11 @@ export function CalendarTransactionList({
               </div>
               {p.year && <div className={`text-[10px] font-semibold sm:text-[11px] ${muted}`}>{p.year}</div>}
               {total && (
-                <div className={`figure mt-2 whitespace-nowrap text-[10px] sm:text-xs ${muted}`} title="The day's net, leaving out internal transfers">
+                <div
+                  className={`figure mt-2 whitespace-nowrap text-[10px] font-semibold sm:text-xs ${
+                    tone === "spent" ? "text-red dark:text-red-light" : tone === "earned" ? "text-green dark:text-green-light" : muted
+                  }`}
+                  title="The day's net, leaving out internal transfers">
                   {dayTotalText(total)}
                 </div>
               )}
@@ -175,14 +186,17 @@ function CalendarRow({
   const amount = Number((income ? transaction.amountIn : transaction.amountOut) ?? 0);
   const currency = transaction.displayCurrency || transaction.currency || "SGD";
   const toReview = transaction.reviewStatus === "to_review";
-  const statementNote =
-    !transaction.entrySource || transaction.reconciled
-      ? null
-      : transaction.statementStatus?.state === "waiting"
-        ? { text: STATEMENT.waiting, amber: false }
-        : transaction.statementStatus?.state === "missing"
-          ? { text: STATEMENT.missing, amber: true }
-          : null;
+  // Only a real mismatch: "Waiting for statement" is left out here.
+  const notOnStatement =
+    Boolean(transaction.entrySource) && !transaction.reconciled && transaction.statementStatus?.state === "missing";
+  const description = rowDescription(transaction);
+  // The category's colour as CSS variables, so light and dark each pick theirs.
+  const colours = {
+    "--cal-ink": categoryInk(transaction.category, false),
+    "--cal-ink-dark": categoryInk(transaction.category, true),
+    "--cal-wash": rowWash(transaction.category, false),
+    "--cal-wash-dark": rowWash(transaction.category, true),
+  } as CSSProperties;
   const original = originalAmountText(transaction);
   const chip = accountChipText(accountName, transaction.card);
   const trips = tripBadges(transaction);
@@ -190,14 +204,15 @@ function CalendarRow({
 
   return (
     <div
+      style={colours}
       className={`relative ${first ? "" : "border-t border-stroke dark:border-dark-3"} ${
         selected || expanded ? "ring-[1.5px] ring-inset ring-primary" : ""
-      } ${selected ? "bg-primary/[0.04] dark:bg-primary/10" : ""}`}
+      } ${selected ? "bg-primary/[0.06] dark:bg-primary/15" : "bg-(--cal-wash) dark:bg-(--cal-wash-dark)"}`}
     >
-      <span aria-hidden className="absolute inset-y-0 left-0 z-[1] w-1" style={{ backgroundColor: rowStripe(transaction.category) }} />
+      <span aria-hidden className="absolute inset-y-0 left-0 z-[1] w-[5px]" style={{ backgroundColor: rowStripe(transaction.category) }} />
       <div
         onClick={() => (onToggleSelect ? onToggleSelect() : setExpanded((open) => !open))}
-        className="flex cursor-pointer items-center gap-2 py-3 pl-3 pr-1 hover:bg-gray-1 dark:hover:bg-dark-3/50 sm:gap-3.5 sm:py-3.5 sm:pl-5 sm:pr-3"
+        className="flex cursor-pointer items-center gap-2 py-3 pl-3.5 pr-1 hover:bg-gray-1/60 dark:hover:bg-dark-3/40 sm:gap-3.5 sm:py-3.5 sm:pl-5 sm:pr-3"
       >
         {onToggleSelect && (
           <div onClick={(event) => event.stopPropagation()}>
@@ -206,14 +221,22 @@ function CalendarRow({
         )}
         <TransactionAvatar transaction={transaction} size={36} className="!rounded-full" />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-medium text-dark dark:text-white">{title}</div>
-          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-            <span className={`truncate ${muted}`}>{transaction.category?.name || "Uncategorized"}</span>
+          <div className="truncate font-semibold text-dark dark:text-white">{title}</div>
+          {description && (
+            <div className={`mt-0.5 truncate text-xs ${muted}`} title={description}>
+              {description}
+            </div>
+          )}
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-(--cal-ink) dark:text-(--cal-ink-dark)">
+              <span aria-hidden className="size-2 shrink-0 rounded-full bg-(--cal-ink) dark:bg-(--cal-ink-dark)" />
+              <span className="truncate">{transaction.category?.name || "Uncategorized"}</span>
+            </span>
             {internal && <Note icon={<ArrowLeftRight className="size-3" />}>{ENTRY_TYPE.internal}</Note>}
             {linkage === "reimbursement" && transaction.category?.name !== ENTRY_TYPE.reimbursement && <Note icon={<Receipt className="size-3" />}>{ENTRY_TYPE.reimbursement}</Note>}
             {linkage === "reimbursed" && <Note icon={<Link2 className="size-3" />}>{ENTRY_TYPE.reimbursed}</Note>}
             {toReview && <Note amber title={reviewReasonsText(transaction.reviewReasons) || undefined}>{REVIEW.toReview}</Note>}
-            {statementNote && <Note amber={statementNote.amber}>{statementNote.text}</Note>}
+            {notOnStatement && <Note amber>{STATEMENT.missing}</Note>}
             {transaction.notice && <Note amber>{transaction.notice}</Note>}
             {transaction.reimbursable || transaction.reimbursementResolvedAt ? (
               <Note>{transaction.reimbursementResolvedAt ? "Resolved manually" : "Reimbursable"}</Note>

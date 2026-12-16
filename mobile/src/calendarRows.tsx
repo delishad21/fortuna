@@ -1,9 +1,11 @@
 /**
  * The Transactions screen's list in the Calendar style: each day a date block
- * on the left (day, weekday, month, the day's total) beside a card of its rows;
- * every row has a stripe in its category's colour, the merchant logo (or the
- * solid category tile) in a circle, and the account as a small solid chip in
- * its colour under the amount. Only the Transactions screen uses it; every
+ * on the left (the day number in the accent colour, weekday, month, the day's
+ * total in red when money went out) beside a card of its rows; every row has a
+ * stripe and a faint wash in its category's colour, the merchant logo (or the
+ * solid category tile) in a circle, the bank's text under the name when the
+ * name replaced it, the category as a dot and its name in its colour, and the
+ * account as a small solid chip in its colour under the amount. Only the Transactions screen uses it; every
  * other list keeps TransactionRow.
  */
 import React from "react";
@@ -13,11 +15,15 @@ import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 import {
   accountChipFill,
   accountChipText,
+  categoryInk,
   dayNet,
   dayParts,
+  dayTone,
   dayTotalText,
   plainMoney,
+  rowDescription,
   rowStripe,
+  rowWash,
 } from "../../frontend/shared/calendarDays";
 import { Checkbox, Group, RADIUS, statementNote, Txt, useTheme } from "./ui";
 import { TransactionThumb } from "./images";
@@ -26,8 +32,10 @@ type Tone = "amber" | "red" | "neutral";
 
 /** A day: its date block, then its rows in one card. */
 export function CalendarDay({ dayKey, rows, children }: { dayKey: string; rows: any[]; children: React.ReactNode }) {
+  const { colors } = useTheme();
   const p = dayParts(dayKey);
   const total = dayNet(rows);
+  const tone = dayTone(total);
   return (
     <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
       <View
@@ -35,7 +43,7 @@ export function CalendarDay({ dayKey, rows, children }: { dayKey: string; rows: 
         accessibilityLabel={`${p.weekday} ${p.day} ${p.month}${p.year ? ` ${p.year}` : ""}${total ? `, ${dayTotalText(total)}` : ""}`}
         style={{ width: 50, alignItems: "center", paddingTop: 6 }}
       >
-        <Txt style={{ fontFamily: "Montserrat_700Bold", fontSize: 24, lineHeight: 28 }}>{p.day}</Txt>
+        <Txt style={{ fontFamily: "Montserrat_700Bold", fontSize: 24, lineHeight: 28, color: colors.purple }}>{p.day}</Txt>
         <Txt caps muted>
           {p.weekday}
         </Txt>
@@ -44,7 +52,16 @@ export function CalendarDay({ dayKey, rows, children }: { dayKey: string; rows: 
           {p.year ? ` ${String(p.year).slice(2)}` : ""}
         </Txt>
         {total && (
-          <Txt muted size={10} style={{ fontVariant: ["tabular-nums"], marginTop: 5, textAlign: "center" }}>
+          <Txt
+            bold
+            size={10}
+            style={{
+              fontVariant: ["tabular-nums"],
+              marginTop: 5,
+              textAlign: "center",
+              color: tone === "spent" ? colors.red : tone === "earned" ? colors.green : colors.muted,
+            }}
+          >
             {dayTotalText(total)}
           </Txt>
         )}
@@ -69,7 +86,7 @@ export function CalendarRow({
   selected?: boolean;
   selectable?: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const income = Number(item.amountIn || 0) > 0;
   const internal = item.linkage?.type === "internal";
   const amount = income ? item.amountIn : item.amountOut;
@@ -86,10 +103,12 @@ export function CalendarRow({
   if (item.reimbursable) notes.push({ label: "Reimbursable", tone: "neutral" });
   if (item.reimbursementResolvedAt) notes.push({ label: "Resolved manually", tone: "neutral" });
   if (foreign && item.sgdAmountStatus === "estimated") notes.push({ label: "Estimated", tone: "amber" });
-  const statement = statementNote(item);
-  if (statement) notes.push({ label: statement === "waiting" ? STATEMENT.waiting : STATEMENT.missing, tone: statement === "missing" ? "amber" : "neutral" });
+  // Only a real mismatch: "Waiting for statement" is left out here.
+  if (statementNote(item) === "missing") notes.push({ label: STATEMENT.missing, tone: "amber" });
   const toneColor = (tone: Tone) => (tone === "amber" ? colors.amber : tone === "red" ? colors.red : colors.muted);
   const chip = accountChipText(item.accountLabel, item.card);
+  const description = rowDescription(item);
+  const ink = categoryInk(item.category, isDark);
   return (
     <Pressable
       accessibilityRole="button"
@@ -105,9 +124,9 @@ export function CalendarRow({
         paddingVertical: 12,
         paddingLeft: 10,
         paddingRight: 12,
-        borderLeftWidth: 4,
+        borderLeftWidth: 5,
         borderLeftColor: rowStripe(item.category),
-        backgroundColor: selected ? colors.tint : pressed ? colors.sunken : "transparent",
+        backgroundColor: selected ? colors.tint : pressed ? colors.sunken : rowWash(item.category, isDark),
       })}
     >
       {(selectable || selected) && <Checkbox checked={!!selected} />}
@@ -116,9 +135,17 @@ export function CalendarRow({
         <Txt bold size={14} numberOfLines={1}>
           {item.label || item.description}
         </Txt>
-        <Txt muted size={12} numberOfLines={1}>
-          {item.category?.name || "Uncategorized"}
-        </Txt>
+        {!!description && (
+          <Txt muted size={12} numberOfLines={1}>
+            {description}
+          </Txt>
+        )}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 }}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: ink }} />
+          <Txt bold size={12} numberOfLines={1} style={{ color: ink, flexShrink: 1 }}>
+            {item.category?.name || "Uncategorized"}
+          </Txt>
+        </View>
         {notes.length > 0 && (
           <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8 }}>
             {notes.slice(0, 3).map((note) => (

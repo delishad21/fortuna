@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   accountChipText,
+  categoryInk,
+  dayTone,
+  ROW_CARD,
+  rowDescription,
+  rowWash,
   dayNet,
   dayParts,
   dayTotalText,
@@ -9,7 +14,7 @@ import {
   rowStripe,
   shortAccountName,
 } from "../../shared/calendarDays";
-import { deepFill, UNCATEGORIZED_COLOR } from "../../shared/tint";
+import { contrastRatio, deepFill, luminance, UNCATEGORIZED_COLOR } from "../../shared/tint";
 
 describe("calendar days", () => {
   it("splits a day into the date block's parts, with the year only when it isn't this year", () => {
@@ -53,5 +58,39 @@ describe("calendar days", () => {
   it("colours the stripe like the solid category tiles, grey without a category", () => {
     assert.equal(rowStripe({ color: "#f59e0b" }), deepFill("#f59e0b"));
     assert.equal(rowStripe(null), deepFill(UNCATEGORIZED_COLOR));
+  });
+});
+
+describe("calendar row colour", () => {
+  const categories = ["#f59e0b", "#3b82f6", "#10b981", "#ec4899", "#fde047", "#1e3a8a", UNCATEGORIZED_COLOR];
+
+  it("writes the category name in its colour, readable on both cards", () => {
+    for (const color of categories) {
+      assert.ok(contrastRatio(categoryInk({ color }, false), ROW_CARD.light) >= 4.5, `${color} light`);
+      assert.ok(contrastRatio(categoryInk({ color }, true), ROW_CARD.dark) >= 6, `${color} dark`);
+    }
+    // Deepened in light mode, lightened in dark mode.
+    assert.ok((luminance(categoryInk({ color: "#f59e0b" }, false)) ?? 1) < (luminance("#f59e0b") ?? 0));
+    assert.ok((luminance(categoryInk({ color: "#1e3a8a" }, true)) ?? 0) > (luminance("#1e3a8a") ?? 1));
+    assert.equal(categoryInk(null, false), categoryInk({ color: UNCATEGORIZED_COLOR }, false));
+  });
+
+  it("washes the row faintly in the category colour", () => {
+    assert.equal(rowWash({ color: "#3b82f6" }, false), "#3b82f60d");
+    assert.equal(rowWash({ color: "#3b82f6" }, true), "#3b82f614");
+  });
+
+  it("colours the day total by whether money went out", () => {
+    assert.equal(dayTone({ net: -12.29 }), "spent");
+    assert.equal(dayTone({ net: 5 }), "earned");
+    assert.equal(dayTone({ net: 0 }), "neutral");
+    assert.equal(dayTone(null), "neutral");
+  });
+
+  it("shows the bank's text only when the name replaced it", () => {
+    assert.equal(rowDescription({ label: "Soya bean", description: "LAO DOU" }), "LAO DOU");
+    assert.equal(rowDescription({ label: "", description: "BurgerLabo" }), null);
+    assert.equal(rowDescription({ label: "burgerlabo", description: "BurgerLabo" }), null);
+    assert.equal(rowDescription({ label: null, description: "DSTA DRINKS STALL" }), null);
   });
 });

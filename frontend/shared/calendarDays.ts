@@ -2,10 +2,11 @@
  * The Transactions page's Calendar list, shared by web and mobile: each day
  * as a section with a date block (day number, weekday and month, the day's
  * total), a stripe on every row in its category's colour, and the account as
- * a small solid chip in the account's colour. Only the Transactions page uses
- * it; other lists keep the shared transaction row.
+ * a small solid chip in the account's colour, a faint wash of the category's
+ * colour on the row and its name in that colour. Only the Transactions page
+ * uses it; other lists keep the shared transaction row.
  */
-import { deepFill, UNCATEGORIZED_COLOR } from "./tint";
+import { deepFill, readableInk, tintHex, UNCATEGORIZED_COLOR } from "./tint";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -70,6 +71,33 @@ export function dayTotalText(total: { net: number; currency: string }) {
 
 /** The row's stripe: its category's colour deepened like the solid category tiles; grey without a category. */
 export const rowStripe = (category?: { color?: string | null } | null) => deepFill(category?.color || UNCATEGORIZED_COLOR);
+
+/** The card behind the rows: white in light mode, the dark card in dark mode (web dark-2). */
+export const ROW_CARD = { light: "#FFFFFF", dark: "#0F1725" } as const;
+
+/**
+ * The category name's colour on the row: its own colour, deepened on the
+ * light card and lightened on the dark one just enough to read (4.5:1 in
+ * light mode, 6:1 in dark so it stands clear of the grey subtext).
+ */
+export const categoryInk = (category: { color?: string | null } | null | undefined, isDark: boolean) =>
+  readableInk(category?.color || UNCATEGORIZED_COLOR, isDark ? ROW_CARD.dark : ROW_CARD.light, isDark ? 6 : 4.5);
+
+/** The row's background wash: its category's colour, barely there (5% light, 8% dark). */
+export const rowWash = (category: { color?: string | null } | null | undefined, isDark: boolean) =>
+  tintHex(category?.color || UNCATEGORIZED_COLOR, isDark ? 0.08 : 0.05);
+
+/** Whether the day total is money spent, money in or neither: it's red, green or grey. */
+export const dayTone = (total: { net: number } | null) =>
+  !total || total.net === 0 ? ("neutral" as const) : total.net < 0 ? ("spent" as const) : ("earned" as const);
+
+/** The bank's text under the row's name, when the name replaced it; null when they're the same. */
+export const rowDescription = (row: { label?: string | null; description?: string | null }) => {
+  const description = (row.description || "").trim();
+  const label = (row.label || "").trim();
+  if (!description || !label || label.toLowerCase() === description.toLowerCase()) return null;
+  return description;
+};
 
 /**
  * An account's name short enough for a chip: without a bracketed note or a
