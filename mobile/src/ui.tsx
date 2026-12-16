@@ -971,7 +971,7 @@ export function Choice({
               >
                 <View style={[styles.row, { flex: 1, gap: 10 }]}>
                   {o.color && "icon" in o ? (
-                    <IconBubble color={o.color} icon={categoryIonicon({ icon: o.icon, name: o.label })} size={30} />
+                    <IconBubble solid color={o.color} icon={categoryIonicon({ icon: o.icon, name: o.label })} size={30} />
                   ) : (
                     o.color && <Dot color={o.color} size={12} />
                   )}
@@ -1439,24 +1439,29 @@ export function IconBubble({
   color,
   size = 40,
   text,
+  solid,
 }: {
   icon?: any;
   tone?: Tone;
   color?: string;
   size?: number;
   text?: string;
+  /** A solid tile in a deeper shade of `color` with a white icon (category tiles). */
+  solid?: boolean;
 }) {
   const { colors, isDark } = useTheme();
   const t = toneColors(colors, tone);
-  // A colour tile: the colour at 16%, the icon deeper in light mode for light colours.
-  const fg = color ? inkOn(color, isDark) : t.fg;
+  // A colour tile: solid (deepened until white passes 4.5:1, white icon), or the
+  // colour at 16% with the icon deeper in light mode for light colours.
+  const fill = color && solid ? solidFill(color) : null;
+  const fg = fill ? fill.ink : color ? inkOn(color, isDark) : t.fg;
   return (
     <View
       style={{
         width: size,
         height: size,
         borderRadius: RADIUS.control,
-        backgroundColor: color ? tintHex(color) : t.bg,
+        backgroundColor: fill ? fill.fill : color ? tintHex(color) : t.bg,
         alignItems: "center",
         justifyContent: "center",
       }}

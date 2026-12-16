@@ -639,7 +639,7 @@ function DailyView({ data, currency, navigation }: any) {
           <Card style={{ gap: 14 }}>
             {categories.slice(0, 8).map((c) => (
               <View key={c.key} style={[styles.row, { gap: 12, alignItems: "flex-start" }]}>
-                <IconBubble icon={categoryIonicon(c)} color={c.color} size={34} />
+                <IconBubble solid icon={categoryIonicon(c)} color={c.color} size={34} />
                 <View style={{ gap: 6, flex: 1 }}>
                   <View style={styles.between}>
                     <Txt numberOfLines={1} style={{ flex: 1 }}>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { contrastRatio, deepen, deepFill, inkOn, needsDeepInk, solidFill, tint, tintHex } from "./tint";
+import { contrastRatio, deepen, deepFill, inkOn, needsDeepInk, solidFill, solidTile, tint, tintHex } from "./tint";
 
 describe("colour tiles", () => {
   it("deepens only light colours, and only in light mode", () => {
@@ -65,6 +65,13 @@ describe("solid account cards", () => {
     for (const color of ["#f97316", "#ec4899", "#3b82f6", "#d946ef"]) assert.notEqual(deepFill(color), color);
     assert.equal(deepFill("#ffffff"), "#767676"); // white becomes the AA grey
     assert.equal(deepFill("not a colour"), "not a colour");
+  });
+
+  it("gives category icons a solid deepened tile with a white icon", () => {
+    assert.deepEqual(solidTile("#1d4ed8"), { backgroundColor: "#1d4ed8", color: "#FFFFFF" }); // already passes
+    const grey = solidTile("#9ca3af"); // uncategorised
+    assert.ok(contrastRatio(String(grey.backgroundColor), "#FFFFFF") >= 4.5);
+    assert.equal(grey.color, "#FFFFFF");
   });
 });
 

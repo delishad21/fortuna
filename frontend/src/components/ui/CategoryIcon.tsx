@@ -49,7 +49,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { categoryIconKey, type CategoryIconKey } from "@/lib/categoryIcons";
-import { tintTile } from "@/lib/tint";
+import { solidTile } from "@/lib/tint";
 
 export const CATEGORY_LUCIDE_ICONS: Record<CategoryIconKey, LucideIcon> = {
   "shopping-cart": ShoppingCart,
@@ -103,7 +103,7 @@ const UNCATEGORIZED_COLOR = "#9ca3af";
 
 type CategoryLike = { icon?: string | null; name?: string | null; color?: string | null };
 
-/** A category's icon on a tile tinted in its colour. */
+/** A category's icon in white on a solid tile in a deeper shade of its colour. */
 export function CategoryIcon({
   category,
   size = 36,
@@ -114,11 +114,10 @@ export function CategoryIcon({
   className?: string;
 }) {
   const Icon = CATEGORY_LUCIDE_ICONS[categoryIconKey(category)];
-  const tile = tintTile(category?.color || UNCATEGORIZED_COLOR);
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-lg ${tile.className} ${className}`}
-      style={{ width: size, height: size, ...tile.style }}
+      className={`inline-flex shrink-0 items-center justify-center rounded-lg ${className}`}
+      style={{ width: size, height: size, ...solidTile(category?.color || UNCATEGORIZED_COLOR) }}
       title={category?.name || "Uncategorized"}
     >
       <Icon style={{ width: size * 0.5, height: size * 0.5 }} />

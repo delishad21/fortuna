@@ -60,7 +60,7 @@ export function CategoriesScreen({ navigation }: any) {
   const row = (category: any) => (
     <ListItem
       key={category.id}
-      left={<IconBubble icon={categoryIonicon(category)} color={category.color} size={32} />}
+      left={<IconBubble solid icon={categoryIonicon(category)} color={category.color} size={32} />}
       title={category.name}
       subtitle={!category.tripOnly && category.countInSpending === false ? COUNT_IN_SPENDING.offTag : undefined}
       value={categoryEntryCountText(category)}

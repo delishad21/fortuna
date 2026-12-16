@@ -35,6 +35,7 @@ import {
   useTheme,
 } from "./ui";
 import { CATEGORY_ICONS, categoryIconKey, categoryIonicon } from "../../frontend/shared/categoryIcons";
+import { FILL_INK, solidFill } from "../../frontend/shared/tint";
 import { WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { useWorkflow } from "./workflow";
 import {
@@ -262,11 +263,11 @@ export function IconPicker({ value, color, onChange }: { value: string | null; c
                 alignItems: "center",
                 justifyContent: "center",
                 borderWidth: 1,
-                borderColor: selected ? tint : colors.line,
-                backgroundColor: selected ? `${tint}22` : colors.card,
+                borderColor: selected ? solidFill(tint).fill : colors.line,
+                backgroundColor: selected ? solidFill(tint).fill : colors.card,
               }}
             >
-              <Ionicons name={i.ionicon} size={22} color={selected ? tint : colors.muted} />
+              <Ionicons name={i.ionicon} size={22} color={selected ? FILL_INK : colors.muted} />
             </Pressable>
           );
         })}

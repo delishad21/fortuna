@@ -66,15 +66,17 @@ export function RemoteImage({
   );
 }
 
-/** A saved transaction's image, else its category's icon in the category's colour. */
+/** The tile colour for an uncategorised entry: deepened, it becomes a neutral grey. */
+const UNCATEGORIZED_COLOR = "#9CA3AF";
+
+/** A saved transaction's image, else its category's icon in white on a solid tile in the category's colour. */
 export function TransactionThumb({ item, size = 36 }: { item: any; size?: number }) {
-  const { colors } = useTheme();
   const category = item.category || { name: "Uncategorized" };
   return (
     <RemoteImage
       path={item.imageId ? `/api/images/${item.imageId}` : null}
       size={size}
-      fallback={<IconBubble icon={categoryIonicon(category)} color={item.category?.color || colors.faint} size={size} />}
+      fallback={<IconBubble solid icon={categoryIonicon(category)} color={item.category?.color || UNCATEGORIZED_COLOR} size={size} />}
     />
   );
 }
