@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Platform, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useApi } from "./api";
@@ -8,13 +8,51 @@ import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 const TYPES = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"];
 const MAX_BYTES = 5 * 1024 * 1024;
 
-/** Image source for a server path such as /api/images/…, with the session's token. */
-export function useImageSource() {
+type AuthedSource = { uri: string; headers?: Record<string, string> }[];
+
+/** Blob URLs of images already fetched on web, by URL and token, so a list doesn't refetch each row. */
+const webBlobs = new Map<string, Promise<string>>();
+
+/**
+ * An `<Image>` source for a server path such as /api/images/…, sent with the session's token, or
+ * null while there is none (no path, no session, or still loading on web).
+ *
+ * The source is an array on purpose: on Android, React Native only passes `headers` to the native
+ * image view when the source is an array (Image.android.js copies `source[0].headers`); an object
+ * source loads without the Authorization header and the server answers 401. Web's <img> can't send
+ * a header at all, so there the image is fetched with the token into a blob URL.
+ */
+export function useAuthedImageSource(path?: string | null): { source: AuthedSource | null; failed: boolean } {
   const { session } = useApi();
-  return (path?: string | null) =>
-    path && session
-      ? { uri: `${session.server}${path}`, headers: { Authorization: `Bearer ${session.token}` } }
-      : null;
+  const url = path && session ? `${session.server}${path}` : null;
+  const token = session?.token;
+  const [web, setWeb] = useState<{ url: string; uri?: string; failed?: boolean } | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !url) return;
+    const key = `${token}\n${url}`;
+    let blob = webBlobs.get(key);
+    if (!blob) {
+      blob = fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then((b) => URL.createObjectURL(b));
+      blob.catch(() => webBlobs.delete(key));
+      webBlobs.set(key, blob);
+    }
+    let cancelled = false;
+    blob.then(
+      (uri) => !cancelled && setWeb({ url, uri }),
+      () => !cancelled && setWeb({ url, failed: true }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [url, token]);
+  if (!url) return { source: null, failed: false };
+  if (Platform.OS === "web") {
+    const current = web?.url === url ? web : null;
+    return { source: current?.uri ? [{ uri: current.uri }] : null, failed: !!current?.failed };
+  }
+  return { source: [{ uri: url, headers: { Authorization: `Bearer ${token}` } }], failed: false };
 }
 
 /**
@@ -49,9 +87,9 @@ export function RemoteImage({
   size?: number;
   fallback: React.ReactNode;
 }) {
-  const source = useImageSource()(path);
+  const { source, failed: fetchFailed } = useAuthedImageSource(path);
   const [failed, setFailed] = useState<string | null>(null);
-  if (!source || failed === path) return <>{fallback}</>;
+  if (!source || fetchFailed || failed === path) return <>{fallback}</>;
   return (
     <View style={{ width: size, height: size, borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
       <Image

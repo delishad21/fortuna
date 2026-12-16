@@ -48,7 +48,8 @@ export function AttachedImage({
       source={
         Platform.OS === "web"
           ? { uri }
-          : { uri, headers: { Authorization: `Bearer ${session?.token}` } }
+          : // An array, so Android sends the header (see useAuthedImageSource in ../images).
+            [{ uri, headers: { Authorization: `Bearer ${session?.token}` } }]
       }
       onError={() => setFailed(true)}
       resizeMode="contain"
