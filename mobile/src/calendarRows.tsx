@@ -80,7 +80,7 @@ export function CalendarRow({
   const notes: { label: string; tone: Tone }[] = [];
   if (item.reviewStatus === "to_review") notes.push({ label: REVIEW.toReview, tone: "amber" });
   if (internal) notes.push({ label: "Internal", tone: "neutral" });
-  if (item.linkage?.type === "reimbursement") notes.push({ label: "Reimbursement", tone: "neutral" });
+  if (item.linkage?.type === "reimbursement" && item.category?.name !== "Reimbursement") notes.push({ label: "Reimbursement", tone: "neutral" });
   if (item.linkage?.reimbursedByAllocations?.length) notes.push({ label: "Reimbursed", tone: "neutral" });
   if (item.metadata?.sourceDetached) notes.push({ label: "Bank row removed", tone: "red" });
   if (item.reimbursable) notes.push({ label: "Reimbursable", tone: "neutral" });
@@ -122,7 +122,7 @@ export function CalendarRow({
         {notes.length > 0 && (
           <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8 }}>
             {notes.slice(0, 3).map((note) => (
-              <Txt key={note.label} size={11} style={{ color: toneColor(note.tone) }}>
+              <Txt key={note.label} size={11} numberOfLines={1} style={{ color: toneColor(note.tone) }}>
                 {note.label}
               </Txt>
             ))}

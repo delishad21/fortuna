@@ -19,7 +19,7 @@ import { ENTRY_TYPE, REVIEW, STATEMENT } from "@/lib/glossary";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { RowMenu } from "@/components/ui/RowMenu";
-import { ReviewBadge } from "@/components/transactions/ReviewBadge";
+import { reviewReasonsText } from "@/lib/entrySource";
 import { isAmountMissing, isEstimated, originalAmountText } from "@/lib/foreignAmounts";
 import {
   accountChipFill,
@@ -81,8 +81,8 @@ export function CalendarTransactionList({
         const p = dayParts(day.key);
         const total = dayNet(day.rows);
         return (
-          <section key={day.key} className="flex gap-2 sm:gap-4" aria-label={`${p.weekday} ${p.day} ${p.month}`}>
-            <div className="w-[58px] shrink-0 pt-2 text-center sm:w-[76px]">
+          <section key={day.key} className="flex gap-1.5 sm:gap-4" aria-label={`${p.weekday} ${p.day} ${p.month}`}>
+            <div className="w-12 shrink-0 pt-2 text-center sm:w-[76px]">
               <div className="font-display text-2xl font-bold leading-none text-dark dark:text-white sm:text-[28px]">
                 {p.day}
               </div>
@@ -93,7 +93,7 @@ export function CalendarTransactionList({
               </div>
               {p.year && <div className={`text-[10px] font-semibold sm:text-[11px] ${muted}`}>{p.year}</div>}
               {total && (
-                <div className={`figure mt-2 break-words text-[11px] sm:text-xs ${muted}`} title="The day's net, leaving out internal transfers">
+                <div className={`figure mt-2 whitespace-nowrap text-[10px] sm:text-xs ${muted}`} title="The day's net, leaving out internal transfers">
                   {dayTotalText(total)}
                 </div>
               )}
@@ -197,7 +197,7 @@ function CalendarRow({
       <span aria-hidden className="absolute inset-y-0 left-0 z-[1] w-1" style={{ backgroundColor: rowStripe(transaction.category) }} />
       <div
         onClick={() => (onToggleSelect ? onToggleSelect() : setExpanded((open) => !open))}
-        className="flex cursor-pointer items-center gap-2.5 py-3 pl-4 pr-2 hover:bg-gray-1 dark:hover:bg-dark-3/50 sm:gap-3.5 sm:py-3.5 sm:pl-5 sm:pr-3"
+        className="flex cursor-pointer items-center gap-2 py-3 pl-3 pr-1 hover:bg-gray-1 dark:hover:bg-dark-3/50 sm:gap-3.5 sm:py-3.5 sm:pl-5 sm:pr-3"
       >
         {onToggleSelect && (
           <div onClick={(event) => event.stopPropagation()}>
@@ -210,9 +210,9 @@ function CalendarRow({
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             <span className={`truncate ${muted}`}>{transaction.category?.name || "Uncategorized"}</span>
             {internal && <Note icon={<ArrowLeftRight className="size-3" />}>{ENTRY_TYPE.internal}</Note>}
-            {linkage === "reimbursement" && <Note icon={<Receipt className="size-3" />}>{ENTRY_TYPE.reimbursement}</Note>}
+            {linkage === "reimbursement" && transaction.category?.name !== ENTRY_TYPE.reimbursement && <Note icon={<Receipt className="size-3" />}>{ENTRY_TYPE.reimbursement}</Note>}
             {linkage === "reimbursed" && <Note icon={<Link2 className="size-3" />}>{ENTRY_TYPE.reimbursed}</Note>}
-            {toReview && <ReviewBadge reasons={transaction.reviewReasons} />}
+            {toReview && <Note amber title={reviewReasonsText(transaction.reviewReasons) || undefined}>{REVIEW.toReview}</Note>}
             {statementNote && <Note amber={statementNote.amber}>{statementNote.text}</Note>}
             {transaction.notice && <Note amber>{transaction.notice}</Note>}
             {transaction.reimbursable || transaction.reimbursementResolvedAt ? (
@@ -255,7 +255,7 @@ function CalendarRow({
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center" onClick={(event) => event.stopPropagation()}>
+        <div className="flex shrink-0 flex-col items-center sm:flex-row" onClick={(event) => event.stopPropagation()}>
           {hasMenu && (
             <RowMenu
               label="Transaction actions"
@@ -302,11 +302,11 @@ function CalendarRow({
 }
 
 /** A short note after the category: a link or state, grey or amber. */
-function Note({ children, icon, amber = false }: { children: ReactNode; icon?: ReactNode; amber?: boolean }) {
+function Note({ children, icon, amber = false, title }: { children: ReactNode; icon?: ReactNode; amber?: boolean; title?: string }) {
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 ${amber ? "text-amber-700 dark:text-amber-300" : muted}`}>
+    <span title={title} className={`inline-flex min-w-0 max-w-full items-center gap-1 ${amber ? "text-amber-700 dark:text-amber-300" : muted}`}>
       {icon}
-      {children}
+      <span className="truncate">{children}</span>
     </span>
   );
 }
