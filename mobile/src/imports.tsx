@@ -18,7 +18,9 @@ import { useApi, useResource } from "./api";
 import { useChatApi } from "./chat/api";
 import { shareDownload } from "./sharing";
 import { appendFile } from "./upload";
-import { TransactionThumb } from "./images";
+import { pickImage, RemoteImage, TransactionThumb } from "./images";
+import { stagedRowOriginal } from "../../frontend/shared/foreignAmounts";
+import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 import {
   RADIUS,
   ActionMenu,
@@ -42,6 +44,7 @@ import {
   humanize,
   Tabs,
   IconButton,
+  IconBubble,
   Input,
   KeyValue,
   ListItem,
@@ -1343,6 +1346,155 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
     </View>
   );
 }
+/**
+ * A staged row's image: uploaded by hand, or its merchant's logo from a website
+ * (for all of that merchant's entries with an automatic logo). It goes on the
+ * row and is committed with it.
+ */
+function DraftRowImage({ item, categories, update }: any) {
+  const { call } = useApi();
+  const p = item.row.currentPayload || {};
+  const [website, setWebsite] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const category = categories.find((c: any) => c.id === p.categoryId);
+  const setImage = (imageId: string | null, imageSource: string | null, logoMerchantKey: string | null = null) =>
+    update((row: any) => ({ currentPayload: { ...row.currentPayload, imageId, imageSource, logoMerchantKey } }));
+  const run = async (work: () => Promise<void>) => {
+    setWorking(true);
+    try {
+      await work();
+    } catch (e) {
+      notice(e);
+    } finally {
+      setWorking(false);
+    }
+  };
+  const chooseImage = () =>
+    void run(async () => {
+      const base64 = await pickImage();
+      if (!base64) return;
+      const saved = await call("uploadAgentDraftRowImage", item.draft.id, item.row.id, base64);
+      await setImage(saved.imageId, "manual");
+      toast("Image saved");
+    });
+  const merchantLogo = (domain: string | null) =>
+    run(async () => {
+      const result = await call("setAgentDraftRowMerchantLogo", item.draft.id, item.row.id, domain);
+      // A hand-set image stays; otherwise the row shows (and commits) the merchant's logo.
+      if (p.imageSource !== "manual") await setImage(result.imageId, result.imageId ? "auto" : null, result.merchantKey);
+      toast(domain ? "Logo set for this merchant" : "No logo for this merchant");
+      setWebsite(null);
+    });
+  const autoLogo = p.imageSource === "auto" && !!p.imageId;
+  return (
+    <Section title="Image">
+      <Card style={{ gap: 12 }}>
+        <View style={[styles.row, { gap: 12 }]}>
+          <RemoteImage
+            path={p.imageId ? `/api/images/${p.imageId}` : null}
+            size={56}
+            fallback={<IconBubble solid icon={categoryIonicon(category || { name: "Uncategorized" })} color={category?.color || "#9CA3AF"} size={56} />}
+          />
+          <View style={[styles.row, { flex: 1, flexWrap: "wrap" }]}>
+            <Button title={p.imageId ? "Replace" : "Add image"} compact secondary icon="image-outline" disabled={working} onPress={chooseImage} />
+            {!!p.imageId && (
+              <Button
+                title="Remove"
+                compact
+                secondary
+                danger
+                icon="trash-outline"
+                disabled={working}
+                onPress={() => confirm("Remove image?", "The category icon shows instead.", () => setImage(null, "manual"), "Remove")}
+              />
+            )}
+          </View>
+        </View>
+        {autoLogo && (
+          <Txt muted size={12}>
+            Logo found for this merchant.
+          </Txt>
+        )}
+        {website === null ? (
+          <View style={[styles.row, { flexWrap: "wrap" }]}>
+            <Button title={autoLogo ? "Another website" : "Logo from website"} compact secondary icon="globe-outline" disabled={working} onPress={() => setWebsite("")} />
+            <Button
+              title="No logo for this merchant"
+              compact
+              secondary
+              icon="close-circle-outline"
+              disabled={working}
+              onPress={() =>
+                confirm("No logo for this merchant?", "Its entries show the category icon instead.", () => merchantLogo(null), "No logo")
+              }
+            />
+          </View>
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Input label="Website" value={website} placeholder="grab.com" autoCapitalize="none" onChangeText={setWebsite} />
+            <View style={styles.row}>
+              <Button title="Find logo" compact icon="search" style={{ flex: 1 }} disabled={working || website.trim().length < 3} onPress={() => void merchantLogo(website.trim())} />
+              <Button title="Cancel" compact secondary style={{ flex: 1 }} disabled={working} onPress={() => setWebsite(null)} />
+            </View>
+          </View>
+        )}
+      </Card>
+    </Section>
+  );
+}
+
+/** The row's review details and source data, folded away until asked for. */
+function MoreDetails({ payload }: { payload: any }) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const meta = payload.metadata || {};
+  const source = Object.entries(meta).filter(([, v]) => v != null && typeof v !== "object");
+  const status = String(meta.reviewStatus || "");
+  const reason = String(meta.suggestionReason || "");
+  const added = meta.addedRow as { reason?: unknown } | undefined;
+  const review = !!(payload.suggestionSource || status || reason || added);
+  if (!review && !source.length) return null;
+  return (
+    <View style={{ gap: 10 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel="More details"
+        onPress={() => setOpen(!open)}
+        hitSlop={8}
+        style={[styles.row, { gap: 6, paddingHorizontal: 4 }]}
+      >
+        <Ionicons name={open ? "chevron-down" : "chevron-forward"} size={16} color={colors.muted} />
+        <Txt bold size={14} muted>
+          More details
+        </Txt>
+      </Pressable>
+      {open && review && (
+        <Card style={{ gap: 6 }}>
+          <Txt bold>Review details</Txt>
+          {!!status && <KeyValue label="Status" value={status} />}
+          {!!added && <Txt muted size={13}>Added to this import by the assistant{added.reason ? `: ${String(added.reason)}` : ""}</Txt>}
+          {!!payload.suggestionSource && (
+            <Txt muted size={13}>
+              Suggested by {payload.suggestionSource} · {Math.round(Number(payload.suggestionConfidence || 0) * 100)}% confidence
+              {payload.suggestionApplied ? " · applied" : " · awaiting review"}
+            </Txt>
+          )}
+          {!!reason && <Txt muted size={13}>{reason}</Txt>}
+        </Card>
+      )}
+      {open && source.length > 0 && (
+        <Card style={{ gap: 8 }}>
+          <Txt bold>Source data</Txt>
+          {source.map(([k, v]) => (
+            <KeyValue key={k} label={humanize(k.replace(/([A-Z])/g, " $1").toLowerCase())} value={String(v)} />
+          ))}
+        </Card>
+      )}
+    </View>
+  );
+}
+
 function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, navigation, close, update, decide }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
@@ -1377,6 +1529,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
     }));
   };
   const categoryName = (id: string) => categories.find((c: any) => c.id === id)?.name;
+  const original = stagedRowOriginal(p);
   return (
     <>
       {(item.row.review?.reasons || []).length > 0 && (
@@ -1442,6 +1595,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
           )}
         </Section>
       )}
+      {main && !closed && <DraftRowImage item={item} categories={categories} update={update} />}
       {!closed && (
         <Form
           key={`${item.row.id}:${item.row.version}`}
@@ -1457,6 +1611,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
             note: p.reimbursableNote || "",
             categoryId: p.categoryId || "",
             accountIdentifier: p.accountIdentifier || "",
+            balance: p.balance ?? "",
           }}
           fields={[
             { key: "date", label: "Date", type: "date", required: true },
@@ -1464,6 +1619,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
             { key: "label", label: "Label", placeholder: "A friendlier name" },
             { key: "amountIn", label: "Money in", type: "number" },
             { key: "amountOut", label: "Money out", type: "number" },
+            { key: "balance", label: "Balance", type: "number", hidden: !main },
             { key: "reimbursable", label: "Reimbursable", type: "boolean", hidden: !canOwe },
             { key: "owed", label: "Amount owed (optional)", placeholder: "Full amount", type: "number", hidden: !canOwe },
             { key: "note", label: "Reimbursable note (optional)", hidden: !canOwe },
@@ -1502,6 +1658,7 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
                 amountOut: outV || null,
                 categoryId: v.categoryId || null,
                 ...(main ? { accountIdentifier: v.accountIdentifier || null } : {}),
+                ...(main ? { balance: v.balance === "" || v.balance == null ? null : Number(v.balance) } : {}),
                 ...(outV > 0 && row.currentPayload?.linkage?.type === "reimbursement" ? { linkage: null } : {}),
               },
             }));
@@ -1510,17 +1667,12 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
           }}
         />
       )}
-      {!!p.metadata && Object.keys(p.metadata).length > 0 && (
-        <Section title="Source data">
-          <Card style={{ gap: 8 }}>
-            {Object.entries(p.metadata)
-              .filter(([, v]) => v != null && typeof v !== "object")
-              .map(([k, v]) => (
-                <KeyValue key={k} label={humanize(k.replace(/([A-Z])/g, " $1").toLowerCase())} value={String(v)} />
-              ))}
-          </Card>
-        </Section>
+      {!!original && (
+        <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
+          Charged {original}; the amounts are SGD.
+        </Txt>
       )}
+      <MoreDetails payload={p} />
     </>
   );
 }
