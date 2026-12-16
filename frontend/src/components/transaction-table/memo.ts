@@ -31,6 +31,7 @@ export function areTransactionTablePropsEqual(
     previous.clearLinkageOnCategoryChange ===
       next.clearLinkageOnCategoryChange &&
     previous.renderExpandedActions === next.renderExpandedActions &&
+    previous.renderTypeActions === next.renderTypeActions &&
     previous.reviewActionLeft === next.reviewActionLeft &&
     previous.parsedData.success === next.parsedData.success &&
     previous.parsedData.filename === next.parsedData.filename &&

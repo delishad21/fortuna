@@ -16,7 +16,9 @@ import {
   decideAgentProposal,
   getAgentDraft,
   reconcileAgentDraft,
+  setAgentDraftRowMerchantLogo,
   updateAgentDraftRow,
+  uploadAgentDraftRowImage,
   validateAgentDraftSelection,
 } from "@/app/actions/agentDrafts";
 import { getCategories } from "@/app/actions/categories";
@@ -25,6 +27,7 @@ import { getAccounts } from "@/app/actions/accounts";
 import type { Account } from "@/lib/accountTypes";
 import { combinedPlans, type ReconcileChange } from "@/lib/reconcile";
 import { ReconcilePanel } from "./ReconcilePanel";
+import { DraftRowExtras } from "./DraftRowExtras";
 import {
   draftTableRows,
   selectedRowIndices,
@@ -403,6 +406,12 @@ export function AgentDraftReviewClient({
     });
   };
 
+  // Money out of a bank statement row that isn't internal can be owed back.
+  const canOwe = (item: { draft: Draft; row: DraftRow }) =>
+    item.draft.mode === "main" &&
+    Number(item.row.currentPayload?.amountOut) > 0 &&
+    item.row.currentPayload?.linkage?.type !== "internal";
+
   const reconcilePlans = combinedPlans(drafts as any);
   const reconcileCount = reconcilePlans.reduce(
     (sum, { plan }) => sum + plan.summary.matched + plan.summary.leftovers,
@@ -606,35 +615,73 @@ export function AgentDraftReviewClient({
         deferCellCommit
         lockLinkedReimbursements={false}
         allowReservedCategorySelection
+        renderTypeActions={(index) => {
+          const item = flatRows[index];
+          if (!item) return null;
+          const payload = item.row.currentPayload;
+          if (!canOwe(item)) return null;
+          const flag = flagFromRow(payload);
+          return (
+            <Button
+              size="sm"
+              variant={editingOwed === item.row.id ? "primary" : "secondary"}
+              disabled={busy}
+              aria-expanded={editingOwed === item.row.id}
+              onClick={() => setEditingOwed(editingOwed === item.row.id ? null : item.row.id)}
+            >
+              {flag ? "Reimbursable · " + flag.owed.toFixed(2) + " " + (flag.note || "") : "Reimbursable…"}
+            </Button>
+          );
+        }}
         renderExpandedActions={(index) => {
           const item = flatRows[index];
           if (!item) return null;
           const payload = item.row.currentPayload;
           const flag = flagFromRow(payload);
+          const draftId = String(item.draft.id);
+          const rowId = String(item.row.id);
+          const setImage = (imageId: string | null, imageSource: "manual" | "auto" | null, logoMerchantKey?: string) =>
+            updateRow(index, (latest) => ({
+              currentPayload: { ...latest.currentPayload, imageId, imageSource, logoMerchantKey: logoMerchantKey ?? null },
+            }));
           return (
             <div className="space-y-3">
-              {item.draft.mode === "main" && Number(payload.amountOut) > 0 && payload.linkage?.type !== "internal" && (
-                editingOwed === item.row.id ? (
-                  <ReimbursableEditor current={flag} amountOut={Number(payload.amountOut)} disabled={busy}
-                    onCancel={() => setEditingOwed(null)}
-                    onSave={async ({ amount, note }) => {
-                      updateRow(index, latest => ({
-                        currentPayload: { ...latest.currentPayload, reimbursable: true, reimbursableAmount: amount ?? null, reimbursableNote: note },
-                      }));
-                      setEditingOwed(null);
-                    }}
-                    onClear={flag ? async () => {
-                      updateRow(index, latest => ({
-                        currentPayload: { ...latest.currentPayload, reimbursable: false, reimbursableAmount: null, reimbursableNote: null },
-                      }));
-                      setEditingOwed(null);
-                    } : undefined}
-                  />
-                ) : (
-                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEditingOwed(item.row.id)}>
-                    {flag ? "Reimbursable · " + flag.owed.toFixed(2) + " " + (flag.note || "") : "Reimbursable…"}
-                  </Button>
-                )
+              {canOwe(item) && editingOwed === item.row.id && (
+                <ReimbursableEditor current={flag} amountOut={Number(payload.amountOut)} disabled={busy}
+                  onCancel={() => setEditingOwed(null)}
+                  onSave={async ({ amount, note }) => {
+                    updateRow(index, latest => ({
+                      currentPayload: { ...latest.currentPayload, reimbursable: true, reimbursableAmount: amount ?? null, reimbursableNote: note },
+                    }));
+                    setEditingOwed(null);
+                  }}
+                  onClear={flag ? async () => {
+                    updateRow(index, latest => ({
+                      currentPayload: { ...latest.currentPayload, reimbursable: false, reimbursableAmount: null, reimbursableNote: null },
+                    }));
+                    setEditingOwed(null);
+                  } : undefined}
+                />
+              )}
+              {item.draft.mode === "main" && (
+                <DraftRowExtras
+                  payload={payload}
+                  categories={categories}
+                  disabled={busy}
+                  onUpload={async (base64) => {
+                    const saved = await uploadAgentDraftRowImage(draftId, rowId, base64);
+                    setImage(saved.imageId, "manual");
+                  }}
+                  onRemove={async () => setImage(null, "manual")}
+                  setLogo={async (website) => {
+                    const result = await setAgentDraftRowMerchantLogo(draftId, rowId, website);
+                    // A hand-set image stays; otherwise the row shows (and commits) the merchant's logo.
+                    if (payload.imageSource !== "manual")
+                      setImage(result.imageId, result.imageId ? "auto" : null, result.merchantKey);
+                    return result;
+                  }}
+                  onBalanceChange={(balance) => updateField(index, "balance", balance)}
+                />
               )}
               {(item.row.review?.reasons || []).map((reason: string) => (
                 <p key={reason} className="text-sm text-primary">

@@ -1,5 +1,5 @@
 import { ENTRY_TYPE } from "@/lib/glossary";
-import { ArrowLeftRight, Receipt, Scissors, X } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, Receipt, Scissors, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { AccountIdentifierSelect } from "@/components/ui/AccountIdentifierSelect";
@@ -22,6 +22,8 @@ interface TransactionRowExpandedProps {
   accountIdentifiers?: AccountIdentifier[];
   isNewAccount?: boolean;
   renderExpandedActions?: () => ReactNode;
+  /** More type buttons, at the end of the Internal / Reimbursement / Reimbursed by… line (e.g. Reimbursable…). */
+  renderTypeActions?: () => ReactNode;
   onAccountIdentifierChange?: (accountIdentifier: string) => void;
   onAddAccountIdentifier?: () => void;
   onLinkageChange?: (linkage: TransactionLinkage | null) => void;
@@ -33,8 +35,9 @@ interface TransactionRowExpandedProps {
 export function TransactionRowExpanded({ colSpan, ...props }: TransactionRowExpandedProps) {
   return (
     <tr className="border-b border-stroke dark:border-dark-3 bg-gray-1 dark:bg-dark-3/30">
-      <td colSpan={colSpan} className="py-3 px-4">
-        <div className="text-sm pl-8">
+      <td colSpan={colSpan} className="py-3 px-3 sm:px-4">
+        {/* On a phone the table scrolls sideways: keep the details in view and wrapped to the screen. */}
+        <div className="sticky left-3 max-w-[calc(100vw-3.5rem)] text-sm sm:static sm:max-w-none sm:pl-8">
           <TransactionRowDetails {...props} />
         </div>
       </td>
@@ -44,8 +47,9 @@ export function TransactionRowExpanded({ colSpan, ...props }: TransactionRowExpa
 
 /**
  * What an open row shows: its account, its type (Internal, Reimbursement,
- * Reimbursed by…), the screen's own actions and the review details. The
- * table's expanded row and the phone's entry cards both use it.
+ * Reimbursed by…), the screen's own actions, and the review details and raw
+ * data folded under "More details". The table's expanded row and the phone's
+ * entry cards both use it.
  */
 export function TransactionRowDetails({
   transaction,
@@ -57,6 +61,7 @@ export function TransactionRowDetails({
   accountIdentifiers = [],
   isNewAccount = false,
   renderExpandedActions,
+  renderTypeActions,
   onAccountIdentifierChange,
   onAddAccountIdentifier,
   onLinkageChange,
@@ -96,6 +101,17 @@ export function TransactionRowDetails({
     onLinkageChange?.(null);
   };
 
+  // Why Mark as Reimbursement can't be pressed, shown on hover rather than as a line of its own.
+  const reimbursementHint = disabled
+    ? undefined
+    : linkage?.type === "internal"
+      ? "Clear Internal to mark this as a reimbursement."
+      : !canMarkReimbursement
+        ? "Reimbursement is available only for positive inflow transactions."
+        : undefined;
+  const typeActions = renderTypeActions?.();
+  const hasReviewDetails = Boolean(transaction.suggestionSource || suggestionReason || reviewStatus || addedRow);
+
   const rawData = Object.entries(transaction.metadata ?? {}).filter(([key]) => key !== "reviewTint");
 
   return (
@@ -121,12 +137,13 @@ export function TransactionRowDetails({
             </div>
           )}
 
+          {!showOptions && typeActions && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">{typeActions}</div>
+          )}
+
           {showOptions && (
             <div className="mb-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-medium text-dark dark:text-white">
-                  Type
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
                 {linkage && (
                   <span
                     className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -167,28 +184,35 @@ export function TransactionRowDetails({
                   </Button>
                 )}
 
-                <Button
-                  variant={
-                    linkage?.type === "reimbursement" ? "primary" : "secondary"
-                  }
-                  size="sm"
-                  onClick={handleMarkReimbursement}
-                  disabled={
-                    disabled ||
-                    linkage?.type === "internal" ||
-                    !canMarkReimbursement
-                  }
-                  leftIcon={<Receipt className="w-4 h-4" />}
-                  className={
-                    linkage?.type === "reimbursement"
-                      ? "!bg-green hover:!bg-green/90"
-                      : ""
-                  }
-                >
-                  {linkage?.type === "reimbursement"
-                    ? `Reimbursement (${linkedCount} linked)`
-                    : ENTRY_TYPE.markReimbursement}
-                </Button>
+                <span title={reimbursementHint} className="inline-flex">
+                  <Button
+                    aria-label={
+                      reimbursementHint
+                        ? `${ENTRY_TYPE.markReimbursement} (${reimbursementHint})`
+                        : undefined
+                    }
+                    variant={
+                      linkage?.type === "reimbursement" ? "primary" : "secondary"
+                    }
+                    size="sm"
+                    onClick={handleMarkReimbursement}
+                    disabled={
+                      disabled ||
+                      linkage?.type === "internal" ||
+                      !canMarkReimbursement
+                    }
+                    leftIcon={<Receipt className="w-4 h-4" />}
+                    className={
+                      linkage?.type === "reimbursement"
+                        ? "!bg-green hover:!bg-green/90"
+                        : ""
+                    }
+                  >
+                    {linkage?.type === "reimbursement"
+                      ? `Reimbursement (${linkedCount} linked)`
+                      : ENTRY_TYPE.markReimbursement}
+                  </Button>
+                </span>
 
                 {onSelectReimbursedBy && canBeReimbursed && (
                   <Button
@@ -203,6 +227,8 @@ export function TransactionRowDetails({
                       : "Reimbursed by…"}
                   </Button>
                 )}
+
+                {typeActions}
 
                 {linkage && linkage.type !== "reimbursed" && (
                   <Button
@@ -231,62 +257,66 @@ export function TransactionRowDetails({
                   {linkedCount !== 1 ? "s" : ""}.
                 </p>
               )}
-
-              {!canMarkReimbursement && (
-                <p className="mt-2 text-xs text-dark-5 dark:text-dark-6">
-                  Reimbursement is available only for positive inflow transactions.
-                </p>
-              )}
             </div>
           )}
 
           {renderExpandedActions && <div className="mb-4">{renderExpandedActions()}</div>}
 
-          {(transaction.suggestionSource || suggestionReason || reviewStatus || addedRow) && (
-            <div className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3">
-              <div className="mb-1 font-medium text-dark dark:text-white">
-                Review details
-              </div>
-              {reviewStatus && (
-                <p className="text-dark-5 dark:text-dark-6">Status: {reviewStatus}</p>
-              )}
-              {addedRow && (
-                <p className="text-dark-5 dark:text-dark-6">
-                  Added to this import by the assistant{addedReason ? `: ${addedReason}` : ""}
-                </p>
-              )}
-              {transaction.suggestionSource && (
-                <p className="text-dark-5 dark:text-dark-6">
-                  Suggested by {transaction.suggestionSource} · {Math.round(Number(transaction.suggestionConfidence || 0) * 100)}% confidence
-                  {transaction.suggestionApplied ? " · applied" : " · awaiting review"}
-                </p>
-              )}
-              {suggestionReason && (
-                <p className="mt-1 text-dark-5 dark:text-dark-6">{suggestionReason}</p>
-              )}
-            </div>
-          )}
+          {(hasReviewDetails || rawData.length > 0) && (
+            <details className="group">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-medium text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                More details
+              </summary>
+              <div className="mt-3">
+                {hasReviewDetails && (
+                  <div className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3">
+                    <div className="mb-1 font-medium text-dark dark:text-white">
+                      Review details
+                    </div>
+                    {reviewStatus && (
+                      <p className="text-dark-5 dark:text-dark-6">Status: {reviewStatus}</p>
+                    )}
+                    {addedRow && (
+                      <p className="text-dark-5 dark:text-dark-6">
+                        Added to this import by the assistant{addedReason ? `: ${addedReason}` : ""}
+                      </p>
+                    )}
+                    {transaction.suggestionSource && (
+                      <p className="text-dark-5 dark:text-dark-6">
+                        Suggested by {transaction.suggestionSource} · {Math.round(Number(transaction.suggestionConfidence || 0) * 100)}% confidence
+                        {transaction.suggestionApplied ? " · applied" : " · awaiting review"}
+                      </p>
+                    )}
+                    {suggestionReason && (
+                      <p className="mt-1 text-dark-5 dark:text-dark-6">{suggestionReason}</p>
+                    )}
+                  </div>
+                )}
 
-          {rawData.length > 0 && (
-          <div className="space-y-1">
-            <div className="font-medium text-dark dark:text-white mb-2">
-              Raw data
-            </div>
-            {rawData.map(([key, value]) => (
-              <div key={key} className="flex gap-2 text-dark-5 dark:text-dark-6">
-                <span className="font-medium capitalize min-w-[120px]">
-                  {key}:
-                </span>
-                <span className="break-all">
-                  {value === null || value === undefined
-                    ? "-"
-                    : typeof value === "object"
-                      ? JSON.stringify(value)
-                      : String(value)}
-                </span>
+                {rawData.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-medium text-dark dark:text-white mb-2">
+                    Raw data
+                  </div>
+                  {rawData.map(([key, value]) => (
+                    <div key={key} className="flex gap-2 text-dark-5 dark:text-dark-6">
+                      <span className="font-medium capitalize min-w-[120px]">
+                        {key}:
+                      </span>
+                      <span className="break-all">
+                        {value === null || value === undefined
+                          ? "-"
+                          : typeof value === "object"
+                            ? JSON.stringify(value)
+                            : String(value)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                )}
               </div>
-            ))}
-          </div>
+            </details>
           )}
     </>
   );

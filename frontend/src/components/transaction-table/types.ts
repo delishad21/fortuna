@@ -149,6 +149,8 @@ export interface TransactionTableProps {
     index: number,
     transaction: Transaction,
   ) => ReactNode;
+  /** More buttons at the end of an open row's type line (Internal, Reimbursement, Reimbursed by…). */
+  renderTypeActions?: (index: number, transaction: Transaction) => ReactNode;
   reviewActionLeft?: ReactNode;
   primaryActionLabel?: string;
   /** Shows the primary action as unavailable; the caller ignores clicks on it. */

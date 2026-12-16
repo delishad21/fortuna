@@ -135,6 +135,25 @@ export async function updateAgentDraftRow(
   );
 }
 
+/** Stores an image for a staged row; put the returned id on the row (imageId, imageSource "manual"). */
+export async function uploadAgentDraftRowImage(draftId: string, rowId: string, base64: string) {
+  return request<{ imageId: string; imageUrl: string }>(
+    `/api/agent/drafts/${encodeURIComponent(draftId)}/rows/${encodeURIComponent(rowId)}/image`,
+    { method: "PUT", body: JSON.stringify({ base64 }) },
+  );
+}
+
+/**
+ * The logo of a staged row's merchant from a website, or none (null), for all of that
+ * merchant's entries with an automatic logo. Put the returned logo on the row.
+ */
+export async function setAgentDraftRowMerchantLogo(draftId: string, rowId: string, domain: string | null) {
+  return request<{ merchantKey: string; imageId: string | null; imageUrl: string | null; transactions: number }>(
+    `/api/agent/drafts/${encodeURIComponent(draftId)}/rows/${encodeURIComponent(rowId)}/merchant-logo`,
+    domain ? { method: "PUT", body: JSON.stringify({ domain }) } : { method: "DELETE" },
+  );
+}
+
 export async function validateAgentDraft(draftId: string) {
   return request<Record<string, any>>(`/api/agent/drafts/${encodeURIComponent(draftId)}/validate`, {
     method: "POST",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatOriginal, originalAmountText, parseSgdAmount, questionEstimate, sgdAmountNote } from "./foreignAmounts";
+import { formatOriginal, originalAmountText, parseSgdAmount, questionEstimate, sgdAmountNote, stagedRowOriginal } from "./foreignAmounts";
 
 test("original amounts read like the bank shows them", () => {
   assert.equal(formatOriginal("JPY", 1030), "JPY 1,030");
@@ -29,4 +29,12 @@ test("the note says where the SGD amount came from", () => {
   );
   assert.equal(sgdAmountNote({ originalCurrency: "HKD", sgdAmountStatus: "known", sgdAmountSource: "app" }), "SGD amount from the bank's app.");
   assert.equal(sgdAmountNote({ originalCurrency: null }), null);
+});
+
+test("a staged row's foreign amount comes from its fields or its parsed metadata", () => {
+  assert.equal(stagedRowOriginal({ metadata: { foreignCurrency: "usd", foreignAmount: "30.12" } }), "USD 30.12");
+  assert.equal(stagedRowOriginal({ originalCurrency: "JPY", originalAmount: 1030 }), "JPY 1,030");
+  // Blank parser columns and the row's own currency are not foreign amounts.
+  assert.equal(stagedRowOriginal({ metadata: { foreignCurrency: "", foreignAmount: "" } }), null);
+  assert.equal(stagedRowOriginal({ currency: "SGD", metadata: { foreignCurrency: "SGD", foreignAmount: 5 } }), null);
 });

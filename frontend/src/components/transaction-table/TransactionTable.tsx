@@ -224,6 +224,7 @@ function TransactionTableComponent({
   allowReservedCategorySelection = false,
   clearLinkageOnCategoryChange = true,
   renderExpandedActions,
+  renderTypeActions,
   reviewActionLeft,
   primaryActionLabel,
   primaryActionDisabled = false,
@@ -1437,6 +1438,11 @@ function TransactionTableComponent({
                       renderExpandedActions={
                         renderExpandedActions
                           ? () => renderExpandedActions(index, transaction)
+                          : undefined
+                      }
+                      renderTypeActions={
+                        renderTypeActions
+                          ? () => renderTypeActions(index, transaction)
                           : undefined
                       }
                       onAccountIdentifierChange={

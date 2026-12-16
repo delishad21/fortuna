@@ -5,18 +5,26 @@ import { Button } from "@/components/ui/Button";
 import { TextInput } from "@/components/ui/TextInput";
 import { setMerchantLogo } from "@/app/actions/accounts";
 
+type LogoResult = { imageId: string | null; transactions: number };
+
 /**
  * Under a transaction's image: the merchant's logo found automatically can be
  * replaced from another website, or turned off, for all of that merchant's
  * entries with an automatic logo. An image set by hand stays as it is.
+ * A staged row passes `setLogo` (it has no transaction yet) and can turn the
+ * logo off before one is found (`canTurnOff`).
  */
 export function MerchantLogoControl({
   transactionId,
+  setLogo,
+  canTurnOff = false,
   imageSource,
   hasImage,
   onChanged,
 }: {
-  transactionId: string;
+  transactionId?: string;
+  setLogo?: (website: string | null) => Promise<LogoResult>;
+  canTurnOff?: boolean;
   imageSource: string | null | undefined;
   hasImage: boolean;
   onChanged: (imageId: string | null, imageSource: string | null) => void;
@@ -31,7 +39,7 @@ export function MerchantLogoControl({
     setBusy(true);
     setError("");
     try {
-      const result = await setMerchantLogo(transactionId, website);
+      const result = setLogo ? await setLogo(website) : await setMerchantLogo(transactionId as string, website);
       onChanged(result.imageId, result.imageId ? "auto" : null);
       setEditing(false);
       setDomain("");
@@ -72,7 +80,7 @@ export function MerchantLogoControl({
           <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => setEditing(true)}>
             {automatic ? "Use another website" : "Merchant logo from a website"}
           </button>
-          {automatic && (
+          {(automatic || canTurnOff) && (
             <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => void run(null)}>
               No logo for this merchant
             </button>

@@ -56,6 +56,20 @@ export function originalAmountText(tx: ForeignAmountFields) {
   return tx.originalCurrency && tx.originalAmount != null ? formatOriginal(tx.originalCurrency, tx.originalAmount) : null;
 }
 
+/**
+ * What a staged statement row was charged in another currency ("USD 30.12"),
+ * read as the commit does (the row's own fields or its parsed metadata), or null.
+ */
+export function stagedRowOriginal(payload: Record<string, any>) {
+  const meta = payload.metadata ?? {};
+  const currency = String(payload.originalCurrency ?? meta.originalCurrency ?? meta.foreignCurrency ?? "")
+    .trim()
+    .toUpperCase();
+  const amount = Number(payload.originalAmount ?? meta.originalAmount ?? meta.foreignAmount);
+  if (!/^[A-Z]{3}$/.test(currency) || currency === String(payload.currency || "SGD").toUpperCase()) return null;
+  return Number.isFinite(amount) && amount > 0 ? formatOriginal(currency, amount) : null;
+}
+
 export const isEstimated = (tx: ForeignAmountFields) => tx.sgdAmountStatus === "estimated";
 export const isAmountMissing = (tx: ForeignAmountFields) => tx.sgdAmountStatus === "missing";
 export const isAmountUnknown = (tx: ForeignAmountFields) => isEstimated(tx) || isAmountMissing(tx);
