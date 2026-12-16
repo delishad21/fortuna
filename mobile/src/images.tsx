@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Image, Platform, View } from "react-native";
+import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { useApi } from "./api";
 import { RADIUS, IconBubble } from "./ui";
@@ -8,51 +9,90 @@ import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 const TYPES = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"];
 const MAX_BYTES = 5 * 1024 * 1024;
 
-type AuthedSource = { uri: string; headers?: Record<string, string> }[];
+/**
+ * Server images by URL: a cached file on the phone, a blob URL on web. Each image is fetched once
+ * per app run however many rows show it; image ids are immutable on the server, so a cached file
+ * stays valid.
+ */
+const loading = new Map<string, Promise<string>>();
+const CACHE_DIR = "server-images";
 
-/** Blob URLs of images already fetched on web, by URL and token, so a list doesn't refetch each row. */
-const webBlobs = new Map<string, Promise<string>>();
+function cacheFile(url: string) {
+  return new File(Paths.cache, CACHE_DIR, url.replace(/^https?:\/\//, "").replace(/[^\w.-]+/g, "_"));
+}
+
+/** The local URI of an image already on the phone, else null. */
+function cachedUri(url: string | null) {
+  if (!url || Platform.OS === "web") return null;
+  try {
+    const file = cacheFile(url);
+    return file.exists ? file.uri : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadImage(url: string, token: string) {
+  let pending = loading.get(url);
+  if (pending) return pending;
+  const headers = { Authorization: `Bearer ${token}` };
+  pending =
+    Platform.OS === "web"
+      ? fetch(url, { headers })
+          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+          .then((blob) => URL.createObjectURL(blob))
+      : (async () => {
+          const dir = new Directory(Paths.cache, CACHE_DIR);
+          dir.create({ idempotent: true, intermediates: true });
+          // Into a .part file first, so an interrupted download never looks like a cached image.
+          const file = cacheFile(url);
+          const part = new File(`${file.uri}.part`);
+          try {
+            await File.downloadFileAsync(url, part, { headers, idempotent: true });
+            await part.move(file, { overwrite: true });
+            return file.uri;
+          } catch (error) {
+            if (part.exists) part.delete();
+            throw error;
+          }
+        })();
+  pending.catch(() => loading.delete(url));
+  loading.set(url, pending);
+  return pending;
+}
 
 /**
- * An `<Image>` source for a server path such as /api/images/…, sent with the session's token, or
- * null while there is none (no path, no session, or still loading on web).
+ * A local URI for a server path such as /api/images/…, loaded with the session's token, or null
+ * while there is none (no path or session, still loading, or `failed`).
  *
- * The source is an array on purpose: on Android, React Native only passes `headers` to the native
- * image view when the source is an array (Image.android.js copies `source[0].headers`); an object
- * source loads without the Authorization header and the server answers 401. Web's <img> can't send
- * a header at all, so there the image is fetched with the token into a blob URL.
+ * The image is downloaded rather than handed to <Image> with headers: React Native's
+ * Image.android.js only passes `source.headers` on to the native view for an array source, so an
+ * object source { uri, headers } went without the token and got a 401. Downloading doesn't depend on
+ * that, and keeps each image on the phone. Web's <img> can't send a header at all.
  */
-export function useAuthedImageSource(path?: string | null): { source: AuthedSource | null; failed: boolean } {
+export function useAuthedImage(path?: string | null): { uri: string | null; failed: boolean } {
   const { session } = useApi();
   const url = path && session ? `${session.server}${path}` : null;
   const token = session?.token;
-  const [web, setWeb] = useState<{ url: string; uri?: string; failed?: boolean } | null>(null);
+  const [state, setState] = useState<{ url: string | null; uri: string | null; failed: boolean }>(() => ({
+    url,
+    uri: cachedUri(url),
+    failed: false,
+  }));
+  const current = state.url === url ? state : { url, uri: cachedUri(url), failed: false };
+  const ready = !!current.uri;
   useEffect(() => {
-    if (Platform.OS !== "web" || !url) return;
-    const key = `${token}\n${url}`;
-    let blob = webBlobs.get(key);
-    if (!blob) {
-      blob = fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((b) => URL.createObjectURL(b));
-      blob.catch(() => webBlobs.delete(key));
-      webBlobs.set(key, blob);
-    }
+    if (!url || !token || ready) return;
     let cancelled = false;
-    blob.then(
-      (uri) => !cancelled && setWeb({ url, uri }),
-      () => !cancelled && setWeb({ url, failed: true }),
+    loadImage(url, token).then(
+      (uri) => !cancelled && setState({ url, uri, failed: false }),
+      () => !cancelled && setState({ url, uri: null, failed: true }),
     );
     return () => {
       cancelled = true;
     };
-  }, [url, token]);
-  if (!url) return { source: null, failed: false };
-  if (Platform.OS === "web") {
-    const current = web?.url === url ? web : null;
-    return { source: current?.uri ? [{ uri: current.uri }] : null, failed: !!current?.failed };
-  }
-  return { source: [{ uri: url, headers: { Authorization: `Bearer ${token}` } }], failed: false };
+  }, [url, token, ready]);
+  return { uri: current.uri, failed: current.failed };
 }
 
 /**
@@ -87,13 +127,13 @@ export function RemoteImage({
   size?: number;
   fallback: React.ReactNode;
 }) {
-  const { source, failed: fetchFailed } = useAuthedImageSource(path);
+  const { uri, failed: loadFailed } = useAuthedImage(path);
   const [failed, setFailed] = useState<string | null>(null);
-  if (!source || fetchFailed || failed === path) return <>{fallback}</>;
+  if (!uri || loadFailed || failed === path) return <>{fallback}</>;
   return (
     <View style={{ width: size, height: size, borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
       <Image
-        source={source}
+        source={{ uri }}
         style={{ width: size, height: size }}
         resizeMode="cover"
         accessibilityIgnoresInvertColors

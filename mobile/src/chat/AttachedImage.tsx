@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { Image, Platform } from "react-native";
+import React from "react";
+import { Image } from "react-native";
 import { RADIUS, Txt, useTheme } from "../ui";
-import { useApi } from "../api";
+import { useAuthedImage } from "../images";
 import { attachmentContentPath } from "./api";
 
 /** A sent image, loaded with the session token from the owner-scoped chat endpoint. */
@@ -12,30 +12,10 @@ export function AttachedImage({
   id: string;
   filename: string;
 }) {
-  const { session } = useApi();
   const { colors } = useTheme();
-  const [uri, setUri] = useState<string | null>(null),
-    [failed, setFailed] = useState(false);
-  const url = `${session?.server || ""}${attachmentContentPath(id)}`;
-  useEffect(() => {
-    if (Platform.OS !== "web") return setUri(url);
-    // Web <img> cannot send an Authorization header; fetch into a blob URL instead.
-    let objectUrl = "";
-    let cancelled = false;
-    fetch(url, { headers: { Authorization: `Bearer ${session?.token}` } })
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error())))
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUri(objectUrl);
-      })
-      .catch(() => !cancelled && setFailed(true));
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [url, session?.token]);
-  if (failed)
+  const [failed, setFailed] = React.useState(false);
+  const { uri, failed: loadFailed } = useAuthedImage(attachmentContentPath(id));
+  if (failed || loadFailed)
     return (
       <Txt muted size={12}>
         Image: {filename} (deleted)
@@ -45,12 +25,7 @@ export function AttachedImage({
   return (
     <Image
       accessibilityLabel={filename}
-      source={
-        Platform.OS === "web"
-          ? { uri }
-          : // An array, so Android sends the header (see useAuthedImageSource in ../images).
-            [{ uri, headers: { Authorization: `Bearer ${session?.token}` } }]
-      }
+      source={{ uri }}
       onError={() => setFailed(true)}
       resizeMode="contain"
       style={{
