@@ -122,16 +122,19 @@ export function RemoteImage({
   path,
   size = 40,
   fallback,
+  round = false,
 }: {
   path?: string | null;
   size?: number;
   fallback: React.ReactNode;
+  /** A circle instead of the rounded square. */
+  round?: boolean;
 }) {
   const { uri, failed: loadFailed } = useAuthedImage(path);
   const [failed, setFailed] = useState<string | null>(null);
   if (!uri || loadFailed || failed === path) return <>{fallback}</>;
   return (
-    <View style={{ width: size, height: size, borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
+    <View style={{ width: size, height: size, borderRadius: round ? size / 2 : RADIUS.control, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
       <Image
         source={{ uri }}
         style={{ width: size, height: size }}
@@ -147,13 +150,15 @@ export function RemoteImage({
 const UNCATEGORIZED_COLOR = "#9CA3AF";
 
 /** A saved transaction's image, else its category's icon in white on a solid tile in the category's colour. */
-export function TransactionThumb({ item, size = 36 }: { item: any; size?: number }) {
+export function TransactionThumb({ item, size = 36, round = false }: { item: any; size?: number; round?: boolean }) {
   const category = item.category || { name: "Uncategorized" };
+  const tile = <IconBubble solid icon={categoryIonicon(category)} color={item.category?.color || UNCATEGORIZED_COLOR} size={size} />;
   return (
     <RemoteImage
       path={item.imageId ? `/api/images/${item.imageId}` : null}
       size={size}
-      fallback={<IconBubble solid icon={categoryIonicon(category)} color={item.category?.color || UNCATEGORIZED_COLOR} size={size} />}
+      round={round}
+      fallback={round ? <View style={{ borderRadius: size / 2, overflow: "hidden" }}>{tile}</View> : tile}
     />
   );
 }

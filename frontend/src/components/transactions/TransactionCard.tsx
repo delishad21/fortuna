@@ -241,14 +241,6 @@ export function TransactionCard({
 
   const isIncome = hasAmount(transaction.amountIn);
   const amount = (isIncome ? transaction.amountIn : transaction.amountOut) ?? 0;
-  const reimbursedTotal =
-    linkedTransactions?.reimbursedBy.reduce(
-      (sum, linked) => sum + (linked.reimbursementAmount ?? 0),
-      0,
-    ) ?? 0;
-  const currentOut = Math.max(transaction.amountOut ?? 0, 0);
-  const remainingOut = Math.max(currentOut - reimbursedTotal, 0);
-
   // The left edge is the row's colour: the account's (or the list's accent),
   // green for a reimbursement, grey for internal. Chips stay neutral beside it.
   const showEdge = Boolean(accentColor || accountColor || isReimbursement || isInternal);
@@ -275,13 +267,6 @@ export function TransactionCard({
     transaction.label && transaction.label.trim().length > 0 ? transaction.label : transaction.description;
   // The bank's text under the title, when the label replaced it.
   const showDescription = compact || title.trim().toLowerCase() !== transaction.description.trim().toLowerCase();
-
-  const extraDetails = Object.entries(transaction.metadata ?? {}).filter(
-    ([key, value]) =>
-      key !== "classification" &&
-      !isInternalDetail(key, value) &&
-      !(transaction.entrySource === "assistant" && (key === "merchant" || key === "transactionType")),
-  );
 
   const getLeftBorderColor = () => {
     if (isReimbursement) return "#22c55e"; // bright green for reimbursement
@@ -546,312 +531,375 @@ export function TransactionCard({
           isExpanded ? "max-h-[1400px] opacity-100" : "max-h-0 opacity-0"
         }`}
       >
-        <div className="border-t border-stroke dark:border-dark-3 bg-gray-1 dark:bg-dark-3/50 p-4">
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <div className="text-dark-5 dark:text-dark-6">Date</div>
-              <div className="font-medium text-dark dark:text-white mt-0.5">
-                {formatDate(transaction.date)}
-                {typeof transaction.metadata?.time === "string" &&
-                  ` · ${transaction.metadata.time}`}
-              </div>
-            </div>
+        <TransactionDetails
+          transaction={transaction}
+          accountColor={accountColor}
+          accountName={accountName}
+          onMarkReviewed={onMarkReviewed}
+          linkedTransactions={linkedTransactions}
+        />
+      </div>
+    </div>
+  );
+}
 
-            <div>
-              <div className="text-dark-5 dark:text-dark-6">Label</div>
-              <div className="font-medium text-dark dark:text-white mt-0.5">
-                {transaction.label && transaction.label.trim().length > 0
-                  ? transaction.label
-                  : transaction.description}
-              </div>
-            </div>
+/**
+ * A transaction's details as a row shows them when it opens: dates, label,
+ * category, account, source and statement, review, amounts, extra details and
+ * linked reimbursements. TransactionCard and the Transactions page's
+ * Calendar rows both use it.
+ */
+export function TransactionDetails({
+  transaction,
+  accountColor,
+  accountName,
+  onMarkReviewed,
+  linkedTransactions,
+}: {
+  transaction: TransactionCardTransaction;
+  accountColor?: string;
+  accountName?: string;
+  onMarkReviewed?: (id: string) => void;
+  linkedTransactions?: TransactionCardProps["linkedTransactions"];
+}) {
+  const accountText = [
+    transaction.account?.name || accountName || transaction.accountIdentifier,
+    transaction.card ? cardDisplay(transaction.card) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const hasAccount = Boolean(transaction.accountIdentifier || transaction.account);
+  const toReview = transaction.reviewStatus === "to_review";
+  const formatDate = (dateString: string) => formatDay(dateString);
+  const formatAmountInCurrency = (amount: number | null, currency?: string | null) => {
+    if (amount === null) return "-";
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: currency || transaction.displayCurrency || transaction.currency || "SGD",
+    }).format(amount);
+  };
+  const formatAmount = (amount: number | null) =>
+    formatAmountInCurrency(amount, transaction.displayCurrency || transaction.currency || "SGD");
+  const isIncome = hasAmount(transaction.amountIn);
+  const reimbursedTotal =
+    linkedTransactions?.reimbursedBy.reduce(
+      (sum, linked) => sum + (linked.reimbursementAmount ?? 0),
+      0,
+    ) ?? 0;
+  const currentOut = Math.max(transaction.amountOut ?? 0, 0);
+  const remainingOut = Math.max(currentOut - reimbursedTotal, 0);
+  const extraDetails = Object.entries(transaction.metadata ?? {}).filter(
+    ([key, value]) =>
+      key !== "classification" &&
+      !isInternalDetail(key, value) &&
+      !(transaction.entrySource === "assistant" && (key === "merchant" || key === "transactionType")),
+  );
 
-            <div>
-              <div className="text-dark-5 dark:text-dark-6">Description</div>
-              <div className="font-medium text-dark dark:text-white mt-0.5">
-                {transaction.description}
-              </div>
-            </div>
-
-            {transaction.category && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Category</div>
-                <div className="font-medium text-dark dark:text-white mt-0.5 flex items-center gap-2">
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: transaction.category.color }}
-                  />
-                  <span>{transaction.category.name}</span>
-                </div>
-              </div>
-            )}
-
-            {hasAccount && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Account</div>
-                <div className="font-medium text-dark dark:text-white mt-0.5 flex items-center gap-2">
-                  {(transaction.account?.color || accountColor) && (
-                    <span
-                      className="w-2.5 h-2.5 rounded-full"
-                      style={{ backgroundColor: transaction.account?.color || accountColor }}
-                    />
-                  )}
-                  <span>{accountText}</span>
-                </div>
-                {transaction.account && transaction.accountIdentifier && (
-                  <div className="text-xs text-dark-5 dark:text-dark-6 mt-0.5">
-                    {transaction.accountIdentifier}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {transaction.entrySource && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Source</div>
-                <div className="font-medium text-dark dark:text-white mt-0.5">
-                  {entrySourceLabel(transaction.entrySource)}
-                </div>
-              </div>
-            )}
-
-            {transaction.entrySource && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Statement</div>
-                <div className="font-medium text-dark dark:text-white mt-0.5">
-                  {statementStatusLabel(transaction.statementStatus, transaction.reconciled)}
-                  {transaction.reconciled && transaction.reconciledAt
-                    ? ` on ${formatDate(transaction.reconciledAt)}`
-                    : ""}
-                </div>
-                {statementStatusDetail(transaction.statementStatus) ? (
-                  <div className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
-                    {statementStatusDetail(transaction.statementStatus)}
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            {classificationLabel(transaction.metadata?.classification) && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Category from</div>
-                <div className="font-medium text-dark dark:text-white mt-0.5">
-                  {classificationLabel(transaction.metadata?.classification)}
-                </div>
-              </div>
-            )}
-
-            {toReview && (
-              <div className="col-span-2">
-                <div className="text-dark-5 dark:text-dark-6">Review</div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-medium text-dark dark:text-white">
-                  <span>
-                    To review
-                    {transaction.reviewReasons?.length
-                      ? ` · ${reviewReasonsText(transaction.reviewReasons)}`
-                      : ""}
-                  </span>
-                  {onMarkReviewed && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onMarkReviewed(transaction.id);
-                      }}
-                      className="rounded border border-stroke px-2 py-0.5 text-xs text-dark hover:bg-gray-2 dark:border-dark-3 dark:text-white dark:hover:bg-dark-3"
-                    >
-                      Mark reviewed
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {transaction.entrySource === "assistant" &&
-              transaction.metadata?.classification && (
-                <div className="col-span-2">
-                  <div className="text-dark-5 dark:text-dark-6 mb-2">
-                    How it was classified
-                  </div>
-                  <AssistantDecision
-                    classification={transaction.metadata.classification}
-                    decision={transaction.metadata.classification.assistant}
-                    transactionType={transaction.metadata.transactionType}
-                    merchant={transaction.metadata.merchant}
-                  />
-                </div>
-              )}
-
-            {transaction.balance !== null && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Balance</div>
-                <div className="font-medium text-dark dark:text-white mt-0.5">
-                  {formatAmount(transaction.balance)}
-                </div>
-              </div>
-            )}
-
-            {hasAmount(transaction.amountIn) && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Amount In</div>
-                <div className="font-medium text-green dark:text-green-light mt-0.5">
-                  {formatAmount(transaction.amountIn)}
-                </div>
-              </div>
-            )}
-
-            {hasAmount(transaction.amountOut) && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">Amount Out</div>
-                <div className="font-medium text-red dark:text-red-light mt-0.5">
-                  {formatAmount(transaction.amountOut)}
-                </div>
-              </div>
-            )}
-
-            {transaction.secondaryAmount && transaction.secondaryAmount.value > 0 && (
-              <div>
-                <div className="text-dark-5 dark:text-dark-6">
-                  {transaction.secondaryAmount.label || "Secondary Amount"}
-                </div>
-                <div
-                  className={`font-medium mt-0.5 ${
-                    transaction.secondaryAmount.muted
-                      ? "text-dark-5 dark:text-dark-6"
-                      : transaction.secondaryAmount.direction
-                        ? transaction.secondaryAmount.direction === "in"
-                          ? "text-green dark:text-green-light"
-                          : "text-red dark:text-red-light"
-                        : isIncome
-                          ? "text-green dark:text-green-light"
-                          : "text-red dark:text-red-light"
-                  }`}
-                >
-                  {transaction.secondaryAmount.direction
-                    ? transaction.secondaryAmount.direction === "in"
-                      ? "+"
-                      : "-"
-                    : isIncome
-                      ? "+"
-                      : "-"}
-                  {formatAmountInCurrency(
-                    Math.abs(transaction.secondaryAmount.value),
-                    transaction.secondaryAmount.currency,
-                  )}
-                </div>
-              </div>
-            )}
-
-            {extraDetails.length > 0 && (
-                <div className="col-span-2">
-                  <div className="text-dark-5 dark:text-dark-6 mb-2">
-                    Additional details
-                  </div>
-                  <div className="bg-white dark:bg-dark-2 rounded border border-stroke dark:border-dark-3 p-3">
-                    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
-                      {extraDetails
-                        .map(
-                        ([key, value]) => (
-                          <div key={key} className="flex gap-2">
-                            <dt className="text-dark-5 dark:text-dark-6">
-                              {key.replace(/([A-Z])/g, " $1").trim()}:
-                            </dt>
-                            <dd className="text-dark dark:text-white font-medium truncate">
-                              {String(value)}
-                            </dd>
-                          </div>
-                        ),
-                      )}
-                    </dl>
-                  </div>
-                </div>
-              )}
-
-            {/* Linked Transactions Section */}
-            {linkedTransactions &&
-              (linkedTransactions.reimburses.length > 0 ||
-                linkedTransactions.reimbursedBy.length > 0) && (
-                <div className="col-span-2 mt-2">
-                  {linkedTransactions.reimbursedBy.length > 0 &&
-                    hasAmount(transaction.amountOut) && (
-                      <div className="mb-3 grid grid-cols-1 gap-2 rounded border border-stroke bg-white p-3 dark:border-dark-3 dark:bg-dark-2 md:grid-cols-3">
-                        <div>
-                          <div className="text-[11px] text-dark-5 dark:text-dark-6">
-                            Original Out
-                          </div>
-                          <div className="text-sm font-semibold text-red dark:text-red-light">
-                            {formatAmount(currentOut)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-dark-5 dark:text-dark-6">
-                            Reimbursed
-                          </div>
-                          <div className="text-sm font-semibold text-green dark:text-green-light">
-                            {formatAmount(reimbursedTotal)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-dark-5 dark:text-dark-6">
-                            Remaining
-                          </div>
-                          <div className="text-sm font-semibold text-primary">
-                            {formatAmount(remainingOut)}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                  {/* Reimburses Section */}
-                  {linkedTransactions.reimburses.length > 0 && (
-                    <div className="mb-4">
-                      <div className="text-dark-5 dark:text-dark-6 mb-3 flex items-center gap-2">
-                        <Receipt className="w-4 h-4 text-green" />
-                        <span>
-                          This reimbursement pays ({linkedTransactions.reimburses.length})
-                        </span>
-                      </div>
-                      <div className="space-y-3">
-                        {linkedTransactions.reimburses.map((linked) => (
-                          <LinkedTransactionPreview
-                            key={linked.id}
-                            transaction={linked}
-                            formatDate={formatDate}
-                            formatAmount={formatAmount}
-                            mode="pays"
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Reimbursed By Section */}
-                  {linkedTransactions.reimbursedBy.length > 0 && (
-                    <div>
-                      <div className="text-dark-5 dark:text-dark-6 mb-3 flex items-center gap-2">
-                        <Link2 className="w-4 h-4 text-green" />
-                        <span>
-                          Reimbursed by (
-                          {linkedTransactions.reimbursedBy.length})
-                        </span>
-                      </div>
-                      <div className="space-y-3">
-                        {linkedTransactions.reimbursedBy.map((linked) => (
-                          <LinkedTransactionPreview
-                            key={linked.id}
-                            transaction={linked}
-                            formatDate={formatDate}
-                            formatAmount={formatAmount}
-                            mode="received"
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+  return (
+    <div className="border-t border-stroke dark:border-dark-3 bg-gray-1 dark:bg-dark-3/50 p-4">
+      <div className="grid grid-cols-2 gap-4 text-sm">
+        <div>
+          <div className="text-dark-5 dark:text-dark-6">Date</div>
+          <div className="font-medium text-dark dark:text-white mt-0.5">
+            {formatDate(transaction.date)}
+            {typeof transaction.metadata?.time === "string" &&
+              ` · ${transaction.metadata.time}`}
           </div>
         </div>
+
+        <div>
+          <div className="text-dark-5 dark:text-dark-6">Label</div>
+          <div className="font-medium text-dark dark:text-white mt-0.5">
+            {transaction.label && transaction.label.trim().length > 0
+              ? transaction.label
+              : transaction.description}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-dark-5 dark:text-dark-6">Description</div>
+          <div className="font-medium text-dark dark:text-white mt-0.5">
+            {transaction.description}
+          </div>
+        </div>
+
+        {transaction.category && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Category</div>
+            <div className="font-medium text-dark dark:text-white mt-0.5 flex items-center gap-2">
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: transaction.category.color }}
+              />
+              <span>{transaction.category.name}</span>
+            </div>
+          </div>
+        )}
+
+        {hasAccount && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Account</div>
+            <div className="font-medium text-dark dark:text-white mt-0.5 flex items-center gap-2">
+              {(transaction.account?.color || accountColor) && (
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: transaction.account?.color || accountColor }}
+                />
+              )}
+              <span>{accountText}</span>
+            </div>
+            {transaction.account && transaction.accountIdentifier && (
+              <div className="text-xs text-dark-5 dark:text-dark-6 mt-0.5">
+                {transaction.accountIdentifier}
+              </div>
+            )}
+          </div>
+        )}
+
+        {transaction.entrySource && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Source</div>
+            <div className="font-medium text-dark dark:text-white mt-0.5">
+              {entrySourceLabel(transaction.entrySource)}
+            </div>
+          </div>
+        )}
+
+        {transaction.entrySource && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Statement</div>
+            <div className="font-medium text-dark dark:text-white mt-0.5">
+              {statementStatusLabel(transaction.statementStatus, transaction.reconciled)}
+              {transaction.reconciled && transaction.reconciledAt
+                ? ` on ${formatDate(transaction.reconciledAt)}`
+                : ""}
+            </div>
+            {statementStatusDetail(transaction.statementStatus) ? (
+              <div className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
+                {statementStatusDetail(transaction.statementStatus)}
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        {classificationLabel(transaction.metadata?.classification) && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Category from</div>
+            <div className="font-medium text-dark dark:text-white mt-0.5">
+              {classificationLabel(transaction.metadata?.classification)}
+            </div>
+          </div>
+        )}
+
+        {toReview && (
+          <div className="col-span-2">
+            <div className="text-dark-5 dark:text-dark-6">Review</div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 font-medium text-dark dark:text-white">
+              <span>
+                To review
+                {transaction.reviewReasons?.length
+                  ? ` · ${reviewReasonsText(transaction.reviewReasons)}`
+                  : ""}
+              </span>
+              {onMarkReviewed && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onMarkReviewed(transaction.id);
+                  }}
+                  className="rounded border border-stroke px-2 py-0.5 text-xs text-dark hover:bg-gray-2 dark:border-dark-3 dark:text-white dark:hover:bg-dark-3"
+                >
+                  Mark reviewed
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {transaction.entrySource === "assistant" &&
+          transaction.metadata?.classification && (
+            <div className="col-span-2">
+              <div className="text-dark-5 dark:text-dark-6 mb-2">
+                How it was classified
+              </div>
+              <AssistantDecision
+                classification={transaction.metadata.classification}
+                decision={transaction.metadata.classification.assistant}
+                transactionType={transaction.metadata.transactionType}
+                merchant={transaction.metadata.merchant}
+              />
+            </div>
+          )}
+
+        {transaction.balance !== null && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Balance</div>
+            <div className="font-medium text-dark dark:text-white mt-0.5">
+              {formatAmount(transaction.balance)}
+            </div>
+          </div>
+        )}
+
+        {hasAmount(transaction.amountIn) && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Amount In</div>
+            <div className="font-medium text-green dark:text-green-light mt-0.5">
+              {formatAmount(transaction.amountIn)}
+            </div>
+          </div>
+        )}
+
+        {hasAmount(transaction.amountOut) && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">Amount Out</div>
+            <div className="font-medium text-red dark:text-red-light mt-0.5">
+              {formatAmount(transaction.amountOut)}
+            </div>
+          </div>
+        )}
+
+        {transaction.secondaryAmount && transaction.secondaryAmount.value > 0 && (
+          <div>
+            <div className="text-dark-5 dark:text-dark-6">
+              {transaction.secondaryAmount.label || "Secondary Amount"}
+            </div>
+            <div
+              className={`font-medium mt-0.5 ${
+                transaction.secondaryAmount.muted
+                  ? "text-dark-5 dark:text-dark-6"
+                  : transaction.secondaryAmount.direction
+                    ? transaction.secondaryAmount.direction === "in"
+                      ? "text-green dark:text-green-light"
+                      : "text-red dark:text-red-light"
+                    : isIncome
+                      ? "text-green dark:text-green-light"
+                      : "text-red dark:text-red-light"
+              }`}
+            >
+              {transaction.secondaryAmount.direction
+                ? transaction.secondaryAmount.direction === "in"
+                  ? "+"
+                  : "-"
+                : isIncome
+                  ? "+"
+                  : "-"}
+              {formatAmountInCurrency(
+                Math.abs(transaction.secondaryAmount.value),
+                transaction.secondaryAmount.currency,
+              )}
+            </div>
+          </div>
+        )}
+
+        {extraDetails.length > 0 && (
+            <div className="col-span-2">
+              <div className="text-dark-5 dark:text-dark-6 mb-2">
+                Additional details
+              </div>
+              <div className="bg-white dark:bg-dark-2 rounded border border-stroke dark:border-dark-3 p-3">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+                  {extraDetails
+                    .map(
+                    ([key, value]) => (
+                      <div key={key} className="flex gap-2">
+                        <dt className="text-dark-5 dark:text-dark-6">
+                          {key.replace(/([A-Z])/g, " $1").trim()}:
+                        </dt>
+                        <dd className="text-dark dark:text-white font-medium truncate">
+                          {String(value)}
+                        </dd>
+                      </div>
+                    ),
+                  )}
+                </dl>
+              </div>
+            </div>
+          )}
+
+        {/* Linked Transactions Section */}
+        {linkedTransactions &&
+          (linkedTransactions.reimburses.length > 0 ||
+            linkedTransactions.reimbursedBy.length > 0) && (
+            <div className="col-span-2 mt-2">
+              {linkedTransactions.reimbursedBy.length > 0 &&
+                hasAmount(transaction.amountOut) && (
+                  <div className="mb-3 grid grid-cols-1 gap-2 rounded border border-stroke bg-white p-3 dark:border-dark-3 dark:bg-dark-2 md:grid-cols-3">
+                    <div>
+                      <div className="text-[11px] text-dark-5 dark:text-dark-6">
+                        Original Out
+                      </div>
+                      <div className="text-sm font-semibold text-red dark:text-red-light">
+                        {formatAmount(currentOut)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-dark-5 dark:text-dark-6">
+                        Reimbursed
+                      </div>
+                      <div className="text-sm font-semibold text-green dark:text-green-light">
+                        {formatAmount(reimbursedTotal)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-dark-5 dark:text-dark-6">
+                        Remaining
+                      </div>
+                      <div className="text-sm font-semibold text-primary">
+                        {formatAmount(remainingOut)}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              {/* Reimburses Section */}
+              {linkedTransactions.reimburses.length > 0 && (
+                <div className="mb-4">
+                  <div className="text-dark-5 dark:text-dark-6 mb-3 flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-green" />
+                    <span>
+                      This reimbursement pays ({linkedTransactions.reimburses.length})
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {linkedTransactions.reimburses.map((linked) => (
+                      <LinkedTransactionPreview
+                        key={linked.id}
+                        transaction={linked}
+                        formatDate={formatDate}
+                        formatAmount={formatAmount}
+                        mode="pays"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Reimbursed By Section */}
+              {linkedTransactions.reimbursedBy.length > 0 && (
+                <div>
+                  <div className="text-dark-5 dark:text-dark-6 mb-3 flex items-center gap-2">
+                    <Link2 className="w-4 h-4 text-green" />
+                    <span>
+                      Reimbursed by (
+                      {linkedTransactions.reimbursedBy.length})
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {linkedTransactions.reimbursedBy.map((linked) => (
+                      <LinkedTransactionPreview
+                        key={linked.id}
+                        transaction={linked}
+                        formatDate={formatDate}
+                        formatAmount={formatAmount}
+                        mode="received"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
       </div>
     </div>
   );

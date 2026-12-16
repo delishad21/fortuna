@@ -6,7 +6,7 @@ import { accountDisplayMap } from "@/lib/accounts";
 import { useEffect, useRef, useState } from "react";
 import { TransactionFilters } from "@/components/transactions/TransactionFilters";
 import { Pagination } from "@/components/transactions/Pagination";
-import { ExpandableTransactionList } from "@/components/transactions/ExpandableTransactionList";
+import { CalendarTransactionList } from "@/components/transactions/CalendarTransactionList";
 import {
   Loader2,
   AlertCircle,
@@ -873,7 +873,7 @@ export function TransactionsClient({
           />
 
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-              <ExpandableTransactionList
+              <CalendarTransactionList
                 transactions={transactions}
                 accountColorMap={accountColorMap}
                 accountNameMap={accountNameMap}
@@ -890,7 +890,6 @@ export function TransactionsClient({
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 onMarkReviewed={handleMarkReviewed}
-                showAvatars
                 linkedTransactionsById={Object.fromEntries(
                   transactions.map((tx) => [
                     tx.id,

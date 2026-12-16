@@ -22,7 +22,6 @@ import {
   Chips,
   confirm,
   DateField,
-  DateHeader,
   StatementPill,
   statementNote,
   Empty,
@@ -51,7 +50,6 @@ import {
   styles,
   Dot,
   toast,
-  TransactionRow,
   Txt,
   useTheme,
 } from "./ui";
@@ -59,6 +57,7 @@ import { shareCsv } from "./sharing";
 import { ReimbursableSection, ReimbursableSheet, useConfirmRepayment } from "./reimbursables";
 import { DecisionBlock, SgdAmountEditor } from "./decision";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
+import { CalendarDay, CalendarRow } from "./calendarRows";
 import { accountDisplay, accountName } from "../../frontend/shared/accounts";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
 import { UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
@@ -273,20 +272,6 @@ function BulkSheet({ visible, onClose, kind, categories, onApply, count }: any) 
     </Sheet>
   );
 }
-/** A day's net, money in less money out, leaving out internal transfers. */
-function DayTotal({ rows }: { rows: any[] }) {
-  const counted = rows.filter((row) => row.linkage?.type !== "internal");
-  const currencies = new Set(counted.map((row) => row.currency || "SGD"));
-  if (!counted.length || currencies.size !== 1) return null;
-  const net = counted.reduce((sum, row) => sum + Number(row.amountIn || 0) - Number(row.amountOut || 0), 0);
-  return (
-    <Txt figure muted size={12}>
-      {net > 0 ? "+" : net < 0 ? "-" : ""}
-      {moneyCode(Math.abs(net), [...currencies][0])}
-    </Txt>
-  );
-}
-
 export function TransactionsScreen({ navigation, route }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
@@ -506,18 +491,16 @@ export function TransactionsScreen({ navigation, route }: any) {
             <State {...list} data={list.loaded ? true : null} />
           </View>
         }
-        renderSectionHeader={({ section }) => <DateHeader date={section.key} right={<DayTotal rows={section.data[0]} />} />}
         renderItem={({ item: rows }) => (
-          <Group>
+          <CalendarDay dayKey={String(rows[0]?.date || "").slice(0, 10)} rows={rows}>
             {rows.map((item: any) => (
-              <TransactionRow
+              <CalendarRow
                 key={item.id}
                 item={{
                   ...item,
                   accountLabel: item.account?.name || names[item.accountIdentifier],
                   accountColor: item.account?.color || accountColors[item.accountIdentifier],
                 }}
-                leading={<TransactionThumb item={item} />}
                 selectable={selecting}
                 selected={selecting && isSelected(item.id)}
                 onLongPress={() => {
@@ -531,7 +514,7 @@ export function TransactionsScreen({ navigation, route }: any) {
                 }
               />
             ))}
-          </Group>
+          </CalendarDay>
         )}
         ListEmptyComponent={
           list.loaded && !list.loading && !list.error ? (
