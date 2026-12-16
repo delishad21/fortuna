@@ -2,9 +2,7 @@
  * Colour for categories and accounts. Colour is a solid fill (deepFill, with
  * white on it) or a small dot beside plain text, never a translucent wash
  * behind a label. The 16% tint and inkOn remain for the few icon tiles and
- * press states that still use them; the Transactions page's Calendar rows also
- * wash the whole row in a 5–8% tint of the category (calendarDays). Shared by
- * web and mobile.
+ * press states that still use them. Shared by web and mobile.
  */
 
 /** The grey for an entry with no category: its dot and its icon tile. */

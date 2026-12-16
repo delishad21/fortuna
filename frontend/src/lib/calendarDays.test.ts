@@ -6,7 +6,6 @@ import {
   dayTone,
   ROW_CARD,
   rowDescription,
-  rowWash,
   dayNet,
   dayParts,
   dayTotalText,
@@ -73,11 +72,6 @@ describe("calendar row colour", () => {
     assert.ok((luminance(categoryInk({ color: "#f59e0b" }, false)) ?? 1) < (luminance("#f59e0b") ?? 0));
     assert.ok((luminance(categoryInk({ color: "#1e3a8a" }, true)) ?? 0) > (luminance("#1e3a8a") ?? 1));
     assert.equal(categoryInk(null, false), categoryInk({ color: UNCATEGORIZED_COLOR }, false));
-  });
-
-  it("washes the row faintly in the category colour", () => {
-    assert.equal(rowWash({ color: "#3b82f6" }, false), "#3b82f60d");
-    assert.equal(rowWash({ color: "#3b82f6" }, true), "#3b82f614");
   });
 
   it("colours the day total by whether money went out", () => {

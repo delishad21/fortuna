@@ -6,7 +6,7 @@
  * colour on the row and its name in that colour. Only the Transactions page
  * uses it; other lists keep the shared transaction row.
  */
-import { deepFill, readableInk, tintHex, UNCATEGORIZED_COLOR } from "./tint";
+import { deepFill, readableInk, UNCATEGORIZED_COLOR } from "./tint";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -82,10 +82,6 @@ export const ROW_CARD = { light: "#FFFFFF", dark: "#0F1725" } as const;
  */
 export const categoryInk = (category: { color?: string | null } | null | undefined, isDark: boolean) =>
   readableInk(category?.color || UNCATEGORIZED_COLOR, isDark ? ROW_CARD.dark : ROW_CARD.light, isDark ? 6 : 4.5);
-
-/** The row's background wash: its category's colour, barely there (5% light, 8% dark). */
-export const rowWash = (category: { color?: string | null } | null | undefined, isDark: boolean) =>
-  tintHex(category?.color || UNCATEGORIZED_COLOR, isDark ? 0.08 : 0.05);
 
 /** Whether the day total is money spent, money in or neither: it's red, green or grey. */
 export const dayTone = (total: { net: number } | null) =>

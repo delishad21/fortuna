@@ -1,8 +1,8 @@
 /**
  * The Transactions screen's list in the Calendar style: each day a date block
- * on the left (the day number in the accent colour, weekday, month, the day's
- * total in red when money went out) beside a card of its rows; every row has a
- * stripe and a faint wash in its category's colour, the merchant logo (or the
+ * on the left (day, weekday, month, the day's total in red when money went
+ * out) beside a card of its rows; every row has a stripe in its category's
+ * colour, the merchant logo (or the
  * solid category tile) in a circle, the bank's text under the name when the
  * name replaced it, the category as a dot and its name in its colour, and the
  * account as a small solid chip in its colour under the amount. Only the Transactions screen uses it; every
@@ -23,7 +23,6 @@ import {
   plainMoney,
   rowDescription,
   rowStripe,
-  rowWash,
 } from "../../frontend/shared/calendarDays";
 import { Checkbox, Group, RADIUS, statementNote, Txt, useTheme } from "./ui";
 import { TransactionThumb } from "./images";
@@ -43,7 +42,7 @@ export function CalendarDay({ dayKey, rows, children }: { dayKey: string; rows: 
         accessibilityLabel={`${p.weekday} ${p.day} ${p.month}${p.year ? ` ${p.year}` : ""}${total ? `, ${dayTotalText(total)}` : ""}`}
         style={{ width: 50, alignItems: "center", paddingTop: 6 }}
       >
-        <Txt style={{ fontFamily: "Montserrat_700Bold", fontSize: 24, lineHeight: 28, color: colors.purple }}>{p.day}</Txt>
+        <Txt style={{ fontFamily: "Montserrat_700Bold", fontSize: 24, lineHeight: 28}}>{p.day}</Txt>
         <Txt caps muted>
           {p.weekday}
         </Txt>
@@ -126,7 +125,7 @@ export function CalendarRow({
         paddingRight: 12,
         borderLeftWidth: 5,
         borderLeftColor: rowStripe(item.category),
-        backgroundColor: selected ? colors.tint : pressed ? colors.sunken : rowWash(item.category, isDark),
+        backgroundColor: selected ? colors.tint : pressed ? colors.sunken : "transparent",
       })}
     >
       {(selectable || selected) && <Checkbox checked={!!selected} />}

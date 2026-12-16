@@ -2,9 +2,8 @@
 
 /**
  * The Transactions page's list in the Calendar style: each day a section with
- * a date block on the left (the day number in the accent colour, weekday and
- * month, the day's total in red when money went out), a stripe and a faint wash
- * in the category's colour on every row, the merchant logo (or the solid
+ * a date block on the left (day, weekday and month, the day's total in red
+ * when money went out), a stripe in the category's colour on every row, the merchant logo (or the solid
  * category tile) in a circle, the bank's text under the name when the name
  * replaced it, the category as a dot and its name in its colour, and the
  * account as a small solid chip in its colour under the amount. Only the Transactions page uses it; every other
@@ -35,7 +34,6 @@ import {
   plainMoney,
   rowDescription,
   rowStripe,
-  rowWash,
 } from "../../../shared/calendarDays";
 import {
   TransactionDetails,
@@ -90,7 +88,7 @@ export function CalendarTransactionList({
         return (
           <section key={day.key} className="flex gap-1.5 sm:gap-4" aria-label={`${p.weekday} ${p.day} ${p.month}`}>
             <div className="w-12 shrink-0 pt-2 text-center sm:w-[76px]">
-              <div className="font-display text-2xl font-bold leading-none text-primary dark:text-[#9A91FF] sm:text-[28px]">
+              <div className="font-display text-2xl font-bold leading-none text-dark dark:text-white sm:text-[28px]">
                 {p.day}
               </div>
               <div className={`mt-1 text-[10px] font-semibold uppercase tracking-wider sm:text-[11px] ${muted}`}>
@@ -194,8 +192,6 @@ function CalendarRow({
   const colours = {
     "--cal-ink": categoryInk(transaction.category, false),
     "--cal-ink-dark": categoryInk(transaction.category, true),
-    "--cal-wash": rowWash(transaction.category, false),
-    "--cal-wash-dark": rowWash(transaction.category, true),
   } as CSSProperties;
   const original = originalAmountText(transaction);
   const chip = accountChipText(accountName, transaction.card);
@@ -207,12 +203,12 @@ function CalendarRow({
       style={colours}
       className={`relative ${first ? "" : "border-t border-stroke dark:border-dark-3"} ${
         selected || expanded ? "ring-[1.5px] ring-inset ring-primary" : ""
-      } ${selected ? "bg-primary/[0.06] dark:bg-primary/15" : "bg-(--cal-wash) dark:bg-(--cal-wash-dark)"}`}
+      } ${selected ? "bg-primary/[0.04] dark:bg-primary/10" : ""}`}
     >
       <span aria-hidden className="absolute inset-y-0 left-0 z-[1] w-[5px]" style={{ backgroundColor: rowStripe(transaction.category) }} />
       <div
         onClick={() => (onToggleSelect ? onToggleSelect() : setExpanded((open) => !open))}
-        className="flex cursor-pointer items-center gap-2 py-3 pl-3.5 pr-1 hover:bg-gray-1/60 dark:hover:bg-dark-3/40 sm:gap-3.5 sm:py-3.5 sm:pl-5 sm:pr-3"
+        className="flex cursor-pointer items-center gap-2 py-3 pl-3.5 pr-1 hover:bg-gray-1 dark:hover:bg-dark-3/50 sm:gap-3.5 sm:py-3.5 sm:pl-5 sm:pr-3"
       >
         {onToggleSelect && (
           <div onClick={(event) => event.stopPropagation()}>
