@@ -34,7 +34,7 @@ import {
 } from "react-native-safe-area-context";
 import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
-import { inkOn, solidFill, tintHex } from "../../frontend/shared/tint";
+import { inkOn, solidFill, tintHex, UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 import { cardDisplay, cardTile } from "../../frontend/shared/accountTypes";
 
@@ -845,8 +845,8 @@ export function Choice({
   value: any;
   /**
    * An option with an `icon` key (a category's icon, null for the default) is a
-   * category: it shows as a tile tinted in its colour, and the chosen one as a
-   * tinted chip. Other options with a colour get a dot.
+   * category: it shows as a solid tile in its colour, and the chosen one as a
+   * dot + plain text (grey for uncategorised). Other options with a colour get a dot.
    */
   options: { label: string; value: any; hint?: string; color?: string; icon?: string | null }[];
   onChange: (value: any) => void;
@@ -856,7 +856,7 @@ export function Choice({
   onAdd?: () => void;
   addLabel?: string;
 }) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   // Treat null, undefined and "" as the same "nothing chosen" value.
@@ -884,29 +884,24 @@ export function Choice({
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={() => setOpen(true)}
-        style={[
+        style={({ pressed }) => [
           styles.input,
           styles.between,
           {
             borderColor: colors.line,
-            backgroundColor: colors.card,
+            backgroundColor: pressed ? colors.sunken : colors.card,
             ...(compact ? { minHeight: 38, paddingVertical: 7 } : {}),
           },
         ]}
       >
         <View style={[styles.row, { flex: 1, gap: 8 }]}>
-          {current?.color && "icon" in current ? (
-            <View
-              style={[
-                styles.row,
-                { gap: 6, flexShrink: 1, borderRadius: RADIUS.chip, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: tintHex(current.color) },
-              ]}
-            >
-              <Ionicons name={categoryIonicon({ icon: current.icon, name: current.label }) as any} size={14} color={inkOn(current.color, isDark)} />
-              <Txt bold numberOfLines={1} size={compact ? 13 : 14} style={{ color: inkOn(current.color, isDark), flexShrink: 1 }}>
+          {current && "icon" in current ? (
+            <>
+              <Dot color={current.color || UNCATEGORIZED_COLOR} size={8} />
+              <Txt bold numberOfLines={1} size={compact ? 13 : 14} style={{ flex: 1 }}>
                 {current.label}
               </Txt>
-            </View>
+            </>
           ) : (
             <>
               {current?.color && <Dot color={current.color} />}
@@ -2375,7 +2370,7 @@ export function TransactionRow({
   right,
   leading,
 }: any) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const tripEntry = item.type && item.localAmount != null;
   const income = tripEntry
     ? ["reimbursement", "funding_in"].includes(item.type)
@@ -2410,8 +2405,6 @@ export function TransactionRow({
     ? item.wallet?.name && item.wallet.id !== "__external__" ? item.wallet.name : "No wallet"
     : [edge ? null : item.accountLabel, item.card?.last4 ? cardDisplay(item.card) : null].filter(Boolean).join(" · ") || null;
   const meta = [showDate ? fmtDate(item.date, false) : null, accountPart].filter(Boolean).join(" · ");
-  // Beside a category tile the name takes the category's colour.
-  const categoryInk = leading && item.category?.color ? inkOn(item.category.color, isDark) : undefined;
   return (
     <Pressable
       accessibilityRole="button"
@@ -2449,9 +2442,9 @@ export function TransactionRow({
         )}
         {!!(category || meta) && (
           <View style={[styles.row, { gap: 5 }]}>
-            {!!category && !leading && <Dot color={item.category?.color || colors.faint} size={8} />}
+            {!!category && <Dot color={item.category?.color || UNCATEGORIZED_COLOR} size={8} />}
             <Txt size={12} muted numberOfLines={1} style={{ flexShrink: 1 }}>
-              {!!category && <Txt size={12} style={categoryInk ? { color: categoryInk } : { color: colors.muted }}>{category}</Txt>}
+              {category}
               {category && meta ? " · " : ""}
               {meta}
             </Txt>

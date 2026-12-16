@@ -43,7 +43,7 @@ import { ColumnChart, Donut, RankBars } from "./charts";
 import { shareCsv } from "./sharing";
 import { TransactionThumb } from "./images";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
-import { inkOn, solidFill } from "../../frontend/shared/tint";
+import { solidFill, UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
 import { useWorkflow } from "./workflow";
 import { localToday, WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
@@ -452,11 +452,10 @@ function AccountStrip({ accounts, currency, month }: { accounts: any[]; currency
  * the card, not the account; entries with no account colour keep the name.
  */
 function LatestRow({ item, currency, onPress }: any) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const amountIn = Number(item.originalAmountIn ?? item.amountIn) || 0;
   const amountOut = Number(item.originalAmountOut ?? item.amountOut) || 0;
   const stripe = item.account?.color;
-  const categoryColor = item.category?.color || colors.faint;
   const extra = item.card ? cardDisplay(item.card) : stripe ? null : item.account?.name;
   return (
     <Pressable
@@ -480,12 +479,13 @@ function LatestRow({ item, currency, onPress }: any) {
         <Txt bold numberOfLines={1}>
           {item.label || item.description}
         </Txt>
-        <Txt size={12} muted numberOfLines={1}>
-          <Txt size={12} style={{ color: inkOn(categoryColor, isDark) }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <Dot color={item.category?.color || UNCATEGORIZED_COLOR} size={8} />
+          <Txt size={12} muted numberOfLines={1} style={{ flexShrink: 1 }}>
             {item.category?.name || "Uncategorized"}
+            {[fmtDate(item.date, false), extra].filter(Boolean).map((part) => ` · ${part}`).join("")}
           </Txt>
-          {[fmtDate(item.date, false), extra].filter(Boolean).map((part) => ` · ${part}`).join("")}
-        </Txt>
+        </View>
       </View>
       <Txt mono size={14} tone={amountIn > 0 ? "green" : undefined}>
         {amountIn > 0 ? `+${money(amountIn, currency)}` : `-${money(amountOut, currency)}`}

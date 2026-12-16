@@ -49,6 +49,7 @@ import {
   Sheet,
   State,
   styles,
+  Dot,
   toast,
   TransactionRow,
   Txt,
@@ -60,7 +61,7 @@ import { DecisionBlock, SgdAmountEditor } from "./decision";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
 import { accountDisplay, accountName } from "../../frontend/shared/accounts";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
-import { inkOn } from "../../frontend/shared/tint";
+import { UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
 import { monthOfRange, monthOptions, monthRange } from "../../frontend/shared/months";
 import {
   isAmountMissing,
@@ -638,7 +639,7 @@ type LinkKind = "none" | "internal" | "reimbursement";
 export function TransactionScreen({ navigation, route }: any) {
   const id = route.params.id || route.params.item?.id;
   const { call } = useApi();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const tx = useResource("getTransaction", id);
   const links = useResource("getLinkedTransactions", id);
   const categories = useResource("getCategories", { scope: "main" });
@@ -745,12 +746,15 @@ export function TransactionScreen({ navigation, route }: any) {
           </View>
         </View>
         <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
-          <Txt muted size={13}>
-            <Txt bold size={13} style={{ color: category?.color ? inkOn(category.color, isDark) : colors.muted }}>
-              {category?.name || "Uncategorized"}
+          <View style={[styles.row, { gap: 6 }]}>
+            <Dot color={category?.color || UNCATEGORIZED_COLOR} size={8} />
+            <Txt muted size={13}>
+              <Txt bold size={13}>
+                {category?.name || "Uncategorized"}
+              </Txt>
+              {` · ${fmtDate(t.date)}`}
             </Txt>
-            {` · ${fmtDate(t.date)}`}
-          </Txt>
+          </View>
           {!!t.reimbursementResolvedAt && <Pill tone="purple" label="Resolved manually" />}
           {kind === "internal" && <Pill tone="blue" label="Internal" />}
           {kind === "reimbursement" && <Pill tone="green" label="Reimbursement" />}

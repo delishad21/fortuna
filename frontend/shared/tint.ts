@@ -1,10 +1,12 @@
 /**
- * Colour tiles for categories and accounts: the colour at 16% behind an icon
- * or text in the full colour. Light colours (yellow, cyan, light green) are
- * hard to read on their own pale tile in light mode, so they get a deeper
- * text tone there. Solid fills in an account's colour (deepFill) carry white
- * text. Shared by web and mobile.
+ * Colour for categories and accounts. Colour is a solid fill (deepFill, with
+ * white on it) or a small dot beside plain text, never a translucent wash
+ * behind a label. The 16% tint and inkOn remain for the few icon tiles and
+ * press states that still use them. Shared by web and mobile.
  */
+
+/** The grey for an entry with no category: its dot and its icon tile. */
+export const UNCATEGORIZED_COLOR = "#9ca3af";
 
 export const TINT_AMOUNT = 0.16;
 

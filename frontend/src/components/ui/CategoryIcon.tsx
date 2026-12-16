@@ -49,7 +49,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { categoryIconKey, type CategoryIconKey } from "@/lib/categoryIcons";
-import { solidTile } from "@/lib/tint";
+import { solidTile, UNCATEGORIZED_COLOR } from "@/lib/tint";
 
 export const CATEGORY_LUCIDE_ICONS: Record<CategoryIconKey, LucideIcon> = {
   "shopping-cart": ShoppingCart,
@@ -99,7 +99,6 @@ export const CATEGORY_LUCIDE_ICONS: Record<CategoryIconKey, LucideIcon> = {
   tag: Tag,
 };
 
-const UNCATEGORIZED_COLOR = "#9ca3af";
 
 type CategoryLike = { icon?: string | null; name?: string | null; color?: string | null };
 

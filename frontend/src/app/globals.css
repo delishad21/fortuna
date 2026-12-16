@@ -205,32 +205,6 @@
   text-transform: uppercase;
 }
 
-/*
- * Colour tiles (category icons, pickers): the colour at 16% behind it in full.
- * Set --tint on the element (tintTile() / tintInk() in lib/tint.ts do). Light colours
- * (yellow, cyan, light green) add .tint-ink-deep: a darker text tone in light
- * mode so they stay readable on the pale tile.
- */
-@layer components {
-  .tint-tile {
-    background-color: color-mix(in srgb, var(--tint) 16%, transparent);
-    color: var(--tint);
-  }
-
-  /* Text in the colour, without the tile (a category name beside a tile). */
-  .tint-ink {
-    color: var(--tint);
-  }
-
-  .tint-ink-deep {
-    color: color-mix(in srgb, var(--tint) 62%, black);
-  }
-
-  .dark .tint-ink-deep {
-    color: var(--tint);
-  }
-}
-
 *,
 *::before,
 *::after {

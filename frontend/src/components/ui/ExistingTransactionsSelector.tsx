@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { DotLabel } from "@/components/ui/DotLabel";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { Select } from "@/components/ui/Select";
@@ -260,15 +261,9 @@ export function ExistingTransactionsSelector({
                         </span>
                       )}
                       {transaction.category && (
-                        <span
-                          className="truncate rounded px-2 py-0.5 text-xs font-medium"
-                          style={{
-                            backgroundColor: `${transaction.category.color}20`,
-                            color: transaction.category.color,
-                          }}
-                        >
+                        <DotLabel color={transaction.category.color} className="text-xs font-medium">
                           {transaction.category.name}
-                        </span>
+                        </DotLabel>
                       )}
                     </div>
                     <span

@@ -20,8 +20,8 @@ import {
 import type { WorkflowMode } from "@/lib/workflow";
 import { statementDay } from "@/lib/entrySource";
 import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
-import { FILL_INK_SOFT, tintInk } from "@/lib/tint";
-import { cn } from "@/lib/utils";
+import { FILL_INK_SOFT } from "@/lib/tint";
+import { DotLabel } from "@/components/ui/DotLabel";
 import { SolidCard } from "@/components/ui/SolidCard";
 
 /** Entries still waiting for review: how many, and what they spend. */
@@ -217,7 +217,6 @@ function LatestEntry({ tx }: { tx: CardSource }) {
   const amountIn = Number(tx.originalAmountIn ?? tx.amountIn) || 0;
   const amountOut = Number(tx.originalAmountOut ?? tx.amountOut) || 0;
   const category = tx.category?.name || "Uncategorized";
-  const ink = tintInk(tx.category?.color || "#9ca3af");
   const stripe = tx.account?.color;
   return (
     <div className="relative flex items-center gap-3 px-6 py-3">
@@ -226,9 +225,9 @@ function LatestEntry({ tx }: { tx: CardSource }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-dark dark:text-white">{tx.label || tx.description}</p>
         <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-dark-5 dark:text-dark-6">
-          <span className={cn("truncate font-medium", ink.className)} style={ink.style}>
+          <DotLabel color={tx.category?.color} className="font-medium">
             {category}
-          </span>
+          </DotLabel>
           <span aria-hidden>·</span>
           <span className="shrink-0">{formatDay(tx.date)}</span>
           {!stripe && tx.account?.name ? (

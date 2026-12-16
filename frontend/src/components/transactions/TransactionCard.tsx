@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
-import { tintInk } from "@/lib/tint";
+import { DotLabel } from "@/components/ui/DotLabel";
 import { cardDisplay, type AccountCard } from "@/lib/accountTypes";
 import Link from "next/link";
 import { ReviewBadge } from "@/components/transactions/ReviewBadge";
@@ -271,7 +271,6 @@ export function TransactionCard({
     : accountText;
   // Account (or card) and statement state as one plain line after the category.
   const metaLine = [hasAccount && !compact ? accountPart : null, statementNote].filter(Boolean) as string[];
-  const categoryInk = transaction.category ? tintInk(transaction.category.color) : null;
   const title =
     transaction.label && transaction.label.trim().length > 0 ? transaction.label : transaction.description;
   // The bank's text under the title, when the label replaced it.
@@ -391,19 +390,10 @@ export function TransactionCard({
                   wrapText ? "flex-wrap whitespace-normal break-words" : "min-w-0"
                 }`}
               >
-                {transaction.category && !showAvatar && (
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: transaction.category.color }}
-                  />
-                )}
-                {transaction.category && categoryInk ? (
-                  <span
-                    className={`shrink-0 font-medium ${showAvatar ? categoryInk.className : ""}`}
-                    style={showAvatar ? categoryInk.style : undefined}
-                  >
+                {transaction.category ? (
+                  <DotLabel color={transaction.category.color} className="shrink-0 font-medium">
                     {transaction.category.name}
-                  </span>
+                  </DotLabel>
                 ) : null}
                 {transaction.category && metaLine.length > 0 ? <span aria-hidden className="-mx-1">·</span> : null}
                 {metaLine.length > 0 && (

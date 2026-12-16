@@ -1,5 +1,6 @@
 import { formatDay } from "@/lib/dates";
 import { DuplicateMatch } from "./types";
+import { DotLabel } from "@/components/ui/DotLabel";
 
 interface DuplicateMatchListProps {
   matches: DuplicateMatch[];
@@ -51,15 +52,9 @@ export function DuplicateMatchList({
                         {match.transaction.category && (
                           <>
                             <span className="text-dark-5">•</span>
-                            <span
-                              className="px-2 py-0.5 rounded text-xs"
-                              style={{
-                                backgroundColor: `${match.transaction.category.color}20`,
-                                color: match.transaction.category.color,
-                              }}
-                            >
+                            <DotLabel color={match.transaction.category.color} className="text-xs">
                               {match.transaction.category.name}
-                            </span>
+                            </DotLabel>
                           </>
                         )}
                       </div>

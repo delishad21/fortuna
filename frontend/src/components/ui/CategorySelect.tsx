@@ -6,7 +6,7 @@ import type { HTMLAttributes, ReactNode } from "react";
 import { ChevronDown, Plus, Check, Lock } from "lucide-react";
 import { HoverTooltip } from "@/components/ui/HoverTooltip";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
-import { tintTile } from "@/lib/tint";
+import { DotLabel } from "@/components/ui/DotLabel";
 
 interface Category {
   id: string;
@@ -33,8 +33,8 @@ interface CategorySelectProps {
     tooltipContent?: ReactNode;
   };
   /**
-   * The chosen category as a tile in its colour, and each option with its
-   * icon tile, instead of colour dots.
+   * The chosen category (or the empty label) as a dot + plain text label, and
+   * each option with its icon tile instead of a colour dot.
    */
   tinted?: boolean;
   triggerProps?: HTMLAttributes<HTMLButtonElement> & {
@@ -315,7 +315,7 @@ export function CategorySelect({
     ...triggerRestProps
   } = triggerProps || {};
   const triggerClassName = [
-    `w-full h-full flex items-center px-4 py-3 text-sm text-left rounded-lg outline-none cursor-pointer transition-all disabled:cursor-not-allowed ${
+    `group w-full h-full flex items-center px-4 py-3 text-sm text-left rounded-lg outline-none cursor-pointer transition-all disabled:cursor-not-allowed ${
       variant === "borderless"
         ? "bg-transparent border border-transparent hover:bg-gray-2 dark:hover:bg-dark-3 hover:rounded-none"
         : "bg-white dark:bg-dark-2 border border-stroke dark:border-dark-3 hover:border-primary dark:hover:border-primary"
@@ -401,14 +401,17 @@ export function CategorySelect({
         {...triggerRestProps}
         className={triggerClassName}
       >
-        {selectedCategory && tinted ? (
+        {tinted ? (
           <span className="min-w-0 flex-1">
-            <span
-              className={`inline-flex max-w-full items-center rounded-md px-2 py-1 font-medium ${tintTile(selectedCategory.color).className}`}
-              style={tintTile(selectedCategory.color).style}
+            {/* Dot + plain text; hovering the picker shades it in a neutral grey. */}
+            <DotLabel
+              color={selectedCategory?.color}
+              className={`-mx-1.5 max-w-full rounded-md px-1.5 py-1 font-medium transition-colors group-enabled:group-hover:bg-gray-2 dark:group-enabled:group-hover:bg-dark-3 ${
+                selectedCategory ? "text-dark dark:text-white" : "text-dark-5 dark:text-dark-6"
+              }`}
             >
-              <span className="truncate">{selectedCategory.name}</span>
-            </span>
+              {selectedCategory?.name || emptyLabel}
+            </DotLabel>
           </span>
         ) : selectedCategory ? (
           <>
