@@ -736,6 +736,11 @@ async function main() {
       await prisma.user.update({ where: { id: owner.id }, data: { username: USERNAME } });
       console.log(`  the snapshot's user "${owner.username}" signs in as "${USERNAME}" here`);
     }
+    // Snapshots come with users.password blanked; set the dev one before the
+    // longer seeding below, so a failure there still leaves a user you can sign in as.
+    if (!process.env.UI_DEV_PASSWORD_HASH) throw new Error("UI_DEV_PASSWORD_HASH is needed after a restore");
+    await prisma.user.update({ where: { username: USERNAME }, data: { password: process.env.UI_DEV_PASSWORD_HASH } });
+    console.log(`  set the dev password on "${USERNAME}"`);
   }
   console.log(`Seeding the UI dev database for "${USERNAME}"…`);
   const { user, created } = await ensureUser();

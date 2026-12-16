@@ -56,9 +56,11 @@ Some changes need `scripts/ui-dev.sh up` again (a rebuild):
   The restore replaces this dev database only, never prod. It then:
   - runs the migrations;
   - removes sign-in sessions, API tokens and the mail, SimplyGo and chat connections;
-  - lets you sign in as `johan` with the dev password;
+  - sets the dev password on your user, renamed to `johan`, so you can sign in. The snapshot's password is blank, and the restore stops with an error if the dev password didn't get set;
   - fetches again any logos whose files aren't in the snapshot;
   - adds the seeded staged imports and review entries on top, on your own accounts.
+
+The snapshot has no mail, chat or SimplyGo connections. If you need one in dev, connect it again in the dev app.
 
 `seed` only replaces what it made before. It finds its staged drafts by their parserVersion `ui-dev-seed` and its entries by an externalId starting with `uidev:`. Your own data stays as it is.
 

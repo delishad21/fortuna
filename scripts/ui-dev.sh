@@ -148,6 +148,11 @@ SQL
     wait_healthy data-service
     wait_healthy frontend
     run_seed --after-restore
+    # The snapshot's users.password is NULL; without the dev one nobody can sign in.
+    [ "$(dc exec -T postgres psql -U financeuser -d personal_finance -tAc \
+      "select count(*) from users where username = '$DEV_USER' and password like '\$2%'")" = 1 ] || \
+      die "the restored user $DEV_USER has no dev password (run: scripts/ui-dev.sh password)"
+    echo "ui-dev: mail, chat and SimplyGo connections aren't in the snapshot; connect them again in this dev app if you need them"
     print_status
     ;;
   password)
