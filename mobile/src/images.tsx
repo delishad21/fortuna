@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Image, Platform, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useApi } from "./api";
-import { RADIUS, IconBubble, useTheme } from "./ui";
+import { RADIUS, IconBubble } from "./ui";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 
 const TYPES = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"];
@@ -39,7 +39,7 @@ export async function pickImage({ square = false } = {}) {
   return base64;
 }
 
-/** A server image, or `fallback` when there is none or it fails to load. */
+/** A server image on a white tile (so transparent logos stay visible in dark mode), or `fallback` when there is none or it fails to load. */
 export function RemoteImage({
   path,
   size = 40,
@@ -51,10 +51,9 @@ export function RemoteImage({
 }) {
   const source = useImageSource()(path);
   const [failed, setFailed] = useState<string | null>(null);
-  const { colors } = useTheme();
   if (!source || failed === path) return <>{fallback}</>;
   return (
-    <View style={{ width: size, height: size, borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: colors.sunken }}>
+    <View style={{ width: size, height: size, borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
       <Image
         source={source}
         style={{ width: size, height: size }}

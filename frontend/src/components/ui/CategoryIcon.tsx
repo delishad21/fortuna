@@ -140,7 +140,7 @@ export function TransactionAvatar({
       <img
         src={`/api/images/${transaction.imageId}`}
         alt=""
-        className={`shrink-0 rounded-lg border border-stroke object-cover dark:border-dark-3 ${className}`}
+        className={`shrink-0 rounded-lg border border-stroke bg-white object-cover dark:border-dark-3 ${className}`}
         style={{ width: size, height: size }}
       />
     );
