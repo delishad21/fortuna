@@ -5,7 +5,7 @@ import { ChatConversationScreen } from "./src/chat/ConversationScreen";
 import { ChatApprovalScreen } from "./src/chat/ApprovalScreen";
 import { AIConnectionScreen } from "./src/chat/ConnectionScreen";
 import React, { useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from "react-native";
 import {
   NavigationContainer,
   DarkTheme,
@@ -80,6 +80,7 @@ import {
   sectionTitle,
 } from "./src/settingsSections";
 import { CategoriesScreen, CategoryScreen } from "./src/categories";
+import { TransactionStylesGallery } from "./src/dev/transactionStyles";
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 const TAB_TITLES: Record<string, string> = {
@@ -372,6 +373,17 @@ export default function App() {
   });
   if (!loaded && !error)
     return <ActivityIndicator style={{ flex: 1 }} color={BRAND} />;
+  // Design mockups of the transaction row, for screenshots (dev web build only).
+  if (__DEV__ && Platform.OS === "web" && window.location.pathname === "/dev/transaction-styles") {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <TransactionStylesGallery style={Number(params.get("style") ?? 1)} dark={params.get("theme") === "dark"} />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    );
+  }
   return (
     <SafeAreaProvider>
       <ThemeProvider>
