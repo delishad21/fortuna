@@ -1643,10 +1643,13 @@ export function KeyValue({
 export function Progress({
   value,
   color,
+  track,
   height = 8,
 }: {
   value: number;
   color?: string;
+  /** The track's colour; the theme's line colour by default. */
+  track?: string;
   height?: number;
 }) {
   const { colors } = useTheme();
@@ -1655,7 +1658,7 @@ export function Progress({
       style={{
         height,
         borderRadius: height,
-        backgroundColor: colors.line,
+        backgroundColor: track || colors.line,
         overflow: "hidden",
       }}
     >

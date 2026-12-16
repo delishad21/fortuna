@@ -50,3 +50,28 @@ export const tint = (color: string, amount = TINT_AMOUNT) =>
 
 /** Text or icon colour on a tile of this colour. */
 export const inkOn = (color: string, isDark: boolean) => (!isDark && needsDeepInk(color) ? deepen(color) : color);
+
+/** WCAG contrast ratio between two hex colours (1–21); 1 when either isn't hex. */
+export const contrastRatio = (a: string, b: string) => {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la == null || lb == null) return 1;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+
+/** The app's near-black text colour, for text on light fills. */
+export const INK_DARK = "#111928";
+
+/**
+ * Text and bar colours for a card filled solid with `color` (the dashboard's
+ * account cards): white or the app's near-black, whichever contrasts more.
+ * When neither meets WCAG AA (4.5:1) on a mid-tone, pure black or white does.
+ * The bar is the text colour on a translucent track of it.
+ */
+export const onFill = (color: string) => {
+  const white = contrastRatio(color, "#FFFFFF");
+  const dark = contrastRatio(color, INK_DARK);
+  let ink = white >= dark ? "#FFFFFF" : INK_DARK;
+  if (Math.max(white, dark) < 4.5 && contrastRatio(color, "#000000") > white) ink = "#000000";
+  return { ink, track: tintHex(ink, 0.25), bar: ink };
+};

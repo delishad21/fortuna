@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { deepen, inkOn, needsDeepInk, tint, tintHex } from "./tint";
+import { contrastRatio, deepen, INK_DARK, inkOn, needsDeepInk, onFill, tint, tintHex } from "./tint";
 
 describe("colour tiles", () => {
   it("deepens only light colours, and only in light mode", () => {
@@ -18,5 +18,21 @@ describe("colour tiles", () => {
     assert.equal(tintHex("#5750F1"), "#5750f129");
     assert.equal(tintHex("#abc", 0.5), "#aabbcc80");
     assert.equal(tintHex("not a colour"), "not a colour");
+  });
+});
+
+describe("solid account cards", () => {
+  // Johan's account colours (Dec 2026) and the app's palette.
+  const colors = ["#ef4444", "#ec4899", "#3b82f6", "#f97316", "#0B3D91", "#056dae", "#e30613", "#d946ef", "#6366f1", "#5750F1", "#16a34a", "#14B8A6", "#eab308", "#FFC107", "#22D3EE", "#1d4ed8", "#dc2626", "#0f172a", "#ffffff", "#000000"];
+
+  it("picks text that meets WCAG AA on every account colour", () => {
+    for (const color of colors) assert.ok(contrastRatio(onFill(color).ink, color) >= 4.5, color);
+  });
+
+  it("uses white on dark fills and near-black on bright ones", () => {
+    assert.equal(onFill("#0B3D91").ink, "#FFFFFF"); // SimplyGo navy
+    assert.equal(onFill("#f97316").ink, INK_DARK); // Maribank orange
+    assert.equal(onFill("#6366f1").ink, "#000000"); // mid-tone: neither passes, black does
+    assert.equal(onFill("#f97316").track, tintHex(INK_DARK, 0.25));
   });
 });

@@ -20,7 +20,7 @@ import {
 import type { WorkflowMode } from "@/lib/workflow";
 import { statementDay } from "@/lib/entrySource";
 import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
-import { tintInk } from "@/lib/tint";
+import { onFill, tintInk } from "@/lib/tint";
 import { cn } from "@/lib/utils";
 
 /** Entries still waiting for review: how many, and what they spend. */
@@ -116,7 +116,7 @@ export function DailyOverview({ data }: { data: DailyOverviewData }) {
             {monthName} so far · day {mtd.dayOfMonth} of {mtd.daysInMonth}
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="figure text-figure-xl text-red">{formatCurrency(mtd.spent)}</p>
+            <p className="figure text-figure-xl text-dark dark:text-white">{formatCurrency(mtd.spent)}</p>
             {previous.hasData ? (
               <DeltaBadge value={mtd.change} previous={previous.spentSameDay} suffix={`vs 1–${formatDay(previous.sameDay)}`} />
             ) : (
@@ -133,14 +133,12 @@ export function DailyOverview({ data }: { data: DailyOverviewData }) {
         <StatCard
           label="Today"
           value={formatCurrency(mtd.todaySpent)}
-          tone="bad"
           empty={mtd.todaySpent ? null : "Nothing yet today"}
           sub={<StatSub main={formatDay(mtd.today, "EEE d MMM")} waiting={waiting.today} />}
         />
         <StatCard
           label="This week"
           value={formatCurrency(mtd.weekSpent)}
-          tone="bad"
           empty={mtd.weekSpent ? null : "Nothing yet this week"}
           sub={<StatSub main={`Since ${formatDay(mtd.weekStart, "EEE d MMM")}`} waiting={waiting.week} />}
         />
@@ -248,8 +246,9 @@ function LatestEntry({ tx }: { tx: CardSource }) {
 }
 
 /**
- * This month's spending per account: the account's colour as the stripe and
- * the bar, which shows its share of the month.
+ * This month's spending per account: each card filled with the account's
+ * colour, text in white or near-black by contrast, and a bar of that ink on a
+ * translucent track for its share of the month.
  */
 function AccountStrip({
   accounts,
@@ -266,21 +265,26 @@ function AccountStrip({
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       {accounts.map((account) => {
         const share = total ? Math.round((account.spent / total) * 100) : 0;
+        const { ink, track, bar } = onFill(account.color);
         return (
-          <Card key={account.key} className="relative overflow-hidden p-3 pl-4 sm:p-4 sm:pl-5">
-            <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: account.color }} />
+          <div
+            key={account.key}
+            className="rounded-xl p-3 shadow-card sm:p-4"
+            style={{ backgroundColor: account.color, color: ink }}
+          >
             <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-sm font-medium text-dark dark:text-white">{account.name}</p>
-              <span className="shrink-0 text-xs text-dark-5 dark:text-dark-6">{month}</span>
+              <p className="truncate text-sm font-semibold">{account.name}</p>
+              <span className="shrink-0 text-xs font-medium">{month}</span>
             </div>
-            <p className="figure mt-1.5 text-lg font-semibold text-red sm:text-xl">{formatCurrency(account.spent)}</p>
+            <p className="figure mt-1.5 text-lg font-semibold sm:text-xl">{formatCurrency(account.spent)}</p>
             <div
-              className="mt-3 h-1.5 rounded-full bg-gray-2 dark:bg-dark-3"
+              className="mt-3 h-1.5 rounded-full"
+              style={{ backgroundColor: track }}
               title={`${share}% of ${monthName}'s spending · ${plural(account.transactionCount, "entry", "entries")}`}
             >
-              <div className="h-1.5 rounded-full" style={{ width: `${Math.max(share, 2)}%`, backgroundColor: account.color }} />
+              <div className="h-1.5 rounded-full" style={{ width: `${Math.max(share, 2)}%`, backgroundColor: bar }} />
             </div>
-          </Card>
+          </div>
         );
       })}
     </div>
