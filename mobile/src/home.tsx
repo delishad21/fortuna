@@ -26,7 +26,6 @@ import {
   notice,
   Pill,
   plural,
-  Progress,
   Screen,
   Section,
   Segmented,
@@ -44,7 +43,7 @@ import { ColumnChart, Donut, RankBars } from "./charts";
 import { shareCsv } from "./sharing";
 import { TransactionThumb } from "./images";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
-import { inkOn, onFill } from "../../frontend/shared/tint";
+import { inkOn, solidFill } from "../../frontend/shared/tint";
 import { useWorkflow } from "./workflow";
 import { localToday, WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
@@ -418,31 +417,28 @@ function TickBar({ spent, total, tick, color }: { spent: number; total: number; 
 }
 
 /**
- * This month's spending per account: each card filled with the account's
- * colour, text in white or near-black by contrast, and a bar of that ink on a
- * translucent track for its share of the month.
+ * This month's spending per account: each card filled with a deeper shade of
+ * the account's colour, in white text.
  */
 function AccountStrip({ accounts, currency, month }: { accounts: any[]; currency: string; month: string }) {
   if (!accounts.length) return null;
-  const total = accounts.reduce((sum, a) => sum + a.spent, 0);
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
       {accounts.map((a) => {
-        const { ink, track, bar } = onFill(a.color);
+        const { ink, soft } = solidFill(a.color);
         return (
-          <SolidCard key={a.key} color={a.color} style={{ width: 156, padding: 12, gap: 6 }}>
+          <SolidCard key={a.key} color={a.color} style={{ width: 156, paddingHorizontal: 12, paddingVertical: 10, gap: 4 }}>
             <View style={styles.between}>
               <Txt bold size={13} numberOfLines={1} style={{ flex: 1, color: ink }}>
                 {a.name}
               </Txt>
-              <Txt bold size={11} style={{ color: ink }}>
+              <Txt bold size={11} style={{ color: soft }}>
                 {month}
               </Txt>
             </View>
             <Txt figure size={18} numberOfLines={1} style={{ color: ink }}>
               {money(a.spent, currency)}
             </Txt>
-            <Progress value={total ? a.spent / total : 0} color={bar} track={track} height={5} />
           </SolidCard>
         );
       })}

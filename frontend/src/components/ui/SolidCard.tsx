@@ -1,16 +1,17 @@
 import { type ReactNode } from "react";
 import { cardTile, type AccountCard } from "@/lib/accountTypes";
-import { onFill } from "@/lib/tint";
+import { solidFill } from "@/lib/tint";
 import { cn } from "@/lib/utils";
 
 /**
- * A card filled solid in an account's colour, its text white or near-black
- * by contrast (onFill): the dashboard's account cards and the payment-card
- * tiles.
+ * A card filled solid in a deeper shade of an account's colour, deep enough
+ * for its white text to meet WCAG AA (solidFill): the dashboard's account
+ * cards and the payment-card tiles.
  */
 export function SolidCard({ color, className, children }: { color: string; className?: string; children: ReactNode }) {
+  const { fill, ink } = solidFill(color);
   return (
-    <div className={cn("rounded-xl p-3 shadow-card sm:p-4", className)} style={{ backgroundColor: color, color: onFill(color).ink }}>
+    <div className={cn("rounded-xl p-3 shadow-card sm:p-4", className)} style={{ backgroundColor: fill, color: ink }}>
       {children}
     </div>
   );

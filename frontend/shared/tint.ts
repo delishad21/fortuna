@@ -2,7 +2,8 @@
  * Colour tiles for categories and accounts: the colour at 16% behind an icon
  * or text in the full colour. Light colours (yellow, cyan, light green) are
  * hard to read on their own pale tile in light mode, so they get a deeper
- * text tone there. Shared by web and mobile.
+ * text tone there. Solid fills in an account's colour (deepFill) carry white
+ * text. Shared by web and mobile.
  */
 
 export const TINT_AMOUNT = 0.16;
@@ -59,19 +60,66 @@ export const contrastRatio = (a: string, b: string) => {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 };
 
-/** The app's near-black text colour, for text on light fills. */
-export const INK_DARK = "#111928";
+const toHsl = ([r, g, b]: [number, number, number]) => {
+  const [rr, gg, bb] = [r / 255, g / 255, b / 255];
+  const max = Math.max(rr, gg, bb);
+  const min = Math.min(rr, gg, bb);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l] as const;
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === rr ? (gg - bb) / d + (gg < bb ? 6 : 0) : max === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
+  return [h / 6, s, l] as const;
+};
+
+const fromHsl = (h: number, s: number, l: number) => {
+  const hue = (t: number) => {
+    const p = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const q = 2 * l - p;
+    const u = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    if (u < 1 / 6) return q + (p - q) * 6 * u;
+    if (u < 1 / 2) return p;
+    if (u < 2 / 3) return q + (p - q) * (2 / 3 - u) * 6;
+    return q;
+  };
+  const rgb = s === 0 ? [l, l, l] : [hue(h + 1 / 3), hue(h), hue(h - 1 / 3)];
+  return `#${rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
+};
+
+/** White text on a solid fill, and the softer white for secondary text (the month label). */
+export const FILL_INK = "#FFFFFF";
+export const FILL_INK_SOFT = "rgba(255, 255, 255, 0.9)";
+
+/** WCAG AA for normal-size text. */
+const AA = 4.5;
 
 /**
- * Text and bar colours for a card filled solid with `color` (the dashboard's
- * account cards): white or the app's near-black, whichever contrasts more.
- * When neither meets WCAG AA (4.5:1) on a mid-tone, pure black or white does.
- * The bar is the text colour on a translucent track of it.
+ * The fill for a surface in an account's colour with white text on it (the
+ * dashboard's account cards, the payment-card tiles): the same hue and
+ * saturation, its lightness lowered just enough that white reaches 4.5:1.
+ * A colour that already passes is returned as given. Only filled surfaces use
+ * this; stripes, dots, charts and the picker keep the colour itself.
  */
-export const onFill = (color: string) => {
-  const white = contrastRatio(color, "#FFFFFF");
-  const dark = contrastRatio(color, INK_DARK);
-  let ink = white >= dark ? "#FFFFFF" : INK_DARK;
-  if (Math.max(white, dark) < 4.5 && contrastRatio(color, "#000000") > white) ink = "#000000";
-  return { ink, track: tintHex(ink, 0.25), bar: ink };
+export const deepFill = (color: string) => {
+  const rgb = parseHex(color);
+  if (!rgb) return color;
+  const passes = (hex: string) => contrastRatio(hex, FILL_INK) >= AA;
+  const given = `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  if (passes(given)) return color;
+  const [h, s, l] = toHsl(rgb);
+  // The lightest lightness that still passes: contrast with white only rises as lightness falls.
+  let lo = 0;
+  let hi = l;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (passes(fromHsl(h, s, mid))) lo = mid;
+    else hi = mid;
+  }
+  // Rounding to hex can land a hair under; step down until it passes.
+  let fill = fromHsl(h, s, lo);
+  for (let step = 1; !passes(fill) && step < 20; step++) fill = fromHsl(h, s, Math.max(0, lo - step / 512));
+  return fill;
 };
+
+/** Fill and text colours for a solid surface in an account's colour: always white text. */
+export const solidFill = (color: string) => ({ fill: deepFill(color), ink: FILL_INK, soft: FILL_INK_SOFT });

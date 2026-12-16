@@ -37,7 +37,7 @@ import {
   cardDisplay,
   type Account,
 } from "../../frontend/shared/accountTypes";
-import { onFill } from "../../frontend/shared/tint";
+import { solidFill } from "../../frontend/shared/tint";
 import { joinList, type SourceSuggestion, type TransactionSource } from "../../frontend/shared/sourceTypes";
 import type { SimplyGoResult, SimplyGoStatus } from "../../frontend/shared/simplygo";
 import {
@@ -323,7 +323,7 @@ function AccountPage({
   const problem = dirty ? draftProblem(draft) : null;
   const liveCards = draft.cards.filter((c) => !c.removed);
   const [editingCards, setEditingCards] = useState<string[]>([]);
-  const cardInk = onFill(draft.color).ink;
+  const cardInk = solidFill(draft.color).ink;
   const shownSenders = draft.senders.filter((s) => !s.removed);
   const offeredSimplyGo = simplyGoCardsFor(simplyGo?.cards, account.id);
   const scopedRules = rulesFor(rules, account);

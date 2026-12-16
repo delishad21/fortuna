@@ -34,7 +34,7 @@ import {
 } from "react-native-safe-area-context";
 import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
-import { inkOn, onFill, tintHex } from "../../frontend/shared/tint";
+import { inkOn, solidFill, tintHex } from "../../frontend/shared/tint";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 import { cardDisplay, cardTile } from "../../frontend/shared/accountTypes";
 
@@ -258,12 +258,13 @@ export function Card({ children, style, onPress, accessibilityLabel }: any) {
   return <View style={base}>{children}</View>;
 }
 /**
- * A card filled solid in an account's colour: the dashboard's account cards
- * and the payment-card tiles. Its text goes in onFill(color).ink, white or
- * near-black by contrast.
+ * A card filled solid in a deeper shade of an account's colour, deep enough
+ * for white text to meet WCAG AA: the dashboard's account cards and the
+ * payment-card tiles. Its text goes in solidFill(color).ink (white).
  */
 export function SolidCard({ color, style, children }: { color: string; style?: any; children: React.ReactNode }) {
-  return <Card style={[{ backgroundColor: color, borderColor: color, borderTopColor: color }, style]}>{children}</Card>;
+  const { fill } = solidFill(color);
+  return <Card style={[{ backgroundColor: fill, borderColor: fill, borderTopColor: fill }, style]}>{children}</Card>;
 }
 /**
  * A payment card as a tile in its account's colour: its kind (the nickname)
@@ -279,7 +280,7 @@ export function PaymentCardTile({
   card: { last4: string; network: string | null; nickname: string | null };
   children?: React.ReactNode;
 }) {
-  const { ink } = onFill(color);
+  const { ink } = solidFill(color);
   const { kind, network, last4 } = cardTile(card);
   return (
     <SolidCard color={color} style={{ minHeight: 132, justifyContent: "space-between", gap: 20 }}>

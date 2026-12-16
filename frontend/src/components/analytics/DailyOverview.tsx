@@ -20,7 +20,7 @@ import {
 import type { WorkflowMode } from "@/lib/workflow";
 import { statementDay } from "@/lib/entrySource";
 import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
-import { onFill, tintInk } from "@/lib/tint";
+import { FILL_INK_SOFT, tintInk } from "@/lib/tint";
 import { cn } from "@/lib/utils";
 import { SolidCard } from "@/components/ui/SolidCard";
 
@@ -152,7 +152,7 @@ export function DailyOverview({ data }: { data: DailyOverviewData }) {
         />
       </div>
 
-      <AccountStrip accounts={mtd.accounts ?? []} month={formatMonth(mtd.month, "MMM")} monthName={monthName} />
+      <AccountStrip accounts={mtd.accounts ?? []} month={formatMonth(mtd.month, "MMM")} />
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
         <SectionCard
@@ -247,43 +247,30 @@ function LatestEntry({ tx }: { tx: CardSource }) {
 }
 
 /**
- * This month's spending per account: each card filled with the account's
- * colour, text in white or near-black by contrast, and a bar of that ink on a
- * translucent track for its share of the month.
+ * This month's spending per account: each card filled with a deeper shade of
+ * the account's colour, in white text.
  */
 function AccountStrip({
   accounts,
   month,
-  monthName,
 }: {
   accounts: NonNullable<DailyOverviewData["monthToDate"]["accounts"]>;
   month: string;
-  monthName: string;
 }) {
   if (accounts.length === 0) return null;
-  const total = accounts.reduce((sum, account) => sum + account.spent, 0);
   return (
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-      {accounts.map((account) => {
-        const share = total ? Math.round((account.spent / total) * 100) : 0;
-        const { track, bar } = onFill(account.color);
-        return (
-          <SolidCard key={account.key} color={account.color}>
-            <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-sm font-semibold">{account.name}</p>
-              <span className="shrink-0 text-xs font-medium">{month}</span>
-            </div>
-            <p className="figure mt-1.5 text-lg font-semibold sm:text-xl">{formatCurrency(account.spent)}</p>
-            <div
-              className="mt-3 h-1.5 rounded-full"
-              style={{ backgroundColor: track }}
-              title={`${share}% of ${monthName}'s spending · ${plural(account.transactionCount, "entry", "entries")}`}
-            >
-              <div className="h-1.5 rounded-full" style={{ width: `${Math.max(share, 2)}%`, backgroundColor: bar }} />
-            </div>
-          </SolidCard>
-        );
-      })}
+      {accounts.map((account) => (
+        <SolidCard key={account.key} color={account.color} className="py-2.5 sm:py-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="truncate text-sm font-semibold">{account.name}</p>
+            <span className="shrink-0 text-xs font-medium" style={{ color: FILL_INK_SOFT }}>
+              {month}
+            </span>
+          </div>
+          <p className="figure mt-1 text-lg font-semibold sm:text-xl">{formatCurrency(account.spent)}</p>
+        </SolidCard>
+      ))}
     </div>
   );
 }
