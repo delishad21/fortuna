@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Image, Platform, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useApi } from "./api";
-import { IconBubble, useTheme } from "./ui";
+import { RADIUS, IconBubble, useTheme } from "./ui";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 
 const TYPES = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"];
@@ -54,7 +54,7 @@ export function RemoteImage({
   const { colors } = useTheme();
   if (!source || failed === path) return <>{fallback}</>;
   return (
-    <View style={{ width: size, height: size, borderRadius: 8, overflow: "hidden", backgroundColor: colors.sunken }}>
+    <View style={{ width: size, height: size, borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: colors.sunken }}>
       <Image
         source={source}
         style={{ width: size, height: size }}

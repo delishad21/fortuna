@@ -3,6 +3,7 @@ import { Platform, Pressable, RefreshControl, Switch, View } from "react-native"
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, useResource } from "./api";
 import {
+  RADIUS,
   ActionMenu,
   Banner,
   BRAND,
@@ -257,7 +258,7 @@ export function IconPicker({ value, color, onChange }: { value: string | null; c
               style={{
                 width: 44,
                 height: 44,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 alignItems: "center",
                 justifyContent: "center",
                 borderWidth: 1,

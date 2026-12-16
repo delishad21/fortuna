@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Modal, View, Pressable, FlatList } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Txt, Button, useTheme, confirm } from "../ui";
+import { RADIUS, Txt, Button, useTheme, confirm } from "../ui";
 import { useChatApi, ConversationSummary } from "./api";
 export function ChatHistory({
   visible,
@@ -63,7 +63,7 @@ export function ChatHistory({
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                borderRadius: 12,
+                borderRadius: RADIUS.card,
                 marginBottom: 6,
                 backgroundColor: item.id === selected ? "#5750F1" : colors.card,
               }}

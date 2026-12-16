@@ -67,6 +67,17 @@ export const cardDisplay = (card: Pick<AccountCard, "last4" | "network" | "nickn
   return `${card.nickname?.trim() || network || "Card"} ·· ${card.last4}`;
 };
 
+/**
+ * A card as its payment-card tile shows it: the nickname as its kind (e.g.
+ * Physical, Apple Pay; "Card" without one), the network in capitals (none for
+ * Other) and the last 4 digits, dashes for the ones not typed yet.
+ */
+export const cardTile = (card: { last4: string; network: string | null; nickname: string | null }) => ({
+  kind: card.nickname?.trim() || "Card",
+  network: card.network && card.network !== "other" ? CARD_NETWORKS.find((n) => n.value === card.network)?.label.toUpperCase() || "" : "",
+  last4: card.last4.padEnd(4, "–"),
+});
+
 /** Where an automatically created account came from, in words. */
 export const autoCreatedFromDisplay = (from: string | null | undefined) => {
   if (!from) return "Created automatically";

@@ -45,6 +45,7 @@ import {
 import { localToday } from "@/lib/workflow";
 import { cn } from "@/lib/utils";
 import type { ReimbursableSummary } from "@/lib/reimbursables";
+import { BAR_RADIUS } from "@/lib/radius";
 
 type Transaction = CardSource & {
   merchant: string;
@@ -600,10 +601,10 @@ function SeriesChart({
         <XAxis dataKey="label" {...chartXAxis} minTickGap={16} />
         <YAxis {...chartYAxis} />
         <Tooltip content={<ChartTooltip />} cursor={chartCursor} />
-        {(metric === "income" || metric === "inOut") && <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={[4, 4, 0, 0]} maxBarSize={barSize} />}
-        {(metric === "spending" || metric === "inOut") && <Bar dataKey="totalOut" name="Spending" fill="#F23030" radius={[4, 4, 0, 0]} maxBarSize={barSize} />}
+        {(metric === "income" || metric === "inOut") && <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={BAR_RADIUS} maxBarSize={barSize} />}
+        {(metric === "spending" || metric === "inOut") && <Bar dataKey="totalOut" name="Spending" fill="#F23030" radius={BAR_RADIUS} maxBarSize={barSize} />}
         {metric === "net" && (
-          <Bar dataKey="net" name="Net flow" radius={[4, 4, 0, 0]} maxBarSize={barSize}>
+          <Bar dataKey="net" name="Net flow" radius={BAR_RADIUS} maxBarSize={barSize}>
             {rows.map((item) => (
               <Cell key={item.key} fill={item.net >= 0 ? "#22AD5C" : "#F23030"} />
             ))}

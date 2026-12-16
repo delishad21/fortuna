@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Image, Platform } from "react-native";
-import { Txt, useTheme } from "../ui";
+import { RADIUS, Txt, useTheme } from "../ui";
 import { useApi } from "../api";
 import { attachmentContentPath } from "./api";
 
@@ -55,7 +55,7 @@ export function AttachedImage({
       style={{
         width: "100%",
         height: 240,
-        borderRadius: 12,
+        borderRadius: RADIUS.card,
         borderWidth: 1,
         borderColor: colors.line,
       }}

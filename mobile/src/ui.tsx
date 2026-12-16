@@ -34,9 +34,9 @@ import {
 } from "react-native-safe-area-context";
 import type { StatementStatus } from "../../frontend/shared/entrySource";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
-import { inkOn, tintHex } from "../../frontend/shared/tint";
+import { inkOn, onFill, tintHex } from "../../frontend/shared/tint";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
-import { cardDisplay } from "../../frontend/shared/accountTypes";
+import { cardDisplay, cardTile } from "../../frontend/shared/accountTypes";
 
 const light = {
   bg: "#F3F4F6",
@@ -86,6 +86,13 @@ const dark: typeof light = {
 };
 export type Colors = typeof light;
 export type Tone = "neutral" | "purple" | "green" | "red" | "amber" | "blue";
+/**
+ * Corner radii, the same steps as the web's (globals.css): cards and sheets,
+ * inputs, buttons and tiles, chips and badges, and small marks (checkboxes,
+ * chart bars). Round things (avatars, dots, count pills, progress bars) stay
+ * round with their own half-height radius.
+ */
+export const RADIUS = { card: 8, control: 6, chip: 4, mark: 2 } as const;
 export const BRAND = "#5750F1";
 export const PALETTE = [
   "#5750F1",
@@ -153,7 +160,7 @@ export const styles = StyleSheet.create({
   stack: { gap: 16 },
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   card: {
-    borderRadius: 12,
+    borderRadius: RADIUS.card,
     padding: 16,
     gap: 12,
     borderWidth: 1,
@@ -167,7 +174,7 @@ export const styles = StyleSheet.create({
   label: { fontFamily: "DMSans_600SemiBold", fontSize: 13 },
   money: { fontFamily: "DMMono_400Regular", fontSize: 16 },
   input: {
-    borderRadius: 8,
+    borderRadius: RADIUS.control,
     borderWidth: 1,
     minHeight: 44,
     paddingHorizontal: 12,
@@ -250,6 +257,75 @@ export function Card({ children, style, onPress, accessibilityLabel }: any) {
     );
   return <View style={base}>{children}</View>;
 }
+/**
+ * A card filled solid in an account's colour: the dashboard's account cards
+ * and the payment-card tiles. Its text goes in onFill(color).ink, white or
+ * near-black by contrast.
+ */
+export function SolidCard({ color, style, children }: { color: string; style?: any; children: React.ReactNode }) {
+  return <Card style={[{ backgroundColor: color, borderColor: color, borderTopColor: color }, style]}>{children}</Card>;
+}
+/**
+ * A payment card as a tile in its account's colour: its kind (the nickname)
+ * at top left, the network at top right, and the last 4 digits large at the
+ * bottom. `children` sit at bottom right (actions, a status).
+ */
+export function PaymentCardTile({
+  color,
+  card,
+  children,
+}: {
+  color: string;
+  card: { last4: string; network: string | null; nickname: string | null };
+  children?: React.ReactNode;
+}) {
+  const { ink } = onFill(color);
+  const { kind, network, last4 } = cardTile(card);
+  return (
+    <SolidCard color={color} style={{ minHeight: 132, justifyContent: "space-between", gap: 20 }}>
+      <View style={styles.between}>
+        <Txt bold size={14} numberOfLines={1} style={{ color: ink, flexShrink: 1 }}>
+          {kind}
+        </Txt>
+        {!!network && (
+          <Txt bold size={14} style={{ color: ink, letterSpacing: 1 }}>
+            {network}
+          </Txt>
+        )}
+      </View>
+      <View style={[styles.between, { alignItems: "flex-end" }]}>
+        <Txt figure size={22} numberOfLines={1} accessibilityLabel={`Card ending ${card.last4}`} style={{ color: ink, letterSpacing: 4 }}>
+          •••• {last4}
+        </Txt>
+        {children}
+      </View>
+    </SolidCard>
+  );
+}
+/** An icon button on a solid card, in the card's text colour. */
+export function InkIconButton({ icon, label, color, onPress }: { icon: any; label: string; color: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={6}
+      onPress={() => {
+        tap();
+        onPress();
+      }}
+      style={({ pressed }) => ({
+        width: 36,
+        height: 36,
+        borderRadius: RADIUS.control,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? tintHex(color, 0.15) : "transparent",
+      })}
+    >
+      <Ionicons name={icon} size={18} color={color} />
+    </Pressable>
+  );
+}
 export function Button({
   title,
   onPress,
@@ -301,7 +377,7 @@ export function Button({
       style={({ pressed }) => [
         {
           minHeight: compact ? 36 : 44,
-          borderRadius: 8,
+          borderRadius: RADIUS.control,
           borderWidth: secondary && !ghost ? 1 : 0,
           borderColor: danger ? colors.red : colors.line,
           paddingVertical: compact ? 7 : 11,
@@ -365,7 +441,7 @@ export function IconButton({
       style={({ pressed }) => ({
         width: size,
         height: size,
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: filled
@@ -484,7 +560,7 @@ export function SearchBar({
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         paddingHorizontal: 12,
         backgroundColor: colors.card,
         borderWidth: 1,
@@ -630,8 +706,8 @@ export function Sheet({
           style={{
             maxHeight: "92%",
             backgroundColor: colors.bg,
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
+            borderTopLeftRadius: RADIUS.card,
+            borderTopRightRadius: RADIUS.card,
             paddingBottom: footer ? 0 : Math.max(bottomInset, 12),
             overflow: "hidden",
             transform: [
@@ -822,7 +898,7 @@ export function Choice({
             <View
               style={[
                 styles.row,
-                { gap: 6, flexShrink: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: tintHex(current.color) },
+                { gap: 6, flexShrink: 1, borderRadius: RADIUS.chip, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: tintHex(current.color) },
               ]}
             >
               <Ionicons name={categoryIonicon({ icon: current.icon, name: current.label }) as any} size={14} color={inkOn(current.color, isDark)} />
@@ -996,7 +1072,7 @@ export function Checkbox({
       style={{
         width: 20,
         height: 20,
-        borderRadius: 4,
+        borderRadius: RADIUS.mark,
         borderWidth: 1.5,
         borderColor: checked ? colors.purple : colors.faint,
         backgroundColor: checked ? colors.purple : "transparent",
@@ -1060,7 +1136,7 @@ export function Chips({
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
-              borderRadius: 8,
+              borderRadius: RADIUS.control,
               paddingHorizontal: 14,
               paddingVertical: 7,
               backgroundColor: on ? colors.tint : colors.card,
@@ -1126,7 +1202,7 @@ export function Segmented({
 const segmentedTrack = (colors: Colors) => ({
   flexDirection: "row" as const,
   backgroundColor: colors.inset,
-  borderRadius: 10,
+  borderRadius: RADIUS.control,
   padding: 3,
   gap: 3,
 });
@@ -1145,7 +1221,7 @@ function SegmentedItem({ label, on, onPress, style }: { label: string; on: boole
         {
           paddingVertical: 7,
           paddingHorizontal: 12,
-          borderRadius: 7,
+          borderRadius: RADIUS.chip,
           alignItems: "center",
           backgroundColor: on ? BRAND : "transparent",
         },
@@ -1309,7 +1385,7 @@ export function Group({ children, style }: any) {
     <View
       style={[
         {
-          borderRadius: 12,
+          borderRadius: RADIUS.card,
           borderWidth: 1,
           ...cardDepth(colors, isDark),
           backgroundColor: colors.card,
@@ -1355,7 +1431,7 @@ export function IconBubble({
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.25),
+        borderRadius: RADIUS.control,
         backgroundColor: color ? tintHex(color) : t.bg,
         alignItems: "center",
         justifyContent: "center",
@@ -1735,7 +1811,7 @@ export function Banner({
         flexDirection: "row",
         gap: 12,
         padding: 12,
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         backgroundColor: t.bg,
       }}
     >
@@ -2012,7 +2088,7 @@ function ToastHost() {
           alignSelf: "center",
           paddingHorizontal: 16,
           paddingVertical: 12,
-          borderRadius: 8,
+          borderRadius: RADIUS.control,
           backgroundColor: colors.text,
           shadowColor: "#000",
           shadowOpacity: 0.2,

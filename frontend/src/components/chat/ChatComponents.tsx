@@ -21,6 +21,7 @@ import {
   periodLabel,
 } from "@/lib/chat/client";
 import { ChatTransactions, asTransactions } from "./ChatTransactions";
+import { BAR_RADIUS } from "@/lib/radius";
 
 const PRIMARY = "#5750F1";
 const OTHER = "#9CA3AF";
@@ -324,7 +325,7 @@ function Trend({
                     dataKey="expense"
                     name="Spent"
                     fill={PRIMARY}
-                    radius={[4, 4, 0, 0]}
+                    radius={BAR_RADIUS}
                     maxBarSize={28}
                   />
                 </BarChart>

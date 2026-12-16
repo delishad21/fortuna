@@ -45,6 +45,7 @@ import {
   formatMonth,
 } from "@/components/analytics/parts";
 import { cn } from "@/lib/utils";
+import { BAR_RADIUS } from "@/lib/radius";
 
 type OverviewData = {
   selectedMonth: string | null;
@@ -311,12 +312,12 @@ function OverviewTab({
               <XAxis dataKey="label" {...chartXAxis} />
               <YAxis {...chartYAxis} />
               <Tooltip content={<ChartTooltip />} cursor={chartCursor} />
-              <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={[4, 4, 0, 0]} maxBarSize={barSizeFor(trend.length * 2)}>
+              <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={BAR_RADIUS} maxBarSize={barSizeFor(trend.length * 2)}>
                 {trend.map((item) => (
                   <Cell key={item.month} fill="#22AD5C" fillOpacity={item.month === overview.selectedMonth ? 1 : 0.35} />
                 ))}
               </Bar>
-              <Bar dataKey="totalOut" name="Spending" fill="#F23030" radius={[4, 4, 0, 0]} maxBarSize={barSizeFor(trend.length * 2)}>
+              <Bar dataKey="totalOut" name="Spending" fill="#F23030" radius={BAR_RADIUS} maxBarSize={barSizeFor(trend.length * 2)}>
                 {trend.map((item) => (
                   <Cell key={item.month} fill="#F23030" fillOpacity={item.month === overview.selectedMonth ? 1 : 0.35} />
                 ))}

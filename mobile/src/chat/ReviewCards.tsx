@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
+  RADIUS,
   Button,
   Input,
   KeyboardAvoid,
@@ -202,7 +203,7 @@ export function ChatReviewCards({
         { gap: 12 },
         !closed && {
           padding: 12,
-          borderRadius: 8,
+          borderRadius: RADIUS.control,
           borderWidth: 2,
           borderColor: colors.purple,
           backgroundColor: colors.tint,
@@ -216,7 +217,7 @@ export function ChatReviewCards({
         <View
           style={{
             backgroundColor: closed ? colors.tint : colors.card,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             padding: 10,
           }}
         >
@@ -243,7 +244,7 @@ export function ChatReviewCards({
             padding: 16,
             borderWidth: 1,
             borderColor: isUnsure(row) && !closed ? colors.red : colors.line,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             gap: 8,
             backgroundColor: colors.card,
           }}

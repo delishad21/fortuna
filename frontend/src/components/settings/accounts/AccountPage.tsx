@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, Check, ChevronDown, ChevronLeft, ChevronRight, Merge, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronLeft, ChevronRight, Merge, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { TextInput } from "@/components/ui/TextInput";
 import { ColorSelect } from "@/components/ui/ColorSelect";
@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/Select";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { AccountAvatar } from "@/components/settings/accounts/AccountAvatar";
+import { PaymentCardTile } from "@/components/ui/SolidCard";
 import { useNoticeModal } from "@/components/settings/useNoticeModal";
 import {
   addAccountIdentifier,
@@ -51,6 +52,8 @@ import {
 const box = "rounded-xl border border-stroke bg-white p-4 shadow-card dark:border-stroke-dark dark:bg-gray-dark sm:p-5";
 const heading = "text-sm font-semibold text-dark dark:text-white";
 const muted = "text-xs text-dark-5 dark:text-dark-6";
+/** An icon button on a payment-card tile, in the tile's text colour. */
+const tileButton = "inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-current";
 const removeButton =
   "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 hover:text-red dark:text-dark-6 dark:hover:bg-dark-2";
 
@@ -111,6 +114,7 @@ export function AccountPage({
   const [mergeInto, setMergeInto] = useState("");
   const [newIdentifier, setNewIdentifier] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [editingCards, setEditingCards] = useState<string[]>([]);
   const { showModal, modal } = useNoticeModal();
 
   const steps = useMemo(() => saveSteps(account, sources, simplyGo?.cards, draft), [account, sources, simplyGo, draft]);
@@ -337,39 +341,60 @@ export function AccountPage({
         }
       >
         {liveCards.length ? (
-          <ul className="flex flex-col gap-2">
+          <ul className="grid gap-3 sm:grid-cols-2">
             {liveCards.map((card) => {
               const linked = simplyGo?.cards.some((sg) => sg.link?.cardId === card.id);
+              // A new card opens with its fields; a saved one shows them on Edit.
+              const editing = card.id.startsWith(NEW_CARD) || editingCards.includes(card.id);
+              const digits = card.last4 || "new card";
               return (
-                <li key={card.id} className="flex flex-wrap items-center gap-2">
-                  <TextInput
-                    aria-label="Last 4 digits"
-                    value={card.last4}
-                    inputMode="numeric"
-                    maxLength={4}
-                    placeholder="Last 4"
-                    onChange={(e) => patchCard(card.id, { last4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                    className="w-24"
-                  />
-                  <Select
-                    value={card.network}
-                    options={networkOptions}
-                    onChange={(network) => patchCard(card.id, { network: network as CardNetwork | "" })}
-                    menuStrategy="fixed"
-                    menuPlacement="auto"
-                    className="w-36"
-                  />
-                  <TextInput
-                    aria-label="Nickname"
-                    value={card.nickname}
-                    placeholder="Nickname, e.g. Mum"
-                    onChange={(e) => patchCard(card.id, { nickname: e.target.value })}
-                    className="min-w-[140px] flex-1"
-                  />
-                  {linked && <span className={muted}>SimplyGo linked</span>}
-                  <button type="button" className={removeButton} title="Remove card" aria-label={`Remove card ${card.last4}`} onClick={() => removeCard(card.id)}>
-                    <X className="h-4 w-4" />
-                  </button>
+                <li key={card.id} className="flex min-w-0 flex-col gap-2">
+                  <PaymentCardTile color={draft.color} card={card}>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {linked && <span className="mr-1 text-xs font-medium">SimplyGo linked</span>}
+                      <button
+                        type="button"
+                        className={tileButton}
+                        title={editing ? "Done editing" : "Edit card"}
+                        aria-label={`Edit card ${digits}`}
+                        aria-pressed={editing}
+                        onClick={() =>
+                          setEditingCards((ids) => (ids.includes(card.id) ? ids.filter((id) => id !== card.id) : [...ids, card.id]))
+                        }
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button type="button" className={tileButton} title="Remove card" aria-label={`Remove card ${digits}`} onClick={() => removeCard(card.id)}>
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </PaymentCardTile>
+                  {editing && (
+                    <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2">
+                      <TextInput
+                        aria-label="Last 4 digits"
+                        value={card.last4}
+                        inputMode="numeric"
+                        maxLength={4}
+                        placeholder="Last 4"
+                        onChange={(e) => patchCard(card.id, { last4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                      />
+                      <Select
+                        value={card.network}
+                        options={networkOptions}
+                        onChange={(network) => patchCard(card.id, { network: network as CardNetwork | "" })}
+                        menuStrategy="fixed"
+                        menuPlacement="auto"
+                      />
+                      <TextInput
+                        aria-label="Nickname"
+                        value={card.nickname}
+                        placeholder="Nickname, e.g. Apple Pay"
+                        onChange={(e) => patchCard(card.id, { nickname: e.target.value })}
+                        className="col-span-2"
+                      />
+                    </div>
+                  )}
                 </li>
               );
             })}

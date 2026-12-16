@@ -22,6 +22,7 @@ import { statementDay } from "@/lib/entrySource";
 import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { onFill, tintInk } from "@/lib/tint";
 import { cn } from "@/lib/utils";
+import { SolidCard } from "@/components/ui/SolidCard";
 
 /** Entries still waiting for review: how many, and what they spend. */
 type WaitingTotals = { count: number; amountOut: number };
@@ -265,13 +266,9 @@ function AccountStrip({
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       {accounts.map((account) => {
         const share = total ? Math.round((account.spent / total) * 100) : 0;
-        const { ink, track, bar } = onFill(account.color);
+        const { track, bar } = onFill(account.color);
         return (
-          <div
-            key={account.key}
-            className="rounded-xl p-3 shadow-card sm:p-4"
-            style={{ backgroundColor: account.color, color: ink }}
-          >
+          <SolidCard key={account.key} color={account.color}>
             <div className="flex items-center justify-between gap-2">
               <p className="truncate text-sm font-semibold">{account.name}</p>
               <span className="shrink-0 text-xs font-medium">{month}</span>
@@ -284,7 +281,7 @@ function AccountStrip({
             >
               <div className="h-1.5 rounded-full" style={{ width: `${Math.max(share, 2)}%`, backgroundColor: bar }} />
             </div>
-          </div>
+          </SolidCard>
         );
       })}
     </div>

@@ -24,6 +24,7 @@ import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { ExpandableTransactionList } from "@/components/transactions/ExpandableTransactionList";
 import type { TransactionCardTransaction } from "@/components/transactions/TransactionCard";
+import { BAR_RADIUS } from "@/lib/radius";
 
 type BreakdownItem = {
   key: string;
@@ -214,8 +215,8 @@ export function ImportDetailClient({ importDetail }: { importDetail: ImportDetai
                   labelFormatter={(value) => format(parseISO(String(value)), "d MMM yyyy")}
                   content={<ChartTooltip />}
                 />
-                <Bar dataKey="totalOut" name="Spending" fill="#F23030" barSize={28} radius={[6, 6, 0, 0]} />
-                <Bar dataKey="totalIn" name="Income" fill="#22AD5C" barSize={28} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="totalOut" name="Spending" fill="#F23030" barSize={28} radius={BAR_RADIUS} />
+                <Bar dataKey="totalIn" name="Income" fill="#22AD5C" barSize={28} radius={BAR_RADIUS} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>

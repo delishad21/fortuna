@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
 import { TransactionThumb } from "./images";
-import { Button, cardDepth, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
+import { RADIUS, Button, cardDepth, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
 import {
   entryCategoryChange,
@@ -215,7 +215,7 @@ export function EntryCard({
     <View
       style={{
         backgroundColor: colors.card,
-        borderRadius: 12,
+        borderRadius: RADIUS.card,
         borderWidth: 1,
         ...cardDepth(colors, isDark),
         ...(selected ? { borderColor: colors.purple, borderTopColor: colors.purple } : {}),
@@ -270,7 +270,7 @@ export function EntryCard({
         style={{
           borderWidth: 1,
           borderColor: colors.line,
-          borderRadius: 8,
+          borderRadius: RADIUS.control,
           paddingHorizontal: 10,
           paddingVertical: 8,
           fontSize: 14,

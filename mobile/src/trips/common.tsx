@@ -3,6 +3,7 @@ import { Image, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useApi, useResource } from "../api";
 import {
+  RADIUS,
   Banner,
   Button,
   Choice,
@@ -62,7 +63,7 @@ export function TripCover({
 }) {
   const [failed, setFailed] = useState(false);
   return (
-    <View style={{ height, borderRadius: 8, overflow: "hidden" }}>
+    <View style={{ height, borderRadius: RADIUS.control, overflow: "hidden" }}>
       <Image
         source={trip.coverImageUrl && !failed ? { uri: trip.coverImageUrl } : DEFAULT_COVER}
         onError={() => setFailed(true)}

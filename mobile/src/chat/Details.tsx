@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
-import { Txt, useTheme } from "../ui";
+import { RADIUS, Txt, useTheme } from "../ui";
 import { displayValue, fieldLabel } from "./api";
 export function Details({
   value,
@@ -40,7 +40,7 @@ export function Expandable({
       style={{
         borderColor: colors.line,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: RADIUS.card,
         padding: 12,
         gap: 12,
       }}

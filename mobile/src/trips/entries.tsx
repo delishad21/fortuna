@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, View } from "react-native";
 import { useApi, usePaged, useResource } from "../api";
 import {
+  RADIUS,
   ActionMenu,
   Banner,
   BRAND,
@@ -217,7 +218,7 @@ export function TripEntriesScreen({ route, navigation }: any) {
             <View
               style={{
                 backgroundColor: colors.card,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 borderWidth: 1,
                 borderColor: colors.line,
                 marginBottom: 8,

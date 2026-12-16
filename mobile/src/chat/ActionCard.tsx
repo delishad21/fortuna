@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Button, Txt, useTheme } from "../ui";
+import { RADIUS, Button, Txt, useTheme } from "../ui";
 import { Proposal, proposalState, proposalSummary, timeLeft } from "./api";
 
 const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -70,7 +70,7 @@ export function ActionCard({
   return (
     <View
       style={{
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         borderWidth: pending ? 2 : 1,
         borderColor: pending ? colors.purple : colors.line,
         backgroundColor: pending ? colors.tint : colors.card,
@@ -97,7 +97,7 @@ export function ActionCard({
           style={{
             width: 36,
             height: 36,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             backgroundColor: pending ? colors.card : colors.tint,
             alignItems: "center",
             justifyContent: "center",

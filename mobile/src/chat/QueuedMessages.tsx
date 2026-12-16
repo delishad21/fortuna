@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Input, Txt, useTheme } from "../ui";
+import { RADIUS, Button, Input, Txt, useTheme } from "../ui";
 import {
   useChatApi,
   Conversation,
@@ -58,7 +58,7 @@ export function QueuedMessages({
             style={{
               gap: 10,
               padding: 14,
-              borderRadius: 8,
+              borderRadius: RADIUS.control,
               borderWidth: 1,
               borderStyle: "dashed",
               borderColor: failed ? colors.red : colors.line,

@@ -11,6 +11,7 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
 import {
+  RADIUS,
   ActionMenu,
   Banner,
   BRAND,
@@ -423,7 +424,7 @@ export function TransactionsScreen({ navigation, route }: any) {
                   gap: 6,
                   paddingHorizontal: 14,
                   paddingVertical: 9,
-                  borderRadius: 8,
+                  borderRadius: RADIUS.control,
                   backgroundColor: active ? colors.tint : colors.card,
                   borderWidth: 1,
                   borderColor: active ? colors.purple : colors.line,

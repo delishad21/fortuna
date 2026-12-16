@@ -10,7 +10,7 @@ import Svg, {
   Rect,
   Stop,
 } from "react-native-svg";
-import { Dot, money, PALETTE, Progress, shortMoney, styles, tap, Txt, useTheme } from "./ui";
+import { RADIUS, Dot, money, PALETTE, Progress, shortMoney, styles, tap, Txt, useTheme } from "./ui";
 
 export type Datum = {
   key?: string;
@@ -127,7 +127,7 @@ export function ColumnChart({
                       y={height - h2}
                       width={barW}
                       height={h2}
-                      rx={Math.min(4, barW / 2)}
+                      rx={Math.min(RADIUS.mark, barW / 2)}
                       fill={second}
                     />
                   )}
@@ -136,7 +136,7 @@ export function ColumnChart({
                     y={height - h}
                     width={barW}
                     height={h}
-                    rx={Math.min(5, barW / 2)}
+                    rx={Math.min(RADIUS.mark, barW / 2)}
                     fill={d.color || main}
                     fillOpacity={d.partial ? 0.55 : 1}
                   />
@@ -410,7 +410,7 @@ export function Donut({
               {
                 paddingVertical: 8,
                 paddingHorizontal: 8,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 backgroundColor:
                   active === i ? colors.sunken : pressed ? colors.sunken : "transparent",
               },

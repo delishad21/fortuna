@@ -5,6 +5,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useResource } from "./api";
 import { SpentForOthers } from "./reimbursables";
 import {
+  RADIUS,
+  SolidCard,
   BRAND,
   Button,
   Card,
@@ -121,7 +123,7 @@ export function MonthStrip({
             style={{
               paddingHorizontal: 12,
               paddingVertical: 7,
-              borderRadius: 8,
+              borderRadius: RADIUS.control,
               backgroundColor: on ? colors.tint : colors.card,
               borderWidth: 1,
               borderColor: on ? colors.purple : colors.line,
@@ -220,7 +222,7 @@ function MonthHeader({
       style={{
         width: 40,
         height: 40,
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         borderWidth: 1,
         borderColor: colors.line,
         backgroundColor: colors.card,
@@ -390,7 +392,7 @@ function ChangeBadge({ value, previous, currency }: { value: number; previous?: 
   const { colors } = useTheme();
   const t = tone ? toneColors(colors, tone) : { fg: colors.muted, bg: colors.inset };
   return (
-    <View style={{ backgroundColor: t.bg, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+    <View style={{ backgroundColor: t.bg, borderRadius: RADIUS.chip, paddingHorizontal: 6, paddingVertical: 2 }}>
       <Txt bold size={12} style={{ color: t.fg }}>
         {changeText(value, previous, currency)}
       </Txt>
@@ -428,10 +430,7 @@ function AccountStrip({ accounts, currency, month }: { accounts: any[]; currency
       {accounts.map((a) => {
         const { ink, track, bar } = onFill(a.color);
         return (
-          <Card
-            key={a.key}
-            style={{ width: 156, padding: 12, gap: 6, backgroundColor: a.color, borderColor: a.color, borderTopColor: a.color }}
-          >
+          <SolidCard key={a.key} color={a.color} style={{ width: 156, padding: 12, gap: 6 }}>
             <View style={styles.between}>
               <Txt bold size={13} numberOfLines={1} style={{ flex: 1, color: ink }}>
                 {a.name}
@@ -444,7 +443,7 @@ function AccountStrip({ accounts, currency, month }: { accounts: any[]; currency
               {money(a.spent, currency)}
             </Txt>
             <Progress value={total ? a.spent / total : 0} color={bar} track={track} height={5} />
-          </Card>
+          </SolidCard>
         );
       })}
     </ScrollView>

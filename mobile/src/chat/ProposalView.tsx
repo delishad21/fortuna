@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { Card, Txt, TransactionRow, useTheme } from "../ui";
+import { RADIUS, Card, Txt, TransactionRow, useTheme } from "../ui";
 import {
   Proposal,
   CategoryChip,
@@ -84,7 +84,7 @@ function Linkage({
             justifyContent: "space-between",
             gap: 8,
             backgroundColor: colors.bg,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             padding: 8,
           }}
         >
@@ -205,7 +205,7 @@ function LinkChanges({ changes }: { changes: LinkChange[] }) {
             <View
               style={{
                 backgroundColor: colors.tint,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 padding: 8,
               }}
             >
@@ -266,7 +266,7 @@ function TransactionEdits({ preview }: { preview: any }) {
                   <View
                     style={{
                       backgroundColor: colors.tint,
-                      borderRadius: 8,
+                      borderRadius: RADIUS.control,
                       padding: 8,
                     }}
                   >

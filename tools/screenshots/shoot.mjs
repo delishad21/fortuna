@@ -249,6 +249,11 @@ const ALL_WEB_PAGES = [
   ["settings", "/settings"],
   ["settings-accounts", "/settings/accounts"],
   ["settings-account-uob", `/settings/accounts/${UOB}`],
+  // A payment-card tile with its fields open.
+  ["settings-account-uob-card", `/settings/accounts/${UOB}`, async (page) => {
+    await page.getByRole("button", { name: "Edit card 1234" }).click();
+    await settle(page, 400);
+  }],
   ["settings-categories", "/settings/categories"],
   ["settings-rules", "/settings/rules"],
   ["settings-connections", "/settings/connections"],

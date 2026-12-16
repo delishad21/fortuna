@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, Pressable, ScrollView } from "react-native";
-import { Txt, Button, TransactionRow, useTheme } from "../ui";
+import { RADIUS, Txt, Button, TransactionRow, useTheme } from "../ui";
 import { TransactionThumb } from "../images";
 import {
   useChatApi,
@@ -34,7 +34,7 @@ function Frame({
       style={{
         borderWidth: 1,
         borderColor: colors.line,
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         padding: 14,
         gap: 12,
       }}
@@ -148,7 +148,7 @@ function SummaryTiles({ block }: { block: Of<"summary_tiles"> }) {
                     flexBasis: "47%",
                     flexGrow: 1,
                     backgroundColor: colors.bg,
-                    borderRadius: 12,
+                    borderRadius: RADIUS.card,
                     padding: 12,
                     gap: 2,
                   }}
@@ -279,8 +279,8 @@ function Trend({ block }: { block: Of<"trend"> }) {
                 width: "100%",
                 maxWidth: 28,
                 alignSelf: "center",
-                borderTopLeftRadius: 4,
-                borderTopRightRadius: 4,
+                borderTopLeftRadius: RADIUS.mark,
+                borderTopRightRadius: RADIUS.mark,
                 backgroundColor: colors.purple,
                 opacity: i === index ? 1 : 0.55,
               }}

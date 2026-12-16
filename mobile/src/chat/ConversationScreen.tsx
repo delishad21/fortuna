@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import {
+  RADIUS,
   Button,
   IconButton,
   Input,
@@ -366,7 +367,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
             gap: 6,
             alignItems: "center",
             backgroundColor: colors.tint,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             padding: 10,
           }}
         >
@@ -403,7 +404,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
               style={{
                 gap: 4,
                 padding: 10,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 borderWidth: 1,
                 borderColor: colors.line,
                 backgroundColor: colors.card,
@@ -557,7 +558,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
               gap: 12,
               padding: item.role === "user" ? 14 : 0,
               backgroundColor: item.role === "user" ? colors.tint : undefined,
-              borderRadius: 8,
+              borderRadius: RADIUS.control,
             }}
           >
             <View
@@ -568,7 +569,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
                   style={{
                     width: 32,
                     height: 32,
-                    borderRadius: 8,
+                    borderRadius: RADIUS.control,
                     backgroundColor: colors.bg,
                     alignItems: "center",
                     justifyContent: "center",
@@ -585,7 +586,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
                   style={{
                     width: 32,
                     height: 32,
-                    borderRadius: 8,
+                    borderRadius: RADIUS.control,
                     overflow: "hidden",
                     backgroundColor: "#080808",
                   }}
@@ -740,7 +741,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
                   <Image
                     accessibilityLabel={file.filename}
                     source={{ uri: file.preview }}
-                    style={{ width: 64, height: 64, borderRadius: 10 }}
+                    style={{ width: 64, height: 64, borderRadius: RADIUS.control }}
                   />
                   <Pressable
                     accessibilityRole="button"
@@ -758,7 +759,7 @@ export function ChatConversationScreen({ route, navigation }: any) {
                       top: -6,
                       right: -6,
                       backgroundColor: colors.card,
-                      borderRadius: 12,
+                      borderRadius: RADIUS.card,
                     }}
                   >
                     <Ionicons

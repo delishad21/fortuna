@@ -14,9 +14,11 @@ import {
   Group,
   IconBubble,
   IconButton,
+  InkIconButton,
   Input,
   ListItem,
   notice,
+  PaymentCardTile,
   Pill,
   Screen,
   Section,
@@ -35,6 +37,7 @@ import {
   cardDisplay,
   type Account,
 } from "../../frontend/shared/accountTypes";
+import { onFill } from "../../frontend/shared/tint";
 import { joinList, type SourceSuggestion, type TransactionSource } from "../../frontend/shared/sourceTypes";
 import type { SimplyGoResult, SimplyGoStatus } from "../../frontend/shared/simplygo";
 import {
@@ -319,6 +322,8 @@ function AccountPage({
   const dirty = steps.length > 0;
   const problem = dirty ? draftProblem(draft) : null;
   const liveCards = draft.cards.filter((c) => !c.removed);
+  const [editingCards, setEditingCards] = useState<string[]>([]);
+  const cardInk = onFill(draft.color).ink;
   const shownSenders = draft.senders.filter((s) => !s.removed);
   const offeredSimplyGo = simplyGoCardsFor(simplyGo?.cards, account.id);
   const scopedRules = rulesFor(rules, account);
@@ -497,36 +502,62 @@ function AccountPage({
         onAction={() => patch({ cards: [...draft.cards, { id: newKey(), last4: "", network: "", nickname: "" }] })}
       >
         {liveCards.length ? (
-          liveCards.map((card) => (
-            <Card key={card.id} style={{ gap: 10 }}>
-              <View style={[styles.row, { alignItems: "flex-end" }]}>
-                <View style={{ width: 96 }}>
-                  <Input
-                    label="Last 4"
-                    value={card.last4}
-                    keyboardType="number-pad"
-                    maxLength={4}
-                    onChangeText={(text: string) => patchCard(card.id, { last4: text.replace(/\D/g, "").slice(0, 4) })}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Choice
-                    label="Network"
-                    value={card.network}
-                    options={[{ label: "None", value: "" }, ...CARD_NETWORKS.map((n) => ({ label: n.label, value: n.value }))]}
-                    onChange={(network) => patchCard(card.id, { network: network || "" })}
-                  />
-                </View>
-                <IconButton icon="close" label={`Remove card ${card.last4}`} filled={false} onPress={() => removeCard(card.id)} />
+          liveCards.map((card) => {
+            // A new card opens with its fields; a saved one shows them on Edit.
+            const editing = card.id.startsWith(NEW_CARD) || editingCards.includes(card.id);
+            const digits = card.last4 || "new card";
+            return (
+              <View key={card.id} style={{ gap: 8 }}>
+                <PaymentCardTile color={draft.color} card={card}>
+                  <View style={[styles.row, { gap: 2 }]}>
+                    {simplyGo?.cards.some((sg) => sg.link?.cardId === card.id) && (
+                      <Txt bold size={12} style={{ color: cardInk, marginRight: 4 }}>
+                        SimplyGo linked
+                      </Txt>
+                    )}
+                    <InkIconButton
+                      icon={editing ? "checkmark" : "create-outline"}
+                      label={editing ? `Done editing card ${digits}` : `Edit card ${digits}`}
+                      color={cardInk}
+                      onPress={() =>
+                        setEditingCards((ids) => (ids.includes(card.id) ? ids.filter((id) => id !== card.id) : [...ids, card.id]))
+                      }
+                    />
+                    <InkIconButton icon="close" label={`Remove card ${digits}`} color={cardInk} onPress={() => removeCard(card.id)} />
+                  </View>
+                </PaymentCardTile>
+                {editing && (
+                  <Card style={{ gap: 10 }}>
+                    <View style={[styles.row, { alignItems: "flex-end" }]}>
+                      <View style={{ width: 96 }}>
+                        <Input
+                          label="Last 4"
+                          value={card.last4}
+                          keyboardType="number-pad"
+                          maxLength={4}
+                          onChangeText={(text: string) => patchCard(card.id, { last4: text.replace(/\D/g, "").slice(0, 4) })}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Choice
+                          label="Network"
+                          value={card.network}
+                          options={[{ label: "None", value: "" }, ...CARD_NETWORKS.map((n) => ({ label: n.label, value: n.value }))]}
+                          onChange={(network) => patchCard(card.id, { network: network || "" })}
+                        />
+                      </View>
+                    </View>
+                    <Input
+                      label="Nickname"
+                      value={card.nickname}
+                      placeholder="e.g. Apple Pay"
+                      onChangeText={(nickname: string) => patchCard(card.id, { nickname })}
+                    />
+                  </Card>
+                )}
               </View>
-              <Input label="Nickname" value={card.nickname} placeholder="e.g. Mum" onChangeText={(nickname: string) => patchCard(card.id, { nickname })} />
-              {simplyGo?.cards.some((sg) => sg.link?.cardId === card.id) && (
-                <Txt muted size={12}>
-                  SimplyGo linked
-                </Txt>
-              )}
-            </Card>
-          ))
+            );
+          })
         ) : (
           <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
             No cards.

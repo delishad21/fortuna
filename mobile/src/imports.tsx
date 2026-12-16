@@ -20,6 +20,7 @@ import { shareDownload } from "./sharing";
 import { appendFile } from "./upload";
 import { TransactionThumb } from "./images";
 import {
+  RADIUS,
   ActionMenu,
   Banner,
   BRAND,
@@ -225,7 +226,7 @@ function UploadTab({ navigation, onStaged }: any) {
             borderWidth: 1.5,
             borderStyle: "dashed",
             borderColor: colors.line,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             padding: 20,
             alignItems: "center",
             gap: 4,
@@ -1257,7 +1258,7 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
     <View
       style={{
         backgroundColor: colors.card,
-        borderRadius: 12,
+        borderRadius: RADIUS.card,
         borderWidth: 1,
         ...cardDepth(colors, isDark),
         borderLeftWidth: 3,
@@ -1300,7 +1301,7 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
           style={{
             borderWidth: 1,
             borderColor: colors.line,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             paddingHorizontal: 10,
             paddingVertical: 8,
             fontSize: 14,

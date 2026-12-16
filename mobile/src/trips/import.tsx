@@ -6,6 +6,7 @@ import * as DocumentPicker from "expo-document-picker";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, useResource } from "../api";
 import {
+  RADIUS,
   Banner,
   Button,
   Card,
@@ -407,7 +408,7 @@ function ImportRow({ row: r, base, included, categories, onInclude, onEdit, onOp
     <View
       style={{
         backgroundColor: colors.card,
-        borderRadius: 8,
+        borderRadius: RADIUS.control,
         borderWidth: 1,
         borderColor: colors.line,
         borderLeftWidth: 3,
@@ -446,7 +447,7 @@ function ImportRow({ row: r, base, included, categories, onInclude, onEdit, onOp
         style={{
           borderWidth: 1,
           borderColor: colors.line,
-          borderRadius: 8,
+          borderRadius: RADIUS.control,
           paddingHorizontal: 10,
           paddingVertical: 8,
           fontSize: 14,
