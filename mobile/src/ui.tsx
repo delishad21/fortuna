@@ -1199,7 +1199,7 @@ export function Segmented({
     </View>
   );
 }
-/** The one segmented style (Tabs and Segmented): an inset track, the active item filled in primary. */
+/** The segmented style (Segmented): an inset track, the active item filled in primary. */
 const segmentedTrack = (colors: Colors) => ({
   flexDirection: "row" as const,
   backgroundColor: colors.inset,
@@ -1311,11 +1311,34 @@ export function Tabs({
   labels?: Record<string, string>;
 }) {
   const { colors } = useTheme();
+  // Page tabs keep the underline style from before the visual refresh; Segmented is the filled one.
   return (
-    <View style={[segmentedTrack(colors), { alignSelf: "flex-start", maxWidth: "100%" }]}>
-      {values.map((v) => (
-        <SegmentedItem key={v} label={labels?.[v] || v} on={v === value} onPress={() => onChange(v)} />
-      ))}
+    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderColor: colors.line, gap: 20 }}>
+      {values.map((v) => {
+        const on = v === value;
+        return (
+          <Pressable
+            key={v}
+            accessibilityRole="button"
+            accessibilityLabel={labels?.[v] || v}
+            accessibilityState={{ selected: on }}
+            onPress={() => {
+              tap();
+              onChange(v);
+            }}
+            style={{
+              paddingVertical: 10,
+              marginBottom: -1,
+              borderBottomWidth: 2,
+              borderColor: on ? colors.purple : "transparent",
+            }}
+          >
+            <Txt bold size={14} style={{ color: on ? colors.purple : colors.muted }}>
+              {labels?.[v] || v}
+            </Txt>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

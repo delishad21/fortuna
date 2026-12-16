@@ -7,7 +7,17 @@ export interface PageTab<T extends string> {
   label: string;
 }
 
-/** The one segmented tab style: an inset track, the active tab filled in primary. */
+/**
+ * Page tabs: the underline style from before the visual refresh, the active
+ * tab in primary with a bar under it. Used by PageTabs and the trip pages.
+ */
+export const underlineTab = (active: boolean) =>
+  cn(
+    "relative whitespace-nowrap px-1 py-3 text-sm font-semibold transition-colors",
+    active ? "text-primary" : "text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white",
+  );
+
+/** Segmented controls (Segmented, the Type switch): an inset track, the active item filled in primary. */
 export const segmentedTrack =
   "no-scrollbar inline-flex max-w-full items-stretch gap-1 overflow-x-auto rounded-lg bg-gray-2 p-1 dark:bg-dark-3";
 export const segmentedItem = (active: boolean) =>
@@ -38,23 +48,22 @@ export function PageTabs<T extends string>({
         className,
       )}
     >
-      <div className="flex min-h-12 items-center py-2">
-        <div className={segmentedTrack}>
-          {tabs.map((tab) => {
-            const isActive = tab.key === activeTab;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => onChange(tab.key)}
-                className={cn(segmentedItem(isActive), "h-8")}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex min-h-12 items-end gap-6 overflow-x-auto">
+        {tabs.map((tab) => {
+          const isActive = tab.key === activeTab;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => onChange(tab.key)}
+              className={underlineTab(isActive)}
+            >
+              {tab.label}
+              {isActive && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
