@@ -1,15 +1,84 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flagFromRow, reimbursementInput } from "./reimbursables";
+import {
+  flagFromRow,
+  groupOwed,
+  initialOf,
+  owedByKey,
+  owedBySuggestions,
+  owedSummary,
+  reimbursementInput,
+  settlesSummary,
+  suggestionPeople,
+  withoutPerson,
+} from "./reimbursables";
 
-test("full by default, optional amount and note", () => {
+test("full by default, optional amount, note and Owed by", () => {
   assert.deepEqual(reimbursementInput("", ""), { amount: undefined, note: null });
   assert.deepEqual(reimbursementInput("5.20", " Sam "), { amount: 5.2, note: "Sam" });
   for (const amount of ["0", "-1", "11", "0.001", "abc"]) assert.throws(() => reimbursementInput(amount, "", 10));
+  // Owed by is optional: empty clears it on one entry, and leaves each as it is on several.
+  assert.deepEqual(reimbursementInput("", "", 10, { name: "  Mary   Ann " }), { amount: undefined, note: null, owedBy: "Mary Ann" });
+  assert.deepEqual(reimbursementInput("", "", 10, { name: "" }), { amount: undefined, note: null, owedBy: null });
+  assert.deepEqual(reimbursementInput("", "", 10, { name: " ", keepWhenEmpty: true }), { amount: undefined, note: null });
+  assert.equal(reimbursementInput("", "", 10, { name: "Sam", keepWhenEmpty: true }).owedBy, "Sam");
 });
 
-test("reads an expense without requiring a note", () => {
+test("reads an expense without requiring a note or a name", () => {
   assert.equal(flagFromRow({ reimbursable: false }), null);
   assert.equal(flagFromRow({ reimbursable: true, amountOut: 25 })?.owed, 25);
-  assert.deepEqual(flagFromRow({ reimbursable: true, reimbursableAmount: "5.50" }), { owed: 5.5, note: null, resolvedAt: null });
+  assert.deepEqual(flagFromRow({ reimbursable: true, reimbursableAmount: "5.50" }), { owed: 5.5, note: null, owedBy: null, resolvedAt: null });
+  assert.equal(flagFromRow({ reimbursable: true, amountOut: 7.4, reimbursableOwedBy: "Madeline" })?.owedBy, "Madeline");
+});
+
+test("says who owes it, and suggests names used before", () => {
+  const money = (value: number) => `$${value.toFixed(2)}`;
+  assert.equal(owedSummary({ owed: 7.4, owedBy: "Madeline" }, money), "Owed by Madeline · $7.40");
+  assert.equal(owedSummary({ owed: 7.4, owedBy: null }, money), "Reimbursable · $7.40");
+  assert.equal(initialOf(" madeline"), "M");
+  assert.equal(owedByKey("  Mary  ANN "), "mary ann");
+  const names = [{ name: "Madeline" }, { name: "Priya Nair" }, { name: "Sam" }, { name: "Amanda" }];
+  // Most recent first when nothing is typed; names starting with it (or a word of them) first, then containing it.
+  assert.deepEqual(owedBySuggestions(names, ""), ["Madeline", "Priya Nair", "Sam", "Amanda"]);
+  assert.deepEqual(owedBySuggestions(names, "ma"), ["Madeline", "Amanda"]);
+  assert.deepEqual(owedBySuggestions(names, "nai"), ["Priya Nair"]);
+  assert.deepEqual(owedBySuggestions(names, "sam"), []);
+  assert.deepEqual(owedBySuggestions(names, "", 2), ["Madeline", "Priya Nair"]);
+});
+
+test("drops a (Name) suffix only when it names the group's person", () => {
+  assert.equal(withoutPerson("Mcdonalds (Madeline)", "Madeline"), "Mcdonalds");
+  assert.equal(withoutPerson("MRT/Bus (madeline)", "Madeline"), "MRT/Bus");
+  assert.equal(withoutPerson("Mcdonalds (Sam)", "Madeline"), "Mcdonalds (Sam)");
+  assert.equal(withoutPerson("(Madeline)", "Madeline"), "(Madeline)");
+  assert.equal(withoutPerson("Grab (Madeline)", null), "Grab (Madeline)");
+});
+
+test("groups what is owed by Owed by, biggest first, not assigned last, newest first within", () => {
+  const groups = groupOwed([
+    { id: "a", date: "2026-11-27", outstanding: 7.4, owedBy: "Madeline", note: "dinner" },
+    { id: "b", date: "2026-12-12", outstanding: 7.4, owedBy: "madeline ", note: null },
+    { id: "c", date: "2026-12-01", outstanding: 50, owedBy: null, note: "Sam" },
+    { id: "d", date: "2026-12-03", outstanding: 20, owedBy: "Sam", note: null },
+    { id: "e", date: "2026-12-05", outstanding: 3, note: "Dinner" },
+  ]);
+  assert.deepEqual(
+    groups.map((group) => [group.key, group.person, group.total, group.since, group.items.map((item) => item.id)]),
+    [
+      ["sam", "Sam", 20, "2026-12-03", ["d"]],
+      // The newest item's spelling names the group.
+      ["madeline", "madeline", 14.8, "2026-11-27", ["b", "a"]],
+      // The note doesn't put anyone in a group: no guessing.
+      ["", null, 53, "2026-12-01", ["e", "c"]],
+    ],
+  );
+  assert.deepEqual(groupOwed([]), []);
+  assert.deepEqual(
+    suggestionPeople(
+      [{ transactionId: "a" }, { transactionId: "b" }, { transactionId: "c" }],
+      [{ id: "a", owedBy: "Madeline" }, { id: "b", owedBy: "madeline" }, { id: "c", owedBy: null }],
+    ),
+    ["Madeline"],
+  );
+  assert.equal(settlesSummary(78.15, 24, (value) => `$${value.toFixed(2)}`), "Settles 24 items ($78.15)");
 });

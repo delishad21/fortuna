@@ -29,6 +29,8 @@ export const REVIEW = {
   markAllReviewed: "Mark all reviewed",
   nothingWaiting: "Nothing waiting for review",
   allCaughtUp: "All caught up",
+  /** To review's filter for the entries that need a decision. */
+  needsYou: "Needs you",
 } as const;
 
 /** "+$12.40 waiting for review" next to a total that leaves those entries out ("+$12.40 waiting" where space is short). */
@@ -36,6 +38,9 @@ export const waitingForReview = (amount: string, short = false) => `+${amount} $
 
 /** "12 entries waiting for review". */
 export const entriesWaiting = (count: number) => `${entryCount(count)} ${REVIEW.waiting}`;
+
+/** "+$42.00 in 3 entries waiting for review": what reviewing them would add to a total. */
+export const amountInEntriesWaiting = (amount: string, count: number) => `+${amount} in ${entriesWaiting(count)}`;
 
 /** "1 entry" / "12 entries". */
 export const entryCount = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
@@ -57,6 +62,20 @@ export const ENTRY_TYPE = {
   reimbursed: "Reimbursed",
   markInternal: "Mark as Internal",
   markReimbursement: "Mark as Reimbursement",
+  /** The type control's first choice: an ordinary entry, by its direction. */
+  expense: "Expense",
+  income: "Income",
+  reimbursable: "Reimbursable…",
+  reimbursedBy: "Reimbursed by…",
+} as const;
+
+/** An open entry's sections, in this order on every screen of both apps. */
+export const ENTRY_DETAILS = {
+  attention: "Needs attention",
+  details: "Details",
+  type: ENTRY_TYPE.field,
+  classified: "How it was classified",
+  statementData: "Statement data",
 } as const;
 
 export const entryTypeLabel = (type: string | null | undefined) =>
@@ -89,6 +108,23 @@ export const RULES = {
   newRules: "New rules from the assistant",
   learned: "Learned from your history",
   aiProvider: "AI provider",
+} as const;
+
+/** The Reimbursements page's parts, on both apps. */
+export const REIMBURSEMENTS = {
+  owed: "Owed to you",
+  /** Reimbursements (money in) not yet linked to what they pay back. */
+  unmatched: "Money in not yet matched",
+  suggested: "Suggested matches",
+  /** Owed items with no one in Owed by (listed last). */
+  unassigned: "Not assigned",
+  /** Who owes a reimbursable expense, by name (optional). */
+  owedBy: "Owed by",
+  /** Sets who owes the items picked, or an unassigned item. */
+  assign: "Assign…",
+  /** The muted hint beside an optional field. */
+  optional: "Optional",
+  resolved: "Resolved manually",
 } as const;
 
 /** A trip's spending highlights, by the key the trip analytics returns. */

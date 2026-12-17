@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowDownLeft, Link2 } from "lucide-react";
 import {
   confirmRepaymentLinks,
@@ -10,6 +10,7 @@ import {
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
+import { REIMBURSEMENTS } from "@/lib/glossary";
 import { MATCH_LABELS, linksTotal, proposalSummary, type RepaymentLink, type RepaymentProposal } from "@/lib/reimbursables";
 import { RestOfRepayment } from "./RestOfRepayment";
 
@@ -28,6 +29,9 @@ export function RepaymentProposalCard({
   title,
   markReviewed = true,
   repayment,
+  bare = false,
+  summary,
+  onLater,
   onConfirmed,
   onError,
 }: {
@@ -37,6 +41,12 @@ export function RepaymentProposalCard({
   /** The money in, when the card isn't already shown under it. */
   repayment?: { date: string; description: string; label: string | null; amountIn: number };
   markReviewed?: boolean;
+  /** Inside a box that already frames it (an open entry's Needs attention): no border or padding of its own. */
+  bare?: boolean;
+  /** Shown instead of "Looks like it pays back…" and the match tag (the Reimbursements page says it its own way). */
+  summary?: ReactNode;
+  /** Later without saving anything (the Reimbursements page, where it is already a Reimbursement): just set it aside. */
+  onLater?: () => void;
   onConfirmed: (message: string) => Promise<void> | void;
   onError: (err: unknown) => void;
 }) {
@@ -92,11 +102,11 @@ export function RepaymentProposalCard({
   const later = () =>
     run(async () => {
       await deferRepaymentSuggestion(proposal.transactionId);
-      return "Left for later: match it under Reimbursements → Unused money in.";
+      return `Left for later: match it under Reimbursements → ${REIMBURSEMENTS.unmatched}.`;
     });
 
   return (
-    <div className="overflow-hidden rounded-lg border border-primary/30 bg-primary/5">
+    <div className={bare ? "" : "overflow-hidden rounded-lg border border-primary/30 bg-primary/5"}>
       {repayment ? (
         <div className="flex items-center gap-3 border-b border-primary/15 px-4 py-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-green/15 text-green">
@@ -109,7 +119,7 @@ export function RepaymentProposalCard({
           <span className="shrink-0 text-base font-bold tabular-nums text-green">+{formatCurrency(repayment.amountIn)}</span>
         </div>
       ) : null}
-      <div className="flex flex-col gap-2 p-4">
+      <div className={`flex flex-col gap-2 ${bare ? "" : "p-4"}`}>
         {pending ? (
           <RestOfRepayment
             amountIn={replacing ? amountIn : available}
@@ -120,13 +130,15 @@ export function RepaymentProposalCard({
           />
         ) : (
           <>
-            <p className="flex flex-wrap items-center gap-2 text-sm text-dark dark:text-white">
-              <Link2 className="size-4 shrink-0 text-primary" />
-              <span>{proposalSummary(total, proposal.links.length, formatCurrency)}</span>
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">
-                {MATCH_LABELS[proposal.match]}
-              </span>
-            </p>
+            {summary ?? (
+              <p className="flex flex-wrap items-center gap-2 text-sm text-dark dark:text-white">
+                <Link2 className="size-4 shrink-0 text-primary" />
+                <span>{proposalSummary(total, proposal.links.length, formatCurrency)}</span>
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">
+                  {MATCH_LABELS[proposal.match]}
+                </span>
+              </p>
+            )}
             {available - total > EPSILON ? (
               <p className="text-xs text-dark-5 dark:text-dark-6">
                 {formatCurrency(available - total)} of {formatCurrency(available)} isn&apos;t matched to anything owed.
@@ -142,7 +154,7 @@ export function RepaymentProposalCard({
               <Button size="sm" variant="secondary" disabled={saving} onClick={() => void dismiss()}>
                 Not a repayment
               </Button>
-              <Button size="sm" variant="ghost" disabled={saving} onClick={() => void later()}>
+              <Button size="sm" variant="ghost" disabled={saving} onClick={() => (onLater ? onLater() : void later())}>
                 Later
               </Button>
             </div>

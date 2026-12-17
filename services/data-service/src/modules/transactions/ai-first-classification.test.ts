@@ -456,7 +456,7 @@ test("an unknown statement identifier on a draft is a question, answered by addi
     });
   }));
 
-test("answering a reimbursable question marks the entry, noting who from its context", () =>
+test("answering a reimbursable question marks the entry, owed by the person in its context", () =>
   withChatDb(async (db) => {
     const { user, writer, reviewer } = await setup(db, "reimbursable-answers");
     const { server, call } = await serve(db);
@@ -479,14 +479,14 @@ test("answering a reimbursable question marks the entry, noting who from its con
       });
     const options = ["Full", "Half", "Not shared"];
     try {
-      // Half, noted with the person the question names in its context.
+      // Half, owed by the person the question names in its context.
       const dinner = await post("ra-1", 96, { prompt: "Shared with Madeline?", options, context: { person: "Madeline" } });
       assert.deepEqual(dinner.questions[0].context, { person: "Madeline" });
       const half = await answer(dinner, { option: "Half", markReviewed: true });
       assert.equal(half.status, 200, JSON.stringify(half.body));
       assert.equal(half.body.applied.reimbursable.applied, true);
       assert.equal(half.body.applied.reimbursable.owed, 48);
-      assert.deepEqual(half.body.transaction.reimbursable, { owed: 48, note: "Madeline", resolved: false });
+      assert.deepEqual(half.body.transaction.reimbursable, { owed: 48, note: null, owedBy: "Madeline", resolved: false });
       assert.equal(half.body.transaction.reviewStatus, "reviewed");
       const flagged = await db.transaction.findUniqueOrThrow({ where: { id: dinner.id } });
       assert.equal(flagged.reimbursable, true);
@@ -498,13 +498,13 @@ test("answering a reimbursable question marks the entry, noting who from its con
       const groceries = await post("ra-2", 50, { prompt: "How much does Ken owe?", options: ["S$20", "Full", "Not shared"], context: { person: "Ken" } });
       const amount = await answer(groceries, { option: "S$20" });
       assert.equal(amount.status, 200, JSON.stringify(amount.body));
-      assert.deepEqual(amount.body.transaction.reimbursable, { owed: 20, note: "Ken", resolved: false });
+      assert.deepEqual(amount.body.transaction.reimbursable, { owed: 20, note: null, owedBy: "Ken", resolved: false });
 
       // Without a context, no note; option labels count too.
       const lunch = await post("ra-3", 30, { prompt: "Did someone share this?", options: [{ id: "all", label: "Full" }, { id: "no", label: "Not shared" }] });
       const full = await answer(lunch, { option: "all" });
       assert.equal(full.status, 200, JSON.stringify(full.body));
-      assert.deepEqual(full.body.transaction.reimbursable, { owed: 30, note: null, resolved: false });
+      assert.deepEqual(full.body.transaction.reimbursable, { owed: 30, note: null, owedBy: null, resolved: false });
 
       // Not shared clears a flag already set.
       await db.transaction.update({ where: { id: lunch.id }, data: { questions: [{ ...lunch.questions[0], id: "again" }] } });

@@ -48,6 +48,12 @@ interface ReimbursementLinkPickerProps {
    */
   onConfirm?: (links: Array<{ transactionId: string; amount: number }>) => Promise<void> | void;
   confirmLabel?: string;
+  /**
+   * With onConfirm: what the links may add up to, instead of the subject's
+   * amount (a split part, not saved yet, searched from its original). The
+   * subject's own links aren't ticked then.
+   */
+  amount?: number;
   onClose: () => void;
   onSaved: (result: { warnings: string[] }) => void;
 }
@@ -77,6 +83,7 @@ export function ReimbursementLinkPicker({
   initialSelection,
   onConfirm,
   confirmLabel,
+  amount: amountOverride,
   onClose,
   onSaved,
 }: ReimbursementLinkPickerProps) {
@@ -183,7 +190,7 @@ export function ReimbursementLinkPicker({
     getAccountNumbers().then(setAccounts).catch(() => undefined);
   }, [isOpen, providedCategories]);
 
-  const subjectAmount = data?.subject.amount || 0;
+  const subjectAmount = amountOverride ?? (data?.subject.amount || 0);
 
   // Search as you type; filters and paging reload straight away.
   useEffect(() => {
@@ -218,15 +225,18 @@ export function ReimbursementLinkPicker({
 
   // A saved transaction's links to staged rows belong to those rows: shown, not edited here.
   const readOnlyLinks = useMemo(
-    () => (subjectIsSaved ? (data?.subject.linked || []).filter((link) => link.key.startsWith("r:")) : []),
-    [data, subjectIsSaved],
+    () =>
+      subjectIsSaved && amountOverride === undefined
+        ? (data?.subject.linked || []).filter((link) => link.key.startsWith("r:"))
+        : [],
+    [data, subjectIsSaved, amountOverride],
   );
 
   useEffect(() => {
     if (!data || initialized) return;
     setSelection(
       new Map([
-        ...data.subject.linked
+        ...(amountOverride === undefined ? data.subject.linked : [])
           .filter((link) => !(subjectIsSaved && link.key.startsWith("r:")))
           .map((link): [string, number] => [link.key, link.amount]),
         ...(initialSelection || []).map((item): [string, number] => [`t:${item.transactionId}`, money(item.amount)]),
@@ -325,7 +335,9 @@ export function ReimbursementLinkPicker({
 
   // Confirming marks the money in a Reimbursement, so it needn't be one yet.
   const roleProblem =
-    onConfirm && /not marked as a reimbursement$/.test(data?.subject.roleProblem || "") ? null : data?.subject.roleProblem;
+    onConfirm && (amountOverride !== undefined || /not marked as a reimbursement$/.test(data?.subject.roleProblem || ""))
+      ? null
+      : data?.subject.roleProblem;
   const tabs: Array<{ id: Tab; label: string; count: number; show: boolean }> = [
     { id: "current", label: "Current import", count: stagedInImport.length, show: !!currentDraftId },
     {

@@ -21,7 +21,7 @@ export function RestOfRepayment({
   amountIn: number;
   linked: number;
   busy: boolean;
-  /** The rest's category, or null to leave it as unused money in. */
+  /** The rest's category, or null to leave it as money in not yet matched. */
   onSave: (categoryId: string | null) => void;
   onBack: () => void;
 }) {
@@ -58,7 +58,7 @@ export function RestOfRepayment({
           {busy ? "Saving…" : "Save"}
         </Button>
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(null)}>
-          Leave as unused money in
+          Leave unmatched
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={onBack}>
           Back
