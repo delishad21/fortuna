@@ -11,7 +11,6 @@ import { AccountIdentifierSelect } from "@/components/ui/AccountIdentifierSelect
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 import { ReimbursableSection } from "@/components/reimbursables/ReimbursableSection";
 import { getLinkedTransactions, updateTransaction } from "@/app/actions/transactions";
-import { Modal } from "@/components/ui/Modal";
 import { setTransactionImage } from "@/app/actions/accounts";
 import { CategoryIcon, TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { segmentedItem, segmentedTrack } from "@/components/ui/PageTabs";
@@ -116,10 +115,7 @@ interface EditTransactionModalProps {
   onLinksChanged?: (warnings: string[]) => void | Promise<void>;
   /** The image is saved straight away; the parent updates its copy. */
   onImageChanged?: (imageId: string | null) => void;
-  onSplit: (
-    transactionId: string,
-    children: [SplitTransactionChildInput, SplitTransactionChildInput],
-  ) => Promise<void>;
+  onSplit: (transactionId: string, children: SplitTransactionChildInput[]) => Promise<void>;
   onAddCategory: () => void;
   onAddAccountIdentifier: () => void;
 }
@@ -167,7 +163,6 @@ export function EditTransactionModal({
   const [pickerMode, setPickerMode] = useState<"expenses" | "reimbursements" | null>(null);
   const [linked, setLinked] = useState(transaction.linkedTransactions);
   const [isSplitModalOpen, setIsSplitModalOpen] = useState(false);
-  const [showSplitWarning, setShowSplitWarning] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [imageId, setImageId] = useState(transaction.imageId ?? null);
   const [imageSource, setImageSource] = useState(transaction.imageSource ?? null);
@@ -188,7 +183,6 @@ export function EditTransactionModal({
     setMarkError("");
     setLinked(transaction.linkedTransactions);
     setIsSplitModalOpen(false);
-    setShowSplitWarning(false);
   }, [transaction]);
 
   // The saved link type; choosing Reimbursement saves it straight away so the picker can open.
@@ -299,22 +293,11 @@ export function EditTransactionModal({
     }
   };
 
-  const handleOpenSplitModal = () => {
-    const currentLinkage = formData.linkage || transaction.linkage;
-    if (
-      currentLinkage?.type === "reimbursement" ||
-      currentLinkage?.type === "reimbursed" ||
-      linkageType === "reimbursement"
-    ) {
-      setShowSplitWarning(true);
-      return;
-    }
-    setIsSplitModalOpen(true);
-  };
+  // A repayment's links move to its parts (prefilled on its first part); an
+  // expense someone repaid is refused by the data service with what to do.
+  const handleOpenSplitModal = () => setIsSplitModalOpen(true);
 
-  const handleConfirmSplit = async (
-    children: [SplitTransactionChildInput, SplitTransactionChildInput],
-  ) => {
+  const handleConfirmSplit = async (children: SplitTransactionChildInput[]) => {
     await onSplit(transaction.id, children);
     setIsSplitModalOpen(false);
     onClose();
@@ -721,18 +704,11 @@ export function EditTransactionModal({
 
       <SplitTransactionModal
         isOpen={isSplitModalOpen}
-        transaction={formData}
+        transaction={{ ...formData, linkage: formData.linkage || transaction.linkage }}
         categories={categories}
+        linkSubject={{ transactionId: transaction.id }}
         onClose={() => setIsSplitModalOpen(false)}
         onConfirm={handleConfirmSplit}
-      />
-
-      <Modal
-        isOpen={showSplitWarning}
-        onClose={() => setShowSplitWarning(false)}
-        type="warning"
-        title="Cannot split a reimbursement"
-        message="Reimbursement transactions cannot be split. To split this transaction, first remove the reimbursements, then redo the reimbursements on the split transactions."
       />
     </div>
   );

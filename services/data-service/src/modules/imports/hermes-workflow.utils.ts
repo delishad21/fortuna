@@ -80,6 +80,8 @@ export function validateDraftTransaction(value: Record<string, unknown>) {
       errors.push("amount owed must be positive and no more than money out");
     if (value.reimbursableNote != null && (typeof value.reimbursableNote !== "string" || value.reimbursableNote.length > 500))
       errors.push("reimbursable note must be text up to 500 characters");
+    if (value.reimbursableOwedBy != null && (typeof value.reimbursableOwedBy !== "string" || value.reimbursableOwedBy.length > 80))
+      errors.push("owed by must be a name up to 80 characters");
   }
   if (Number.isNaN(date.getTime())) errors.push("invalid date");
   if (!String(value.description || "").trim()) errors.push("missing description");

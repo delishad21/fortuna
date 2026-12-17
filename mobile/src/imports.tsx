@@ -1,4 +1,4 @@
-import { EMPTY, ENTRY_TYPE, TABS, withCount } from "../../frontend/shared/glossary";
+import { EMPTY, ENTRY_DETAILS, ENTRY_TYPE, TABS, withCount } from "../../frontend/shared/glossary";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,6 +20,15 @@ import { shareDownload } from "./sharing";
 import { appendFile } from "./upload";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
 import { stagedRowOriginal } from "../../frontend/shared/foreignAmounts";
+import { AttentionCard, ClassifiedSection, StatementDataSection, TypeSection } from "./entryDetails";
+import {
+  classificationSummary,
+  paysBackText,
+  reimbursedByText,
+  stagedAttention,
+  statementDataRows,
+  type EntryKind,
+} from "../../frontend/shared/entryDetails";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
 import {
   RADIUS,
@@ -36,6 +45,7 @@ import {
   DateField,
   Empty,
   fmtDate,
+  fmtWhen,
   cardDepth,
   Footer,
   Form,
@@ -46,7 +56,6 @@ import {
   IconButton,
   IconBubble,
   Input,
-  KeyValue,
   ListItem,
   money,
   moneyCode,
@@ -74,6 +83,7 @@ import { accountDisplay } from "../../frontend/shared/accounts";
 import { ReconcileCard } from "./reconcile";
 import { NewCategorySheet } from "./newCategory";
 import { withNewCategory } from "../../frontend/shared/draftRows";
+import { SPLIT, stagedSplitParts } from "../../frontend/shared/split";
 
 export const FILE_TYPES = [
   "application/pdf",
@@ -435,7 +445,7 @@ function StagedTab({ navigation, drafts, reload, onUpload }: any) {
                   {d.sourceFilename || "Statement"}
                 </Txt>
                 <Txt muted size={12}>
-                  {plural(s.total ?? d._count?.rows ?? 0, "row")} · {d.mode === "trip" ? "Trip" : "Bank"} · staged {fmtDate(d.createdAt, false)}
+                  {plural(s.total ?? d._count?.rows ?? 0, "row")} · {d.mode === "trip" ? "Trip" : "Bank"} · staged {fmtWhen(d.createdAt, false)}
                 </Txt>
               </Pressable>
               <ActionMenu
@@ -523,7 +533,7 @@ function StatementsTab({ navigation }: any) {
                 {s.filename}
               </Txt>
               <Txt muted size={12}>
-                Uploaded {fmtDate(s.createdAt)} · {fileSize(s.sizeBytes)}
+                Uploaded {fmtWhen(s.createdAt)} · {fileSize(s.sizeBytes)}
               </Txt>
             </View>
             <ActionMenu
@@ -550,7 +560,7 @@ function StatementsTab({ navigation }: any) {
             {s.imports.length ? (
               s.imports.map((d) => {
                 const open = !["committed", "discarded", "expired", "failed"].includes(d.status);
-                const label = `${open ? "Staged" : humanize(d.status)} · ${plural(d.rows, "row")} · ${fmtDate(d.committedAt || d.createdAt, false)}`;
+                const label = `${open ? "Staged" : humanize(d.status)} · ${plural(d.rows, "row")} · ${fmtWhen(d.committedAt || d.createdAt, false)}`;
                 return open ? (
                   <Pressable key={d.id} accessibilityRole="button" onPress={() => navigation.navigate("Draft", { ids: [d.id] })}>
                     <Pill tone="blue" icon="layers-outline" label={label} />
@@ -1339,6 +1349,7 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
       {(r.reconciliation || proposals.length > 0 || item.row.links?.linkedAmount > 0) && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
           {r.reconciliation && <Pill tone="blue" label="Reconcile" />}
+          {!!stagedSplitParts(p) && <Pill tone="amber" icon="cut-outline" label={SPLIT.stagedNote(stagedSplitParts(p)!.length)} />}
           {item.row.links?.linkedAmount > 0 && <Pill icon="link-outline" label={`${money(item.row.links.linkedAmount)} linked`} />}
           {proposals.length > 0 && <Pill tone="purple" icon="sparkles-outline" label="Suggestion" />}
         </View>
@@ -1387,109 +1398,56 @@ function DraftRowImage({ item, categories, update }: any) {
     });
   const autoLogo = p.imageSource === "auto" && !!p.imageId;
   return (
-    <Section title="Image">
-      <Card style={{ gap: 12 }}>
-        <View style={[styles.row, { gap: 12 }]}>
-          <RemoteImage
-            path={p.imageId ? `/api/images/${p.imageId}` : null}
-            size={56}
-            fallback={<IconBubble solid icon={categoryIonicon(category || { name: "Uncategorized" })} color={category?.color || "#9CA3AF"} size={56} />}
-          />
-          <View style={[styles.row, { flex: 1, flexWrap: "wrap" }]}>
-            <Button title={p.imageId ? "Replace" : "Add image"} compact secondary icon="image-outline" disabled={working} onPress={chooseImage} />
-            {!!p.imageId && (
-              <Button
-                title="Remove"
-                compact
-                secondary
-                danger
-                icon="trash-outline"
-                disabled={working}
-                onPress={() => confirm("Remove image?", "The category icon shows instead.", () => setImage(null, "manual"), "Remove")}
-              />
-            )}
-          </View>
-        </View>
-        {autoLogo && (
-          <Txt muted size={12}>
-            Logo found for this merchant.
-          </Txt>
-        )}
-        {website === null ? (
-          <View style={[styles.row, { flexWrap: "wrap" }]}>
-            <Button title={autoLogo ? "Another website" : "Logo from website"} compact secondary icon="globe-outline" disabled={working} onPress={() => setWebsite("")} />
+    <View style={{ gap: 10 }}>
+      <View style={[styles.row, { gap: 12 }]}>
+        <RemoteImage
+          path={p.imageId ? `/api/images/${p.imageId}` : null}
+          size={44}
+          fallback={<IconBubble solid icon={categoryIonicon(category || { name: "Uncategorized" })} color={category?.color || "#9CA3AF"} size={44} />}
+        />
+        <View style={[styles.row, { flex: 1, flexWrap: "wrap" }]}>
+          <Button title={p.imageId ? "Change image" : "Add image"} compact secondary icon="image-outline" disabled={working} onPress={chooseImage} />
+          {!!p.imageId && (
             <Button
-              title="No logo for this merchant"
+              title="Remove"
               compact
               secondary
-              icon="close-circle-outline"
+              danger
+              icon="trash-outline"
               disabled={working}
-              onPress={() =>
-                confirm("No logo for this merchant?", "Its entries show the category icon instead.", () => merchantLogo(null), "No logo")
-              }
+              onPress={() => confirm("Remove image?", "The category icon shows instead.", () => setImage(null, "manual"), "Remove")}
             />
-          </View>
-        ) : (
-          <View style={{ gap: 8 }}>
-            <Input label="Website" value={website} placeholder="grab.com" autoCapitalize="none" onChangeText={setWebsite} />
-            <View style={styles.row}>
-              <Button title="Find logo" compact icon="search" style={{ flex: 1 }} disabled={working || website.trim().length < 3} onPress={() => void merchantLogo(website.trim())} />
-              <Button title="Cancel" compact secondary style={{ flex: 1 }} disabled={working} onPress={() => setWebsite(null)} />
-            </View>
-          </View>
-        )}
-      </Card>
-    </Section>
-  );
-}
-
-/** The row's review details and source data, folded away until asked for. */
-function MoreDetails({ payload }: { payload: any }) {
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
-  const meta = payload.metadata || {};
-  const source = Object.entries(meta).filter(([, v]) => v != null && typeof v !== "object");
-  const status = String(meta.reviewStatus || "");
-  const reason = String(meta.suggestionReason || "");
-  const added = meta.addedRow as { reason?: unknown } | undefined;
-  const review = !!(payload.suggestionSource || status || reason || added);
-  if (!review && !source.length) return null;
-  return (
-    <View style={{ gap: 10 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel="More details"
-        onPress={() => setOpen(!open)}
-        hitSlop={8}
-        style={[styles.row, { gap: 6, paddingHorizontal: 4 }]}
-      >
-        <Ionicons name={open ? "chevron-down" : "chevron-forward"} size={16} color={colors.muted} />
-        <Txt bold size={14} muted>
-          More details
-        </Txt>
-      </Pressable>
-      {open && review && (
-        <Card style={{ gap: 6 }}>
-          <Txt bold>Review details</Txt>
-          {!!status && <KeyValue label="Status" value={status} />}
-          {!!added && <Txt muted size={13}>Added to this import by the assistant{added.reason ? `: ${String(added.reason)}` : ""}</Txt>}
-          {!!payload.suggestionSource && (
-            <Txt muted size={13}>
-              Suggested by {payload.suggestionSource} · {Math.round(Number(payload.suggestionConfidence || 0) * 100)}% confidence
-              {payload.suggestionApplied ? " · applied" : " · awaiting review"}
-            </Txt>
           )}
-          {!!reason && <Txt muted size={13}>{reason}</Txt>}
-        </Card>
+        </View>
+      </View>
+      {autoLogo && (
+        <Txt muted size={12}>
+          Logo found for this merchant.
+        </Txt>
       )}
-      {open && source.length > 0 && (
-        <Card style={{ gap: 8 }}>
-          <Txt bold>Source data</Txt>
-          {source.map(([k, v]) => (
-            <KeyValue key={k} label={humanize(k.replace(/([A-Z])/g, " $1").toLowerCase())} value={String(v)} />
-          ))}
-        </Card>
+      {website === null ? (
+        <View style={[styles.row, { flexWrap: "wrap" }]}>
+          <Button title={autoLogo ? "Another website" : "Logo from website"} compact ghost icon="globe-outline" disabled={working} onPress={() => setWebsite("")} />
+          <Button
+            title="No logo"
+            label="No logo for this merchant"
+            compact
+            ghost
+            icon="close-circle-outline"
+            disabled={working}
+            onPress={() =>
+              confirm("No logo for this merchant?", "Its entries show the category icon instead.", () => merchantLogo(null), "No logo")
+            }
+          />
+        </View>
+      ) : (
+        <View style={{ gap: 8 }}>
+          <Input label="Website" value={website} placeholder="grab.com" autoCapitalize="none" onChangeText={setWebsite} />
+          <View style={styles.row}>
+            <Button title="Find logo" compact icon="search" style={{ flex: 1 }} disabled={working || website.trim().length < 3} onPress={() => void merchantLogo(website.trim())} />
+            <Button title="Cancel" compact secondary style={{ flex: 1 }} disabled={working} onPress={() => setWebsite(null)} />
+          </View>
+        </View>
       )}
     </View>
   );
@@ -1530,54 +1488,131 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
   };
   const categoryName = (id: string) => categories.find((c: any) => c.id === id)?.name;
   const original = stagedRowOriginal(p);
+  const proposals = (item.row.proposals || []) as any[];
+  const proposalText = (proposal: any) =>
+    [
+      proposal.proposedLabel ? `Label ${proposal.proposedLabel}` : null,
+      proposal.proposedCategoryId ? `Category ${categoryName(proposal.proposedCategoryId) || "?"}` : null,
+      proposal.proposedTripEntryType ? humanize(proposal.proposedTripEntryType) : null,
+      proposal.proposedLinkage
+        ? proposal.proposedLinkage.type === "internal"
+          ? ENTRY_TYPE.internal
+          : `Reimbursement for ${plural((proposal.proposedLinkage.reimbursesAllocations || []).length, "expense")}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const confidence = (proposal: any) => (Number(proposal.confidence) > 0 ? ` (${Math.round(Number(proposal.confidence) * 100)}%)` : "");
+  const meta = (p.metadata || {}) as Record<string, any>;
+  const splitParts = stagedSplitParts(p);
+  const added = meta.addedRow as { reason?: unknown } | undefined;
   return (
     <>
-      {(item.row.review?.reasons || []).length > 0 && (
-        <Banner tone="amber" icon="alert-circle-outline" title="Why it needs review" message={item.row.review.reasons.join("\n")} />
-      )}
-      {(item.row.proposals || []).map((proposal: any) => (
-        <Card key={proposal.id} style={{ gap: 8 }}>
-          <View style={styles.row}>
-            <Ionicons name="sparkles-outline" size={18} color={colors.purple} />
-            <View style={{ flex: 1 }}>
-              <Txt bold>Agent suggestion</Txt>
-              <Txt muted size={12}>
-                {Math.round(Number(proposal.confidence) * 100)}% confident · {humanize(proposal.status)}
-              </Txt>
-            </View>
-          </View>
-          {!!proposal.reason && <Txt size={14}>{proposal.reason}</Txt>}
-          {!!proposal.proposedLabel && <KeyValue label="Label" value={proposal.proposedLabel} />}
-          {!!proposal.proposedCategoryId && <KeyValue label="Category" value={categoryName(proposal.proposedCategoryId) || "—"} />}
-          {!!proposal.proposedTripEntryType && <KeyValue label="Entry" value={humanize(proposal.proposedTripEntryType)} />}
-          {!!proposal.proposedLinkage && (
-            <Txt size={13} muted>
-              {proposal.proposedLinkage.type === "internal"
-                ? ENTRY_TYPE.markInternal
-                : `Reimbursement for ${(proposal.proposedLinkage.reimbursesAllocations || []).length} expense(s)`}
-            </Txt>
-          )}
-          {proposal.status === "proposed" && !closed && (
-            <View style={styles.row}>
-              <Button title="Accept" compact icon="checkmark" style={{ flex: 1 }} disabled={busy} onPress={() => void decide(proposal.id, "accept")} />
-              <Button title="Reject" compact secondary icon="close" style={{ flex: 1 }} disabled={busy} onPress={() => void decide(proposal.id, "reject")} />
-            </View>
-          )}
-        </Card>
-      ))}
-      {main && !closed && (
-        <Section title={ENTRY_TYPE.field}>
-          <Segmented
-            values={income ? ["none", "internal", "reimbursement"] : ["none", "internal"]}
-            labels={{ none: ENTRY_TYPE.none, internal: ENTRY_TYPE.internal, reimbursement: ENTRY_TYPE.reimbursement }}
-            value={kind}
-            onChange={(v) => void setKind(v)}
+      <AttentionCard
+        items={[
+          ...proposals
+            .filter((proposal) => proposal.status === "proposed")
+            .map((proposal) => ({
+              key: `proposal:${proposal.id}`,
+              text: `Assistant suggests ${proposalText(proposal) || "a change"}${confidence(proposal)}${proposal.reason ? ` — ${proposal.reason}` : ""}`,
+              action: closed ? null : (
+                <View style={styles.row}>
+                  <Button title="Accept" icon="checkmark" style={{ flex: 1 }} disabled={busy} onPress={() => void decide(proposal.id, "accept")} />
+                  <Button title="Reject" secondary icon="close" style={{ flex: 1 }} disabled={busy} onPress={() => void decide(proposal.id, "reject")} />
+                </View>
+              ),
+            })),
+          ...stagedAttention(item.row.review?.reasons, proposals).map((reason) => ({ key: reason, text: reason })),
+        ]}
+      />
+      <Section title={ENTRY_DETAILS.details}>
+        {main && !closed && <DraftRowImage item={item} categories={categories} update={update} />}
+        {!closed && (
+          <Form
+            key={`${item.row.id}:${item.row.version}`}
+            submit="Save row"
+            initial={{
+              date: String(p.date || "").slice(0, 10),
+              description: p.description || "",
+              label: p.label || "",
+              amountIn: p.amountIn ? Number(p.amountIn).toFixed(2) : "",
+              amountOut: p.amountOut ? Number(p.amountOut).toFixed(2) : "",
+              reimbursable: !!p.reimbursable,
+              owed: p.reimbursableAmount?.toString() || "",
+              note: p.reimbursableNote || "",
+              owedBy: p.reimbursableOwedBy || "",
+              categoryId: p.categoryId || "",
+              accountIdentifier: p.accountIdentifier || "",
+              balance: p.balance ?? "",
+            }}
+            fields={[
+              { key: "date", label: "Date", type: "date", required: true },
+              { key: "description", label: "Description", required: true },
+              { key: "label", label: "Label", placeholder: "A friendlier name" },
+              { key: "amountIn", label: "Money in", type: "number" },
+              { key: "amountOut", label: "Money out", type: "number" },
+              { key: "balance", label: "Balance", type: "number", hidden: !main },
+              { key: "reimbursable", label: "Reimbursable", type: "boolean", hidden: !canOwe },
+              { key: "owedBy", label: "Owed by (optional)", placeholder: "Who owes it?", hidden: !canOwe },
+              { key: "owed", label: "Amount owed (optional)", placeholder: "Full amount", type: "number", hidden: !canOwe },
+              { key: "note", label: "Reimbursable note (optional)", hidden: !canOwe },
+              {
+                key: "categoryId",
+                label: "Category",
+                options: [
+                  { label: "Unassigned", value: "" },
+                  ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
+                ],
+              },
+              {
+                key: "accountIdentifier",
+                label: "Account",
+                hidden: !main,
+                options: [
+                  { label: "No account", value: "" },
+                  ...accounts.map((a: any) => ({ label: accountDisplay(a), value: a.accountIdentifier, color: a.color })),
+                ],
+              },
+            ]}
+            onSave={async (v) => {
+              const inV = v.amountIn === "" ? 0 : Number(v.amountIn);
+              const outV = v.amountOut === "" ? 0 : Number(v.amountOut);
+              if (inV < 0 || outV < 0 || (inV > 0 && outV > 0))
+                throw new Error("Enter one positive money-in or money-out amount");
+              const flag = canOwe && v.reimbursable && outV > 0 ? reimbursementInput(String(v.owed), v.note, outV, { name: String(v.owedBy ?? "") }) : null;
+              await update((row: any) => ({
+                currentPayload: {
+                  ...row.currentPayload,
+                  ...(main ? { reimbursable: !!flag, reimbursableAmount: flag?.amount ?? null, reimbursableNote: flag?.note ?? null, reimbursableOwedBy: flag?.owedBy ?? null } : {}),
+                  date: v.date,
+                  description: v.description,
+                  label: v.label || null,
+                  amountIn: inV || null,
+                  amountOut: outV || null,
+                  categoryId: v.categoryId || null,
+                  ...(main ? { accountIdentifier: v.accountIdentifier || null } : {}),
+                  ...(main ? { balance: v.balance === "" || v.balance == null ? null : Number(v.balance) } : {}),
+                  ...(outV > 0 && row.currentPayload?.linkage?.type === "reimbursement" ? { linkage: null } : {}),
+                },
+              }));
+              toast("Row saved");
+              close();
+            }}
           />
+        )}
+        {!!original && (
+          <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
+            Charged {original}; the amounts are SGD.
+          </Txt>
+        )}
+      </Section>
+      {main && !closed && (
+        <TypeSection kind={kind as EntryKind} income={income} onChange={(next) => void setKind(next)}>
           {kind === "reimbursement" && (
-            <Button title="What does this pay back?" compact secondary icon="link-outline" onPress={() => openPicker("expenses")} />
+            <Button title={paysBackText(item.row.links?.asReimbursement?.length || 0)} secondary icon="link-outline" onPress={() => openPicker("expenses")} />
           )}
-          {!income && (
-            <Button title="Reimbursed by…" compact secondary icon="link-outline" onPress={() => openPicker("reimbursements")} />
+          {!income && kind === "none" && (
+            <Button title={reimbursedByText(item.row.links?.asExpense?.length || 0)} secondary icon="link-outline" onPress={() => openPicker("reimbursements")} />
           )}
           {linkedViews.length > 0 && (
             <Group>
@@ -1593,86 +1628,40 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
               ))}
             </Group>
           )}
+        </TypeSection>
+      )}
+      {main && !closed && (
+        <Section title={SPLIT.title}>
+          {!!splitParts && (
+            <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
+              {SPLIT.stagedNote(splitParts.length)}: {splitParts.map((part) => part.label || part.description).join(", ")}
+            </Txt>
+          )}
+          <Button
+            title={splitParts ? "Edit split…" : SPLIT.action}
+            secondary
+            icon="cut-outline"
+            onPress={() => {
+              close();
+              navigation.navigate("Split", {
+                item: p,
+                parts: splitParts,
+                target: { kind: "staged", draftId: item.draft.id, rowId: item.row.id },
+              });
+            }}
+          />
         </Section>
       )}
-      {main && !closed && <DraftRowImage item={item} categories={categories} update={update} />}
-      {!closed && (
-        <Form
-          key={`${item.row.id}:${item.row.version}`}
-          submit="Save row"
-          initial={{
-            date: String(p.date || "").slice(0, 10),
-            description: p.description || "",
-            label: p.label || "",
-            amountIn: p.amountIn || "",
-            amountOut: p.amountOut || "",
-            reimbursable: !!p.reimbursable,
-            owed: p.reimbursableAmount?.toString() || "",
-            note: p.reimbursableNote || "",
-            categoryId: p.categoryId || "",
-            accountIdentifier: p.accountIdentifier || "",
-            balance: p.balance ?? "",
-          }}
-          fields={[
-            { key: "date", label: "Date", type: "date", required: true },
-            { key: "description", label: "Description", required: true },
-            { key: "label", label: "Label", placeholder: "A friendlier name" },
-            { key: "amountIn", label: "Money in", type: "number" },
-            { key: "amountOut", label: "Money out", type: "number" },
-            { key: "balance", label: "Balance", type: "number", hidden: !main },
-            { key: "reimbursable", label: "Reimbursable", type: "boolean", hidden: !canOwe },
-            { key: "owed", label: "Amount owed (optional)", placeholder: "Full amount", type: "number", hidden: !canOwe },
-            { key: "note", label: "Reimbursable note (optional)", hidden: !canOwe },
-            {
-              key: "categoryId",
-              label: "Category",
-              options: [
-                { label: "Unassigned", value: "" },
-                ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
-              ],
-            },
-            {
-              key: "accountIdentifier",
-              label: "Account",
-              hidden: !main,
-              options: [
-                { label: "No account", value: "" },
-                ...accounts.map((a: any) => ({ label: accountDisplay(a), value: a.accountIdentifier, color: a.color })),
-              ],
-            },
-          ]}
-          onSave={async (v) => {
-            const inV = v.amountIn === "" ? 0 : Number(v.amountIn);
-            const outV = v.amountOut === "" ? 0 : Number(v.amountOut);
-            if (inV < 0 || outV < 0 || (inV > 0 && outV > 0))
-              throw new Error("Enter one positive money-in or money-out amount");
-            const flag = canOwe && v.reimbursable && outV > 0 ? reimbursementInput(String(v.owed), v.note, outV) : null;
-            await update((row: any) => ({
-              currentPayload: {
-                ...row.currentPayload,
-                ...(main ? { reimbursable: !!flag, reimbursableAmount: flag?.amount ?? null, reimbursableNote: flag?.note ?? null } : {}),
-                date: v.date,
-                description: v.description,
-                label: v.label || null,
-                amountIn: inV || null,
-                amountOut: outV || null,
-                categoryId: v.categoryId || null,
-                ...(main ? { accountIdentifier: v.accountIdentifier || null } : {}),
-                ...(main ? { balance: v.balance === "" || v.balance == null ? null : Number(v.balance) } : {}),
-                ...(outV > 0 && row.currentPayload?.linkage?.type === "reimbursement" ? { linkage: null } : {}),
-              },
-            }));
-            toast("Row saved");
-            close();
-          }}
-        />
-      )}
-      {!!original && (
-        <Txt muted size={13} style={{ paddingHorizontal: 4 }}>
-          Charged {original}; the amounts are SGD.
-        </Txt>
-      )}
-      <MoreDetails payload={p} />
+      <ClassifiedSection
+        summary={classificationSummary({ metadata: meta, suggestion: { source: p.suggestionSource, confidence: p.suggestionConfidence } })}
+        extra={[
+          added ? `Added to this import by the assistant${added.reason ? `: ${String(added.reason)}` : ""}` : "",
+          ...proposals
+            .filter((proposal) => proposal.status !== "proposed")
+            .map((proposal) => `Assistant suggested ${proposalText(proposal) || "a change"}${confidence(proposal)}: ${humanize(proposal.status)}`),
+        ]}
+      />
+      <StatementDataSection rows={statementDataRows(meta, { omit: ["accountIdentifier"], omitValues: [p.accountIdentifier] })} />
     </>
   );
 }
@@ -1689,7 +1678,7 @@ export function ImportDetailScreen({ navigation, route }: any) {
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             <Pill icon="calendar-outline" label={`${fmtDate(d.startDate, false)} – ${fmtDate(d.endDate)}`} />
             {d.parserId && <Pill icon="document-text-outline" tone="purple" label={d.parserId} />}
-            {d.importedAt && <Pill icon="time-outline" label={`Imported ${fmtDate(d.importedAt)}`} />}
+            {d.importedAt && <Pill icon="time-outline" label={`Imported ${fmtWhen(d.importedAt)}`} />}
           </View>
           <Summary summary={d} title="Net for this statement" />
           {d.dailySeries?.length > 0 && (
