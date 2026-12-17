@@ -1,4 +1,5 @@
 import { EXPORT, TABS, entriesWaiting, waitingForReview } from "../../frontend/shared/glossary";
+import { entryTitle } from "../../frontend/shared/reimbursables";
 import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -650,7 +651,7 @@ function LatestRow({ item, currency, onPress }: any) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={item.label || item.description}
+      accessibilityLabel={entryTitle(item)}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
@@ -667,7 +668,7 @@ function LatestRow({ item, currency, onPress }: any) {
       <TransactionThumb item={item} size={36} />
       <View style={{ flex: 1, gap: 2 }}>
         <Txt bold numberOfLines={1}>
-          {item.label || item.description}
+          {entryTitle(item)}
         </Txt>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
           <Dot color={item.category?.color || UNCATEGORIZED_COLOR} size={8} />

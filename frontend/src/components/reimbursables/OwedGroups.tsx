@@ -9,7 +9,7 @@ import { RowMenu } from "@/components/ui/RowMenu";
 import { formatCurrency } from "@/components/analytics/parts";
 import { formatDay } from "@/lib/dates";
 import { ENTRY_TYPE, REIMBURSEMENTS } from "@/lib/glossary";
-import { owedByKey, withoutPerson, type OwedGroup, type ReimbursementOverview } from "@/lib/reimbursables";
+import { entryTitle, owedByKey, withoutPerson, type OwedGroup, type ReimbursementOverview } from "@/lib/reimbursables";
 import { Initial } from "./OwedByField";
 import { ReimbursableEditor } from "./ReimbursableEditor";
 
@@ -133,8 +133,8 @@ function OwedItem({
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const fullTitle = row.label || row.description;
-  const title = withoutPerson(fullTitle, person);
+  const fullTitle = entryTitle(row);
+  const title = withoutPerson(row.label || row.description, person);
   const partOf = Math.abs(row.outstanding - row.amountOut) > EPSILON;
   // A note that only repeats the name (from before Owed by) says nothing more.
   const showNote = !!row.note && owedByKey(row.note) !== owedByKey(row.owedBy);

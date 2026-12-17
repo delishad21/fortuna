@@ -76,6 +76,7 @@ const toEntry = (row: ReviewEntry): EditableEntry => ({
   sgdAmountStatus: row.sgdAmountStatus,
   linkage: row.linkage ?? null,
   imageId: row.imageId,
+  owedBy: row.reimbursable?.owedBy ?? null,
   attention: false,
 });
 

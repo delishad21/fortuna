@@ -25,6 +25,7 @@ import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { EntryCards } from "./EntryCards";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import type { EntryDetailSlots } from "./EntryDetails";
+import { entryTitle } from "@/lib/reimbursables";
 
 /** A saved transaction as the editable table shows it. */
 export interface EditableEntry {
@@ -49,6 +50,8 @@ export interface EditableEntry {
   details?: Record<string, string>;
   /** The merchant logo or receipt, shown instead of the category tile. */
   imageId?: string | null;
+  /** Who owes it (Owed by): the title shows them in place of another name in brackets. Display only. */
+  owedBy?: string | null;
 }
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
@@ -63,6 +66,7 @@ const toRow = (entry: EditableEntry): Transaction => ({
   amountOut: entry.amountOut ?? undefined,
   accountIdentifier: entry.accountIdentifier ?? "",
   linkage: ["internal", "reimbursement", "reimbursed"].includes(entry.linkage?.type ?? "") ? (entry.linkage as TransactionLinkage) : null,
+  owedBy: entry.owedBy ?? null,
   metadata: { ...(entry.details ?? {}), ...(entry.attention ? { reviewTint: "needs_label" } : {}) },
 });
 
@@ -333,7 +337,7 @@ export function EntryTable({
           isOpen
           subject={{ transactionId: linking.entry.id }}
           mode={linking.mode}
-          subjectTitle={linking.entry.label || linking.entry.description}
+          subjectTitle={entryTitle(linking.entry)}
           categories={linking.mode === "expenses" ? categories : undefined}
           onClose={() => {
             setLinking(null);

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Select } from "@/components/ui/Select";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
-import { MATCH_LABELS, MATCH_ORDERS, linksTotal, owedByKey, type MatchOrder, type RepaymentLink, type RepaymentMatch } from "@/lib/reimbursables";
+import { MATCH_LABELS, MATCH_ORDERS, entryTitle, linksTotal, owedByKey, type MatchOrder, type RepaymentLink, type RepaymentMatch } from "@/lib/reimbursables";
 import { RestOfRepayment } from "./RestOfRepayment";
 
 const EPSILON = 0.005;
@@ -149,10 +149,10 @@ export function RepaymentMatcher({
                     checked={checked}
                     disabled={busy}
                     onChange={() => toggle(item.transactionId, item.outstanding)}
-                    aria-label={`Tick ${item.label || item.description}`}
+                    aria-label={`Tick ${entryTitle(item)}`}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-dark dark:text-white">{item.label || item.description}</span>
+                    <span className="block truncate text-dark dark:text-white">{entryTitle(item)}</span>
                     <span className="text-xs text-dark-5 dark:text-dark-6">
                       {formatDay(item.date, "d MMM yyyy")} · {formatCurrency(item.outstanding)} owed{item.owedBy ? ` by ${item.owedBy}` : ""}{item.note && owedByKey(item.note) !== owedByKey(item.owedBy) ? ` · ${item.note}` : ""}
                     </span>
@@ -167,7 +167,7 @@ export function RepaymentMatcher({
                       value={ticked.get(item.transactionId)}
                       onChange={(event) => setTicked((previous) => new Map(previous).set(item.transactionId, event.target.value))}
                       className="w-24 rounded-lg border border-stroke bg-transparent px-2 py-1 text-right tabular-nums dark:border-dark-3"
-                      aria-label={`Amount for ${item.label || item.description}`}
+                      aria-label={`Amount for ${entryTitle(item)}`}
                     />
                   ) : null}
                 </li>

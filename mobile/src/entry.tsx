@@ -1,6 +1,6 @@
 import { ENTRY_TYPE } from "../../frontend/shared/glossary";
 import { ReimbursableSheet } from "./reimbursables";
-import type { ReimbursableFlag } from "../../frontend/shared/reimbursables";
+import { entryTitle, titleForOwedBy, type ReimbursableFlag } from "../../frontend/shared/reimbursables";
 import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
@@ -220,6 +220,8 @@ export function EntryCard({
   };
   const links = entryLinkCount(entry.linkage);
   const [label, setLabel] = useState(entry.label || "");
+  const [labelFocused, setLabelFocused] = useState(false);
+  const owedBy = entry.reimbursable?.owedBy;
   const [editing, setEditing] = useState(false);
   const [editingOwed, setEditingOwed] = useState(false);
   /** The type and its links, for the open details or Edit. */
@@ -258,12 +260,12 @@ export function EntryCard({
       }}
     >
       <View style={[styles.row, { alignItems: "flex-start", gap: 10 }]}>
-        {selecting && <Checkbox checked={!!selected} label={`Select ${entry.label || entry.description}`} onChange={onToggle} />}
+        {selecting && <Checkbox checked={!!selected} label={`Select ${entryTitle({ label: entry.label, description: entry.description, owedBy })}`} onChange={onToggle} />}
         <TransactionThumb item={{ imageId: entry.imageId, category: shownCategory }} size={36} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={[styles.between, { alignItems: "flex-start", gap: 8 }]}>
             <Txt bold numberOfLines={2} style={{ flex: 1 }}>
-              {entry.description}
+              {titleForOwedBy(entry.description, owedBy)}
             </Txt>
             {/* Money out in the text colour, money in green, as on the web's review rows. */}
             <Txt figure size={15} tone={isAmountMissing(entry) ? "amber" : income ? "green" : undefined}>
@@ -285,11 +287,16 @@ export function EntryCard({
       )}
       <TextInput
         accessibilityLabel={`Label for ${entry.description}`}
-        value={label}
+        // Another name in brackets shows who owes it until the label is edited (display only).
+        value={!labelFocused && label === (entry.label || "") ? titleForOwedBy(label, owedBy) : label}
         placeholder="Label"
         placeholderTextColor={colors.faint}
         onChangeText={setLabel}
-        onBlur={commitLabel}
+        onFocus={() => setLabelFocused(true)}
+        onBlur={() => {
+          setLabelFocused(false);
+          commitLabel();
+        }}
         onSubmitEditing={commitLabel}
         returnKeyType="done"
         style={{
@@ -315,7 +322,7 @@ export function EntryCard({
             onChange={pickCategory}
           />
         </View>
-        <Button title="Edit" label={`Edit ${entry.label || entry.description}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
+        <Button title="Edit" label={`Edit ${entryTitle({ label: entry.label, description: entry.description, owedBy })}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
       </View>
       {typeof children === "function" ? children(typeControls) : children}
       {linkControls && <ReimbursableSheet visible={editingOwed} ids={[entry.id]} current={entry.reimbursable}
@@ -380,7 +387,7 @@ export function EntryEditSheet({
   const kind = entry.linkage?.type === "internal" ? "internal" : entry.linkage?.type === "reimbursement" ? "reimbursement" : "none";
   const links = entryLinkCount(entry.linkage);
   return (
-    <Sheet visible={visible} onClose={onClose} title="Edit" subtitle={entry.label || entry.description}>
+    <Sheet visible={visible} onClose={onClose} title="Edit" subtitle={entryTitle({ label: entry.label, description: entry.description, owedBy: entry.reimbursable?.owedBy })}>
       {!!reconciliation && (
         <Section title={ENTRY_TYPE.field}>
           <Segmented

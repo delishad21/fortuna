@@ -183,9 +183,99 @@ export type ReimbursableSummary = {
 export const settlesSummary = (total: number, count: number, format: (value: number) => string) =>
   `Settles ${count === 1 ? "1 item" : `${count} items`} (${format(total)})`;
 
-/** The title without a "(Name)" at its end naming the person it's grouped under. Display only. */
+// ------------------------------------------------- a person's name in a title
+
+/**
+ * Words in brackets that aren't anyone's name ("Coffee (Large)", "Grab
+ * (Refund)"). The same idea as the data service's owedByFromNote, which
+ * reads a name off a note.
+ */
+const NOT_A_NAME = new Set([
+  "the", "a", "an", "and", "or", "for", "from", "with", "to", "of", "on", "in", "at", "by", "i", "it", "this", "that",
+  "me", "my", "mine", "her", "his", "their", "our", "your", "its", "she", "he", "him", "them", "you", "we", "us", "they",
+  "half", "full", "all", "share", "shared", "part", "split", "owes", "owed", "paid", "pay", "payment", "back", "refund",
+  "refunded", "reversal", "reversed", "reimbursement", "reimbursable", "transfer", "money", "cash", "paynow", "paylah",
+  "dinner", "lunch", "breakfast", "brunch", "supper", "food", "meal", "meals", "drink", "drinks", "coffee", "tea", "snacks",
+  "dessert", "groceries", "grocery", "taxi", "grab", "gojek", "uber", "cab", "bus", "mrt", "train", "flight", "flights",
+  "hotel", "airbnb", "ticket", "tickets", "movie", "movies", "cinema", "concert", "gift", "gifts", "present", "rent", "bill",
+  "bills", "utilities", "electricity", "internet", "phone", "subscription", "netflix", "spotify", "shopping", "clothes",
+  "shoes", "trip", "holiday", "travel", "parking", "petrol", "fuel", "toll", "fare", "fee", "fees", "deposit", "loan",
+  "birthday", "party", "wedding", "christmas", "order", "delivery", "misc", "other", "others", "stuff", "things", "items",
+  "today", "yesterday", "tomorrow", "large", "medium", "small", "regular", "online", "contactless", "card", "debit",
+  "credit", "annual", "monthly", "weekly", "yearly", "daily", "trial", "promo", "discount", "sale", "adult", "child",
+  "senior", "student", "return", "single", "gst", "tax", "service", "charge", "estimate", "estimated", "pending",
+  "sg", "uk", "eu", "hk", "jp", "kl", "nz", "au",
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+]);
+const PARTICLES = new Set(["bin", "binte", "binti", "bte", "van", "von", "de", "der", "den", "da", "del", "della", "di", "du", "al", "el", "la", "le", "s/o", "d/o"]);
+
+/**
+ * Whether bracketed text reads as a person's name: one to four capitalised
+ * words ("Madeline", "Mary Ann", "Ahmad bin Ali"), none a common word
+ * ("Large", "Refund", "Dec"), no digits, at most 40 characters.
+ */
+export function looksLikePersonName(text: string): boolean {
+  const name = text.replace(/\s+/g, " ").trim();
+  if (!name || name.length > 40) return false;
+  const words = name.split(" ");
+  if (words.length > 4) return false;
+  return words.every(
+    (word, index) =>
+      !NOT_A_NAME.has(word.toLowerCase()) &&
+      ((/^\p{Lu}[\p{L}'’.-]*$/u.test(word) && (/\p{Ll}/u.test(word) || word.length <= 2)) ||
+        (index > 0 && PARTICLES.has(word.toLowerCase()))),
+  );
+}
+
+/** A "(Name)" at the end of a title: the title before it and the name; null when there is none. */
+export function trailingPerson(title: string): { base: string; name: string } | null {
+  const match = /^(.*\S)\s*\(([^()]+)\)\s*$/su.exec(title);
+  if (!match || !looksLikePersonName(match[2])) return null;
+  return { base: match[1], name: match[2].replace(/\s+/g, " ").trim() };
+}
+
+/**
+ * An entry's title as shown when it has an Owed by: a "(Name)" at its end
+ * that names someone else shows the Owed by person instead ("MRT/Bus
+ * (Madeline)" owed by Sam reads "MRT/Bus (Sam)"). Display only: the stored
+ * text is never changed.
+ */
+export function titleForOwedBy(title: string, owedBy: string | null | undefined): string {
+  const person = cleanOwedBy(owedBy);
+  if (!person || !title) return title;
+  const trailing = trailingPerson(title);
+  if (!trailing || owedByKey(trailing.name) === owedByKey(person)) return title;
+  return `${trailing.base} (${person})`;
+}
+
+/**
+ * An entry's title: its label, else its description, with the Owed by person
+ * in place of another name in brackets (titleForOwedBy). Display only.
+ */
+export function entryTitle(entry: {
+  label?: string | null;
+  description: string;
+  /** false: no longer owed, so its Owed by doesn't count. */
+  reimbursable?: boolean | null;
+  reimbursableOwedBy?: string | null;
+  owedBy?: string | null;
+}): string {
+  const title = entry.label?.trim() ? entry.label : entry.description;
+  return entry.reimbursable === false ? title : titleForOwedBy(title, entry.owedBy ?? entry.reimbursableOwedBy);
+}
+
+/**
+ * The title inside a person's group on Reimbursements, where the group already
+ * names them: a "(Name)" at its end is dropped, whether it names them or
+ * someone else (the group, from Owed by, wins). Display only.
+ */
 export function withoutPerson(title: string, person: string | null) {
   if (!person) return title;
+  const trailing = trailingPerson(title);
+  if (trailing) return trailing.base.trim() || title;
+  // Their own name in any spelling ("(madeline)"), even when it doesn't read as a name.
   const escaped = person.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return title.replace(new RegExp(`\\s*\\(${escaped}\\)\\s*$`, "i"), "").trim() || title;
 }

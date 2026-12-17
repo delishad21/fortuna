@@ -10,7 +10,7 @@ import {
 } from "./ui";
 import {
   cleanOwedBy, flagFromRow, groupOwed, initialOf, linksTotal, MATCH_LABELS, MATCH_ORDERS, OWED_BY_MAX, owedByKey, owedBySuggestions, owedSummary,
-  proposalFromSuggestion, proposalSummary, reimbursementInput, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
+  entryTitle, proposalFromSuggestion, proposalSummary, reimbursementInput, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
   type OwedGroup, type ReimbursableFlag, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
   type RepaymentProposal,
 } from "../../frontend/shared/reimbursables";
@@ -405,14 +405,14 @@ export function RepaymentMatchPanel({ transactionId, onDone, onClose }: { transa
         const on = c.transactionId in ticked;
         return (
           <View key={c.transactionId} style={{ gap: 4 }}>
-            <Checkbox checked={on} label={`${c.label || c.description} · ${fmtDate(c.date)} · ${money(c.outstanding)} owed`}
+            <Checkbox checked={on} label={`${entryTitle(c)} · ${fmtDate(c.date)} · ${money(c.outstanding)} owed`}
               onChange={() => setTicked((old) => {
                 const next = { ...old };
                 if (on) delete next[c.transactionId];
                 else next[c.transactionId] = (round2(Math.min(c.outstanding, Math.max(available - total, 0))) || c.outstanding).toFixed(2);
                 return next;
               })} />
-            {on && <Input value={ticked[c.transactionId]} keyboardType="decimal-pad" accessibilityLabel={`Amount for ${c.label || c.description}`}
+            {on && <Input value={ticked[c.transactionId]} keyboardType="decimal-pad" accessibilityLabel={`Amount for ${entryTitle(c)}`}
               onChangeText={(v: string) => setTicked((old) => ({ ...old, [c.transactionId]: v }))} />}
           </View>
         );
@@ -488,7 +488,7 @@ export function ReimbursementsScreen({ navigation }: any) {
     setSelected([]);
   };
   const reimbursedBy = (row: OwedRow) =>
-    navigation.navigate("LinkPicker", { subject: { transactionId: row.id }, title: row.label || row.description, mode: "reimbursements" });
+    navigation.navigate("LinkPicker", { subject: { transactionId: row.id }, title: entryTitle(row), mode: "reimbursements" });
 
   if (!overview) return <Screen><State {...data} /></Screen>;
   const named = groups.filter((group) => group.person).length;
@@ -613,7 +613,7 @@ export function ReimbursementsScreen({ navigation }: any) {
           {overview.resolved.map((row) => (
             <View key={row.id + (row.kind ?? "")} style={[styles.row, { paddingHorizontal: 14, paddingVertical: 10, minHeight: 52 }]}>
               <View style={{ flex: 1, gap: 2 }}>
-                <Txt numberOfLines={1}>{row.label || row.description}</Txt>
+                <Txt numberOfLines={1}>{entryTitle(row)}</Txt>
                 <Txt muted size={12}>
                   {shortDay(row.date)} · {money(row.amount)}
                   {row.kind === "rest" && row.restCategory ? ` · the rest (${money(row.outstanding ?? 0)}) is ${row.restCategory.name}` : ""}
@@ -672,7 +672,7 @@ function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLo
         const partOf = Math.abs(row.outstanding - row.amountOut) > EPS;
         return (
           <View key={row.id} style={[styles.row, { gap: 0, paddingRight: selecting ? 0 : 6, backgroundColor: on ? colors.tint : "transparent" }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`${row.label || row.description}, ${money(row.outstanding)}`}
+            <Pressable accessibilityRole="button" accessibilityLabel={`${entryTitle(row)}, ${money(row.outstanding)}`}
               accessibilityState={selecting ? { selected: on } : undefined}
               onPress={() => { tap(); onPress(row); }} onLongPress={() => onLongPress(row)}
               style={({ pressed }) => [styles.row, {
@@ -690,7 +690,7 @@ function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLo
                 {partOf && <Txt muted size={12}>of {money(row.amountOut)}</Txt>}
               </View>
             </Pressable>
-            {!selecting && <ActionMenu title={row.label || row.description} actions={actions(row)} trigger={(open) => <MoreButton onPress={open} />} />}
+            {!selecting && <ActionMenu title={entryTitle(row)} actions={actions(row)} trigger={(open) => <MoreButton onPress={open} />} />}
           </View>
         );
       })}

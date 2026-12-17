@@ -1,4 +1,5 @@
 import { REVIEW, STATEMENT } from "../../frontend/shared/glossary";
+import { entryTitle } from "../../frontend/shared/reimbursables";
 import { formatDay } from "../../frontend/shared/dates";
 import { formatDateTimeIn, formatDayIn, shiftDay } from "../../frontend/shared/timezone";
 import { currentTimeZone, userToday } from "./timezone";
@@ -2444,7 +2445,7 @@ export function TransactionRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={item.label || item.description}
+      accessibilityLabel={entryTitle(item)}
       accessibilityState={selectable || selected ? { selected: !!selected } : undefined}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -2469,7 +2470,7 @@ export function TransactionRow({
       {leading}
       <View style={{ flex: 1, gap: 2 }}>
         <Txt bold numberOfLines={1}>
-          {item.label || item.description}
+          {entryTitle(item)}
         </Txt>
         {!!item.label && item.label !== item.description && (
           <Txt muted size={12} numberOfLines={1}>

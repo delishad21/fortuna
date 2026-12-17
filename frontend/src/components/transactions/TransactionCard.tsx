@@ -44,6 +44,7 @@ import {
   entrySourceLabel,
 } from "@/lib/entrySource";
 import { isAmountMissing, isEstimated, originalAmountText } from "@/lib/foreignAmounts";
+import { entryTitle, titleForOwedBy } from "@/lib/reimbursables";
 
 export interface TransactionLinkage {
   type: "internal" | "reimbursement" | "reimbursed";
@@ -277,10 +278,11 @@ export function TransactionCard({
     : accountText;
   // Account (or card) and statement state as one plain line after the category.
   const metaLine = [hasAccount && !compact ? accountPart : null, statementNote].filter(Boolean) as string[];
-  const title =
+  const storedTitle =
     transaction.label && transaction.label.trim().length > 0 ? transaction.label : transaction.description;
+  const title = entryTitle(transaction);
   // The bank's text under the title, when the label replaced it.
-  const showDescription = compact || title.trim().toLowerCase() !== transaction.description.trim().toLowerCase();
+  const showDescription = compact || storedTitle.trim().toLowerCase() !== transaction.description.trim().toLowerCase();
 
   const getLeftBorderColor = () => {
     if (isReimbursement) return "#22c55e"; // bright green for reimbursement
@@ -614,6 +616,7 @@ export function TransactionDetails({
   const remainingOut = Math.max(currentOut - reimbursedTotal, 0);
   const time = typeof metadata.time === "string" ? metadata.time : null;
   const title = transaction.label && transaction.label.trim().length > 0 ? transaction.label : transaction.description;
+  const owedBy = transaction.reimbursable ? transaction.reimbursableOwedBy : null;
   const assistant = transaction.entrySource === "assistant";
 
   // Needs attention: what's waiting for a decision (answered in To review),
@@ -694,7 +697,7 @@ export function TransactionDetails({
         }
       : null,
     title.trim().toLowerCase() !== transaction.description.trim().toLowerCase()
-      ? { key: "description", label: "Description", value: transaction.description }
+      ? { key: "description", label: "Description", value: titleForOwedBy(transaction.description, owedBy) }
       : null,
     transaction.secondaryAmount && transaction.secondaryAmount.value > 0
       ? {

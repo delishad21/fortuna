@@ -9,7 +9,10 @@ import {
   owedSummary,
   reimbursementInput,
   settlesSummary,
+  entryTitle,
+  looksLikePersonName,
   suggestionPeople,
+  titleForOwedBy,
   withoutPerson,
 } from "./reimbursables";
 
@@ -46,12 +49,45 @@ test("says who owes it, and suggests names used before", () => {
   assert.deepEqual(owedBySuggestions(names, "", 2), ["Madeline", "Priya Nair"]);
 });
 
-test("drops a (Name) suffix only when it names the group's person", () => {
+test("inside a person's group, a (Name) at the end is dropped: the group names who owes it", () => {
   assert.equal(withoutPerson("Mcdonalds (Madeline)", "Madeline"), "Mcdonalds");
   assert.equal(withoutPerson("MRT/Bus (madeline)", "Madeline"), "MRT/Bus");
-  assert.equal(withoutPerson("Mcdonalds (Sam)", "Madeline"), "Mcdonalds (Sam)");
+  // Someone else's name: the group (Owed by) wins, so it goes too.
+  assert.equal(withoutPerson("MRT/Bus (Madeline)", "Sam"), "MRT/Bus");
+  assert.equal(withoutPerson("Dinner (Mary Ann)", "Sam"), "Dinner");
+  // Brackets that aren't a name stay.
+  assert.equal(withoutPerson("Coffee (Large)", "Madeline"), "Coffee (Large)");
+  assert.equal(withoutPerson("Grab (Refund)", "Madeline"), "Grab (Refund)");
+  assert.equal(withoutPerson("Ticket (2 pax)", "Madeline"), "Ticket (2 pax)");
   assert.equal(withoutPerson("(Madeline)", "Madeline"), "(Madeline)");
   assert.equal(withoutPerson("Grab (Madeline)", null), "Grab (Madeline)");
+});
+
+test("a bracketed name that isn't the Owed by person shows the Owed by person instead", () => {
+  assert.equal(titleForOwedBy("MRT/Bus (Madeline)", "Sam"), "MRT/Bus (Sam)");
+  assert.equal(titleForOwedBy("MRT/Bus  (Madeline) ", " Priya  Nair "), "MRT/Bus (Priya Nair)");
+  // The same person in another spelling, no Owed by, or no name in brackets: as it is.
+  assert.equal(titleForOwedBy("MRT/Bus (madeline)", "Madeline"), "MRT/Bus (madeline)");
+  assert.equal(titleForOwedBy("MRT/Bus (Madeline)", "MADELINE"), "MRT/Bus (Madeline)");
+  assert.equal(titleForOwedBy("MRT/Bus (Madeline)", null), "MRT/Bus (Madeline)");
+  assert.equal(titleForOwedBy("MRT/Bus (Madeline)", "  "), "MRT/Bus (Madeline)");
+  assert.equal(titleForOwedBy("MRT/Bus", "Sam"), "MRT/Bus");
+  assert.equal(titleForOwedBy("Coffee (Large)", "Sam"), "Coffee (Large)");
+  assert.equal(titleForOwedBy("Bus (SG)", "Sam"), "Bus (SG)");
+  assert.equal(titleForOwedBy("Shopee (NTUC)", "Sam"), "Shopee (NTUC)");
+  assert.equal(titleForOwedBy("(Madeline)", "Sam"), "(Madeline)");
+  assert.equal(titleForOwedBy("Dinner (Madeline) at Bugis", "Sam"), "Dinner (Madeline) at Bugis");
+  // The label first, else the description; owedBy or reimbursableOwedBy.
+  assert.equal(entryTitle({ label: "MRT/Bus (Madeline)", description: "BUS/MRT 123", reimbursableOwedBy: "Sam" }), "MRT/Bus (Sam)");
+  assert.equal(entryTitle({ label: " ", description: "Grab (Madeline)", owedBy: "Sam" }), "Grab (Sam)");
+  assert.equal(entryTitle({ label: null, description: "Grab (Madeline)" }), "Grab (Madeline)");
+});
+
+test("names in brackets: capitalised words, particles inside, no common words or digits", () => {
+  for (const name of ["Madeline", "Mary Ann", "Ahmad bin Ali", "O'Brien", "Mary-Jane", "Émile", "J. Tan", "Mum"])
+    assert.equal(looksLikePersonName(name), true, name);
+  for (const text of ["Large", "Refund", "Dec", "madeline", "NTUC", "SG", "2 pax", "Half", "bin Ali", "One Two Three Four Five", ""])
+    assert.equal(looksLikePersonName(text), false, text);
 });
 
 test("groups what is owed by Owed by, biggest first, not assigned last, newest first within", () => {

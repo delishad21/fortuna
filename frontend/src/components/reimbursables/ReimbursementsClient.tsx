@@ -11,6 +11,7 @@ import { EMPTY, ENTRY_TYPE, REIMBURSEMENTS, amountInEntriesWaiting } from "@/lib
 import Link from "next/link";
 import {
   MATCH_LABELS,
+  entryTitle,
   groupOwed,
   linksTotal,
   proposalFromSuggestion,
@@ -121,7 +122,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
     requestAnimationFrame(() => document.getElementById(`suggestion-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
   };
 
-  const reimbursedBy = (row: OwedRow) => setPicker({ id: row.id, title: row.label || row.description, mode: "reimbursements" });
+  const reimbursedBy = (row: OwedRow) => setPicker({ id: row.id, title: entryTitle(row), mode: "reimbursements" });
   const outstandingOf = (rows: OwedRow[]) => formatCurrency(linksTotal(rows.map((row) => ({ amount: row.outstanding }))));
 
   return (
@@ -202,7 +203,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
                 {data.resolved.map((row) => (
                   <li key={row.id + (row.kind ?? "")} className="flex items-center gap-3 px-4 py-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-dark dark:text-white">{row.label || row.description}</span>
+                      <span className="block truncate text-dark dark:text-white">{entryTitle(row)}</span>
                       <span className={`block text-xs ${muted}`}>
                         {shortDay(row.date)}
                         {row.kind === "rest" && row.restCategory
@@ -366,7 +367,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
           ids={assigning.map((row) => row.id)}
           summary={
             assigning.length === 1
-              ? `${assigning[0].label || assigning[0].description} · ${outstandingOf(assigning)}`
+              ? `${entryTitle(assigning[0])} · ${outstandingOf(assigning)}`
               : `${itemCount(assigning.length)} · ${outstandingOf(assigning)}`
           }
           current={assigning.every((row) => row.owedBy && row.owedBy === assigning[0].owedBy) ? assigning[0].owedBy : null}

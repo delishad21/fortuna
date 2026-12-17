@@ -11,6 +11,7 @@
 import React from "react";
 import { Pressable, View } from "react-native";
 import { REVIEW, STATEMENT } from "../../frontend/shared/glossary";
+import { entryTitle } from "../../frontend/shared/reimbursables";
 import { formatOriginal } from "../../frontend/shared/foreignAmounts";
 import {
   accountChipFill,
@@ -121,7 +122,7 @@ export function CalendarRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={item.label || item.description}
+      accessibilityLabel={entryTitle(item)}
       accessibilityState={selectable || selected ? { selected: !!selected } : undefined}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -142,7 +143,7 @@ export function CalendarRow({
       <TransactionThumb item={item} size={36} />
       <View style={{ flex: 1, gap: 2 }}>
         <Txt bold size={14} numberOfLines={1}>
-          {item.label || item.description}
+          {entryTitle(item)}
         </Txt>
         {!!description && (
           <Txt muted size={12} numberOfLines={1}>

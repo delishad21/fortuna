@@ -52,6 +52,8 @@ export interface Transaction {
   suggestionSource?: "rule" | "history" | "heuristic";
   suggestionConfidence?: number;
   suggestionApplied?: boolean;
+  /** Who owes it (Owed by): a saved row's description and label show them in place of another name in brackets. Display only. */
+  owedBy?: string | null;
   metadata: Record<string, any>;
 }
 

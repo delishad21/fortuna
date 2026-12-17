@@ -1,4 +1,5 @@
 import { REVIEW, RULES, entryCount } from "../../frontend/shared/glossary";
+import { entryTitle } from "../../frontend/shared/reimbursables";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -562,7 +563,7 @@ export function ReviewScreen({ navigation }: any) {
     navigation.navigate("LinkPicker", {
       subject: { transactionId: entry.id },
       mode,
-      title: entry.label || entry.description,
+      title: entryTitle({ label: entry.label, description: entry.description, owedBy: entry.reimbursable?.owedBy }),
     });
   const reload = async () => {
     await Promise.all([queue.reload(), counts.reload(), accounts.reload()]);

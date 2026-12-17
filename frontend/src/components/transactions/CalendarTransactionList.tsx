@@ -25,6 +25,7 @@ import { RowMenu } from "@/components/ui/RowMenu";
 import { reviewReasonsText } from "@/lib/entrySource";
 import { formatDay } from "@/lib/dates";
 import { isAmountMissing, isEstimated, originalAmountText } from "@/lib/foreignAmounts";
+import { entryTitle } from "@/lib/reimbursables";
 import {
   accountChipFill,
   accountChipText,
@@ -212,7 +213,7 @@ export function CalendarRow({
     const timer = window.setTimeout(() => setFlash(false), 1200);
     return () => window.clearTimeout(timer);
   }, [focus]);
-  const title = transaction.label?.trim() ? transaction.label : transaction.description;
+  const title = entryTitle(transaction);
   const linkage = transaction.linkage?.type;
   const internal = linkage === "internal";
   const income = hasAmount(transaction.amountIn);

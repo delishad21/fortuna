@@ -17,6 +17,7 @@ import { entryShownCategoryId, withReservedCategories, type EntryField } from "@
 import { isAmountMissing } from "@/lib/foreignAmounts";
 import { resolveTransactionAccountColor } from "@/components/import/importAccountMapping";
 import { cn } from "@/lib/utils";
+import { entryTitle, titleForOwedBy } from "@/lib/reimbursables";
 import { EntryAvatar, type EditableEntry } from "./EntryTable";
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
@@ -28,12 +29,15 @@ const inputClass =
 /** A text field that saves when it is left, like the table's cells. */
 function DraftInput({
   value,
+  display,
   onCommit,
   placeholder,
   inputMode,
   ariaLabel,
 }: {
   value: string;
+  /** Shown instead of the value while it isn't being edited (display only, never saved). */
+  display?: string;
   onCommit: (value: string) => void;
   placeholder?: string;
   inputMode?: "decimal";
@@ -45,7 +49,13 @@ function DraftInput({
   return (
     <input
       type="text"
-      value={inputMode === "decimal" && !focused ? formatAmountCell(draft) : draft}
+      value={
+        inputMode === "decimal" && !focused
+          ? formatAmountCell(draft)
+          : !focused && display !== undefined && draft === value
+            ? display
+            : draft
+      }
       inputMode={inputMode}
       placeholder={placeholder}
       aria-label={ariaLabel}
@@ -155,13 +165,13 @@ export function EntryCards({
                   <Checkbox
                     checked={selected}
                     onChange={() => selection.onToggle(entry.id)}
-                    aria-label={`Select ${entry.label || entry.description}`}
+                    aria-label={`Select ${entryTitle(entry)}`}
                   />
                 </div>
               ) : null}
               <EntryAvatar entry={entry} categories={categories} />
               <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-semibold text-dark dark:text-white">{entry.description}</p>
+                <p className="break-words text-sm font-semibold text-dark dark:text-white">{titleForOwedBy(entry.description, entry.owedBy)}</p>
                 <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{formatDay(entry.date, entry.date.startsWith(thisYear) ? "d MMM" : "d MMM yyyy")}</p>
               </div>
               <p
@@ -177,6 +187,7 @@ export function EntryCards({
             <div className="grid grid-cols-1 gap-2">
               <DraftInput
                 value={entry.label ?? ""}
+                display={titleForOwedBy(entry.label ?? "", entry.owedBy)}
                 placeholder="Add label…"
                 ariaLabel="Label"
                 onCommit={(value) => onChange(index, "label", value)}

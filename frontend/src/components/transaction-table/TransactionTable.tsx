@@ -10,6 +10,7 @@ import {
   memo,
 } from "react";
 import type { KeyboardEvent, FormEvent, ReactNode } from "react";
+import { titleForOwedBy } from "@/lib/reimbursables";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowRight,
@@ -70,8 +71,14 @@ import {
 } from "./virtualization";
 import type { TransactionTableProps } from "./types";
 
+/** A text cell's display text while it isn't being edited and holds the saved value; the value itself otherwise. */
+const shownDraft = (draft: string, value: string, display: string | undefined, focused: boolean) =>
+  !focused && display !== undefined && draft === value ? display : draft;
+
 interface DeferredTextInputProps {
   value: string;
+  /** Shown instead of the value while the cell isn't being edited (display only, never saved). */
+  display?: string;
   disabled?: boolean;
   className: string;
   placeholder?: string;
@@ -82,6 +89,7 @@ interface DeferredTextInputProps {
 
 const DeferredTextInput = memo(function DeferredTextInput({
   value,
+  display,
   disabled,
   className,
   placeholder,
@@ -90,13 +98,18 @@ const DeferredTextInput = memo(function DeferredTextInput({
   onCommit,
 }: DeferredTextInputProps) {
   const { draft, setDraft, commit } = useCellDraft(value, onCommit);
+  const [focused, setFocused] = useState(false);
 
   return (
     <input
       type="text"
-      value={draft}
+      value={shownDraft(draft, value, display, focused)}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
       placeholder={placeholder}
       disabled={disabled}
       data-row={dataRow}
@@ -155,6 +168,8 @@ const DeferredDecimalInput = memo(function DeferredDecimalInput({
 
 interface DeferredTextareaProps {
   value: string;
+  /** Shown instead of the value while the cell isn't being edited (display only, never saved). */
+  display?: string;
   disabled?: boolean;
   className: string;
   dataRow: string;
@@ -166,6 +181,7 @@ interface DeferredTextareaProps {
 
 const DeferredTextarea = memo(function DeferredTextarea({
   value,
+  display,
   disabled,
   className,
   dataRow,
@@ -175,12 +191,17 @@ const DeferredTextarea = memo(function DeferredTextarea({
   onCommit,
 }: DeferredTextareaProps) {
   const { draft, setDraft, commit } = useCellDraft(value, onCommit);
+  const [focused, setFocused] = useState(false);
 
   return (
     <textarea
-      value={draft}
+      value={shownDraft(draft, value, display, focused)}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
       onInput={onInput}
       disabled={disabled}
       rows={1}
@@ -1164,6 +1185,7 @@ function TransactionTableComponent({
                         {deferCellCommit ? (
                           <DeferredTextarea
                             value={transaction.description}
+                            display={titleForOwedBy(transaction.description, transaction.owedBy)}
                             onCommit={(nextValue) =>
                               onUpdateTransaction(
                                 index,
@@ -1224,6 +1246,7 @@ function TransactionTableComponent({
                         {deferCellCommit ? (
                           <DeferredTextInput
                             value={transaction.label || ""}
+                            display={titleForOwedBy(transaction.label || "", transaction.owedBy)}
                             onCommit={(nextValue) =>
                               onUpdateTransaction(index, "label", nextValue)
                             }

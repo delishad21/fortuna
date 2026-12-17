@@ -1,4 +1,5 @@
 import { ENTRY_TYPE, EXPORT, PAGES, REVIEW, STATEMENT } from "../../frontend/shared/glossary";
+import { entryTitle } from "../../frontend/shared/reimbursables";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -892,7 +893,7 @@ export function TransactionScreen({ navigation, route }: any) {
     navigation.navigate("LinkPicker", {
       subject: { transactionId: t.id },
       mode,
-      title: t.label || t.description,
+      title: entryTitle(t),
     });
   const category = t.category;
   const account = (accounts.data || []).find((a: any) => a.accountIdentifier === t.accountIdentifier);
@@ -952,7 +953,7 @@ export function TransactionScreen({ navigation, route }: any) {
           <TransactionThumb item={t} size={40} />
           <View style={{ flex: 1, gap: 2 }}>
             <Txt bold size={18}>
-              {t.label || t.description}
+              {entryTitle(t)}
             </Txt>
             {!!t.label && (
               <Txt muted size={13}>
@@ -1260,12 +1261,12 @@ function LinkedRow({ item, onPress }: any) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={item.label || item.description}
+      accessibilityLabel={entryTitle(item)}
       onPress={onPress}
       style={[styles.between, { paddingVertical: 6 }]}
     >
       <View style={{ flex: 1 }}>
-        <Txt numberOfLines={1}>{item.label || item.description}</Txt>
+        <Txt numberOfLines={1}>{entryTitle(item)}</Txt>
         <Txt muted size={12}>
           {fmtDate(item.date)} · {money(item.amountOut || item.amountIn)}
         </Txt>
