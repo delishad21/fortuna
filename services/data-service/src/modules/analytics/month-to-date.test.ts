@@ -32,6 +32,16 @@ describe("month to date", () => {
     assert.equal(todayKey(new Date("2026-11-25T20:00:00Z"), "UTC"), "2026-11-25");
   });
 
+  it("takes today in the given zone: 23:30 UTC on 16 Dec is 17 Dec in Singapore, still 16 Dec in New York", () => {
+    const at = new Date("2026-12-16T23:30:00Z");
+    assert.equal(todayKey(at, "Asia/Singapore"), "2026-12-17");
+    assert.equal(todayKey(at, "America/New_York"), "2026-12-16");
+    assert.equal(resolveToday(undefined, at, "Asia/Singapore"), "2026-12-17");
+    assert.equal(resolveToday(undefined, at, "America/New_York"), "2026-12-16");
+    // A date the client sent wins over the zone.
+    assert.equal(resolveToday("2026-12-15", at, "Asia/Singapore"), "2026-12-15");
+  });
+
   it("accepts only real dates for today", () => {
     assert.equal(resolveToday("2026-11-26"), "2026-11-26");
     assert.equal(resolveToday("2026-02-30", new Date("2026-11-25T20:00:00Z")), "2026-11-26");
@@ -130,6 +140,51 @@ describe("month to date", () => {
       [
         ["acc-uob", "UOB One Card", "#1d4ed8", 42, 3],
         ["none", "No account", "#9ca3af", 8, 1],
+      ],
+    );
+  });
+
+  it("gives each account card last month's same days, what waits for review, its card and statement", () => {
+    const uob = { id: "acc-uob", name: "UOB One Card", color: "#1d4ed8" };
+    const dbs = { id: "acc-dbs", name: "DBS Multiplier", color: "#ec4899" };
+    const on = (account: typeof uob, cardId?: string) => ({ accountId: account.id, account, ...(cardId ? { cardId } : {}) });
+    const result = buildMonthToDate(
+      [
+        at("2026-10-10", 40, food, on(uob)),
+        // After the 26th of October: not the same days.
+        at("2026-10-28", 500, food, on(uob)),
+        at("2026-11-02", 30, food, on(uob, "card-new")),
+        at("2026-11-20", 12, food, on(uob, "card-new")),
+        at("2026-11-21", 25, food, on(dbs)),
+      ],
+      "2026-11-26",
+      {
+        waiting: [
+          at("2026-11-25", 9, food, on(uob, "card-new")),
+          // Last month's waiting entry is not this month's.
+          at("2026-10-25", 4, food, on(uob)),
+        ],
+        accountFacts: new Map([
+          [
+            uob.id,
+            {
+              type: "credit_card",
+              cards: [
+                { id: "card-old", last4: "1111" },
+                { id: "card-new", last4: "4591" },
+              ],
+              statementCloses: "2026-12-06",
+            },
+          ],
+        ]),
+      },
+    );
+    assert.deepEqual(
+      result.accounts.map((item) => [item.key, item.spent, item.previousSameDay, item.waiting, item.type, item.last4, item.statementCloses]),
+      [
+        ["acc-uob", 42, 40, { count: 1, amountOut: 9 }, "credit_card", "4591", "2026-12-06"],
+        // Nothing last month (the apps show "New") and no facts loaded.
+        ["acc-dbs", 25, 0, { count: 0, amountOut: 0 }, null, null, null],
       ],
     );
   });

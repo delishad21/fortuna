@@ -17,12 +17,14 @@ import {
 import { FileText, Upload, X } from "lucide-react";
 import { getDashboardOverview } from "@/app/actions/analytics";
 import { setWorkflowMode } from "@/app/actions/user";
-import { DailyOverview, ReviewBanner, type DailyOverviewData } from "@/components/analytics/DailyOverview";
-import { WORKFLOW_OPTIONS, localToday, type WorkflowMode } from "@/lib/workflow";
+import { DailyOverview, LatestEntry, ReviewBanner, categoryHref, type DailyOverviewData } from "@/components/analytics/DailyOverview";
+import { transactionsHref } from "@/lib/transactionFilters";
+import { WORKFLOW_OPTIONS, type WorkflowMode } from "@/lib/workflow";
+import { todayIn } from "@/lib/timezone";
+import { useTimeZone, useToday } from "@/components/providers/TimeZoneProvider";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { PageTabs } from "@/components/ui/PageTabs";
-import { TransactionCard } from "@/components/transactions/TransactionCard";
 import {
   BarList,
   ChartTooltip,
@@ -31,8 +33,6 @@ import {
   chartXAxis,
   chartYAxis,
   SpendingPie,
-  accountMaps,
-  toCardTransaction,
   type AccountInfo,
   type CardSource,
   barSizeFor,
@@ -96,6 +96,7 @@ export function DashboardClient({
   accounts?: AccountInfo[];
 }) {
   const router = useRouter();
+  const zone = useTimeZone();
   const mode: WorkflowMode = initialDaily.workflow.mode;
   // The preference only decides which tab leads; both views are always there.
   const [activeTab, setActiveTab] = useState<DashboardTab>(mode === "daily" ? "month" : "overview");
@@ -107,7 +108,7 @@ export function DashboardClient({
   const changeMonth = async (month: string) => {
     setLoadingMonth(true);
     try {
-      setOverview(await getDashboardOverview(month, localToday()));
+      setOverview(await getDashboardOverview(month, todayIn(zone)));
     } finally {
       setLoadingMonth(false);
     }
@@ -190,8 +191,8 @@ export function DashboardClient({
  * The statement to upload next: the month after the latest statement, once
  * that month is over. Null when the statements are up to date.
  */
-function nextStatementMonth(latest: string | null, today?: string) {
-  const current = (today || localToday()).slice(0, 7);
+function nextStatementMonth(latest: string | null, today: string) {
+  const current = today.slice(0, 7);
   const [year, month] = current.split("-").map(Number);
   const lastMonth = `${month === 1 ? year - 1 : year}-${String(month === 1 ? 12 : month - 1).padStart(2, "0")}`;
   if (!latest) return lastMonth;
@@ -248,6 +249,7 @@ function OverviewTab({
     () => overview.trend.map((item) => ({ ...item, label: formatMonth(item.month, "MMM") })),
     [overview.trend],
   );
+  const today = useToday();
 
   if (!overview.hasTransactions) {
     return <NoData title="No transactions imported yet" description="Import a statement to see your monthly overview." />;
@@ -261,9 +263,9 @@ function OverviewTab({
   const savingsRate = summary.totalIn > 0 ? Math.round((summary.net / summary.totalIn) * 100) : null;
   const categories = overview.spendingByCategory || [];
   const largest = overview.largestExpenses || [];
-  const { colors: accountColors, names: accountNames } = accountMaps(accounts);
+  const month = overview.selectedMonth;
 
-  const uploadMonth = nextStatementMonth(overview.latestStatementMonth ?? null, overview.today);
+  const uploadMonth = nextStatementMonth(overview.latestStatementMonth ?? null, overview.today || today);
 
   return (
     <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
@@ -279,11 +281,12 @@ function OverviewTab({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Income" value={formatCurrency(summary.totalIn)} tone="good" />
+        <StatCard label="Income" value={formatCurrency(summary.totalIn)} tone="good" href={transactionsHref({ month, type: "income" })} />
         <StatCard
           label="Spending"
           value={formatCurrency(summary.totalOut)}
           tone="bad"
+          href={transactionsHref({ month, type: "expense" })}
           sub={previous ? <Delta value={previous.spendingDelta} previous={previous.totalOut} suffix={`vs ${formatMonth(previous.month, "MMM")}`} /> : "No earlier month to compare"}
         />
         <StatCard
@@ -291,8 +294,14 @@ function OverviewTab({
           value={formatCurrency(summary.net, { signed: true })}
           tone={summary.net >= 0 ? "good" : "bad"}
           sub={savingsRate === null ? "No income this month" : `${savingsRate}% of income kept`}
+          href={transactionsHref({ month })}
         />
-        <StatCard label="Transactions" value={String(summary.transactionCount)} sub={largest[0] ? `Largest: ${largest[0].label || largest[0].description}` : undefined} />
+        <StatCard
+          label="Transactions"
+          value={String(summary.transactionCount)}
+          sub={largest[0] ? `Largest: ${largest[0].label || largest[0].description}` : undefined}
+          href={transactionsHref({ month })}
+        />
       </div>
 
       <SectionCard title="Income and spending" action={<span className="text-xs text-dark-5 dark:text-dark-6">Click a month to open it</span>}>
@@ -340,6 +349,7 @@ function OverviewTab({
               <BarList
                 limit={8}
                 valueTone="bad"
+                hrefFor={(row) => categoryHref(row.key, month)}
                 rows={categories.map((item) => ({
                   key: item.key,
                   name: item.name,
@@ -360,30 +370,21 @@ function OverviewTab({
         </SectionCard>
 
         <SectionCard
+          className="overflow-hidden"
           title="Largest expenses"
           action={
-            <Link href="/transactions" className="text-sm font-medium">
-              <span className="text-primary">All transactions</span>
+            <Link href={transactionsHref({ month, type: "expense" })} className="text-sm font-medium">
+              <span className="text-primary">View transactions</span>
             </Link>
           }
         >
           {largest.length === 0 ? (
             <EmptyText>No expenses this month.</EmptyText>
           ) : (
-            <div className="space-y-3">
-              {largest.map((tx) => {
-                const card = toCardTransaction(tx);
-                return (
-                  <TransactionCard
-                    key={card.id}
-                    transaction={card}
-                    accountColor={card.accountIdentifier ? accountColors[card.accountIdentifier] : undefined}
-                    accountName={card.accountIdentifier ? accountNames[card.accountIdentifier] : undefined}
-                    showDate
-                    showAvatar
-                  />
-                );
-              })}
+            <div className="-mx-6 -mb-6 divide-y divide-stroke dark:divide-stroke-dark">
+              {largest.map((tx) => (
+                <LatestEntry key={tx.id} tx={tx} />
+              ))}
             </div>
           )}
         </SectionCard>

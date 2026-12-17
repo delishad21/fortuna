@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { format, parseISO } from "date-fns";
+import { formatDay } from "@/lib/dates";
+import { formatDayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import { ChevronRight } from "lucide-react";
 
 export type ImportSummaryCardItem = {
@@ -23,8 +25,8 @@ const formatCurrency = (value: number) =>
     maximumFractionDigits: 2,
   }).format(value || 0);
 
-const formatDate = (date: string | null | undefined) =>
-  date ? format(parseISO(date), "d MMM yyyy") : "Unknown";
+/** A statement's first or last day (a calendar day). */
+const formatDate = (date: string | null | undefined) => (date ? formatDay(date) : "Unknown");
 
 const formatDateRange = (startDate?: string | null, endDate?: string | null) => {
   if (!startDate && !endDate) return null;
@@ -34,6 +36,7 @@ const formatDateRange = (startDate?: string | null, endDate?: string | null) => 
 
 export function ImportSummaryCard({ item }: { item: ImportSummaryCardItem }) {
   const dateRange = formatDateRange(item.startDate, item.endDate);
+  const zone = useTimeZone();
 
   return (
     <Link
@@ -48,7 +51,7 @@ export function ImportSummaryCard({ item }: { item: ImportSummaryCardItem }) {
             {item.filename}
           </p>
           <p className="mt-0.5 truncate text-xs text-dark-5 dark:text-dark-6">
-            {item.transactionCount} transactions · Imported {formatDate(item.importedAt)}
+            {item.transactionCount} transactions · Imported {item.importedAt ? formatDayIn(item.importedAt, zone) : "Unknown"}
             {dateRange ? ` · ${dateRange}` : ""} · {item.parserId || "Unknown parser"}
           </p>
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -65,6 +66,7 @@ export function StatCard({
   tone = "default",
   sub,
   empty,
+  href,
 }: {
   label: string;
   value: string;
@@ -72,6 +74,8 @@ export function StatCard({
   sub?: ReactNode;
   /** Shown instead of the figure when there's nothing yet ("Nothing yet today"). */
   empty?: string | null;
+  /** The figure's entries (Transactions, filtered): the whole card links there. */
+  href?: string | null;
 }) {
   const toneClass = {
     default: "text-dark dark:text-white",
@@ -79,8 +83,8 @@ export function StatCard({
     bad: "text-red",
     primary: "text-primary",
   }[tone];
-  return (
-    <Card className="p-3 sm:p-5">
+  const card = (
+    <Card className={cn("p-3 sm:p-5", href && "h-full transition-colors group-hover:border-primary")}>
       <p className="label-caps text-dark-5 dark:text-dark-6">{label}</p>
       {empty ? (
         <p className="mt-2 flex min-h-[30px] items-end text-sm font-medium text-dark-5 sm:text-base dark:text-dark-6">{empty}</p>
@@ -89,6 +93,17 @@ export function StatCard({
       )}
       {sub ? <div className="mt-2 text-xs text-dark-5 dark:text-dark-6">{sub}</div> : null}
     </Card>
+  );
+  return href ? (
+    <Link
+      href={href}
+      aria-label={`${label}: ${empty || value}. Show its transactions`}
+      className="group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-gray-2 dark:focus-visible:ring-offset-dark"
+    >
+      {card}
+    </Link>
+  ) : (
+    card
   );
 }
 
@@ -133,39 +148,79 @@ export function DeltaBadge({
 
 /**
  * One bar split by share (categories of a month, in their colours), with a
- * legend of the largest few.
+ * legend of the largest few; "N more" opens the rest. With `hrefFor`, each
+ * segment and legend item links there (the category's transactions).
  */
 export function CompositionBar({
   rows,
   legend = 5,
+  hrefFor,
 }: {
   rows: Array<{ key: string; name: string; color?: string | null; value: number }>;
   legend?: number;
+  hrefFor?: (row: { key: string; name: string }) => string | null;
 }) {
+  const [showAll, setShowAll] = useState(false);
   const shown = rows.filter((row) => row.value > 0);
   const total = shown.reduce((sum, row) => sum + row.value, 0);
   if (!total) return null;
   const share = (value: number) => Math.round((value / total) * 100);
+  const listed = showAll ? shown : shown.slice(0, legend);
   return (
     <div>
       <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-gray-2 dark:bg-dark-3">
-        {shown.map((row) => (
-          <span
-            key={row.key}
-            className="h-full first:rounded-l-full last:rounded-r-full"
-            style={{ width: `${(row.value / total) * 100}%`, minWidth: 3, backgroundColor: row.color || "#9ca3af" }}
-            title={`${row.name}: ${formatCurrency(row.value)} (${share(row.value)}%)`}
-          />
-        ))}
+        {shown.map((row) => {
+          const href = hrefFor?.(row);
+          const style = { width: `${(row.value / total) * 100}%`, minWidth: 3, backgroundColor: row.color || "#9ca3af" };
+          const title = `${row.name}: ${formatCurrency(row.value)} (${share(row.value)}%)`;
+          return href ? (
+            <Link
+              key={row.key}
+              href={href}
+              title={title}
+              aria-label={`${row.name} transactions`}
+              tabIndex={-1}
+              className="h-full transition-opacity first:rounded-l-full last:rounded-r-full hover:opacity-80"
+              style={style}
+            />
+          ) : (
+            <span key={row.key} className="h-full first:rounded-l-full last:rounded-r-full" style={style} title={title} />
+          );
+        })}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-dark-5 dark:text-dark-6">
-        {shown.slice(0, legend).map((row) => (
-          <span key={row.key} className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-full" style={{ backgroundColor: row.color || "#9ca3af" }} />
-            {row.name} <span className="tabular-nums">{share(row.value)}%</span>
-          </span>
-        ))}
-        {shown.length > legend ? <span>{shown.length - legend} more</span> : null}
+        {listed.map((row) => {
+          const href = hrefFor?.(row);
+          const content = (
+            <>
+              <span className="size-2 rounded-full" style={{ backgroundColor: row.color || "#9ca3af" }} />
+              {row.name} <span className="tabular-nums">{share(row.value)}%</span>
+            </>
+          );
+          return href ? (
+            <Link
+              key={row.key}
+              href={href}
+              className="inline-flex items-center gap-1.5 rounded transition-colors hover:text-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:text-white"
+            >
+              {content}
+            </Link>
+          ) : (
+            <span key={row.key} className="inline-flex items-center gap-1.5">
+              {content}
+            </span>
+          );
+        })}
+        {shown.length > legend ? (
+          <button
+            type="button"
+            aria-expanded={showAll}
+            onClick={() => setShowAll((open) => !open)}
+            className="rounded font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {showAll ? "Show less" : `${shown.length - legend} more`}
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -211,6 +266,7 @@ export function MonthSwitcher({
   onChange,
   loading,
   currentMonth,
+  compact = false,
 }: {
   /** Month keys, newest first. */
   months: string[];
@@ -219,23 +275,27 @@ export function MonthSwitcher({
   loading?: boolean;
   /** The running month, labelled "(so far)". */
   currentMonth?: string | null;
+  /** Narrower arrows and short month names ("Dec 2026"), for a crowded filter row. */
+  compact?: boolean;
 }) {
   const index = value ? months.indexOf(value) : -1;
   const older = index >= 0 ? months[index + 1] : undefined;
   const newer = index > 0 ? months[index - 1] : undefined;
   const buttonClass =
-    "flex size-11 shrink-0 items-center justify-center rounded-lg border border-stroke bg-white text-dark transition hover:border-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-stroke dark:border-dark-3 dark:bg-dark-2 dark:text-white dark:hover:border-primary";
+    "flex h-11 shrink-0 items-center justify-center rounded-lg border border-stroke bg-white text-dark transition hover:border-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-stroke dark:border-dark-3 dark:bg-dark-2 dark:text-white dark:hover:border-primary";
+  const arrowClass = cn(buttonClass, compact ? "w-8" : "w-11");
+  const name = compact ? "MMM" : "MMMM";
   return (
-    <div className="flex items-center gap-2">
-      <button type="button" className={buttonClass} disabled={!older || loading} onClick={() => older && onChange(older)} aria-label="Previous month">
+    <div className={cn("flex items-center", compact ? "gap-1" : "gap-2")}>
+      <button type="button" className={arrowClass} disabled={!older || loading} onClick={() => older && onChange(older)} aria-label="Previous month">
         <ChevronLeft className="size-4" />
       </button>
-      <div className="w-44">
+      <div className={compact ? "w-36" : "w-44"}>
         <Select
           value={value || ""}
           options={months.map((month) => ({
             value: month,
-            label: `${formatMonth(month, month === currentMonth ? "MMMM" : "MMMM yyyy")}${month === currentMonth ? " (so far)" : ""}`,
+            label: `${formatMonth(month, month === currentMonth ? name : `${name} yyyy`)}${month === currentMonth ? " (so far)" : ""}`,
           }))}
           onChange={onChange}
           disabled={loading || months.length === 0}
@@ -243,7 +303,7 @@ export function MonthSwitcher({
           buttonClassName="w-full min-w-0"
         />
       </div>
-      <button type="button" className={buttonClass} disabled={!newer || loading} onClick={() => newer && onChange(newer)} aria-label="Next month">
+      <button type="button" className={arrowClass} disabled={!newer || loading} onClick={() => newer && onChange(newer)} aria-label="Next month">
         <ChevronRight className="size-4" />
       </button>
     </div>
@@ -266,12 +326,15 @@ export function BarList({
   rows,
   valueTone = "default",
   onSelect,
+  hrefFor,
   selectedKey,
   limit,
 }: {
   rows: BarRow[];
   valueTone?: "default" | "good" | "bad";
   onSelect?: (key: string) => void;
+  /** Each row as a link (its transactions); null for rows with none. */
+  hrefFor?: (row: BarRow) => string | null;
   selectedKey?: string | null;
   limit?: number;
 }) {
@@ -289,7 +352,7 @@ export function BarList({
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-center gap-2">
                 {row.tile ? (
-                  <CategoryIcon category={{ name: row.name, color: row.color }} size={24} className="rounded-md" />
+                  <CategoryIcon category={{ name: row.name, color: row.color }} size={24} />
                 ) : (
                   <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: row.color || "#9ca3af" }} />
                 )}
@@ -309,6 +372,17 @@ export function BarList({
             ) : null}
           </>
         );
+        const href = hrefFor?.(row);
+        if (href)
+          return (
+            <Link
+              key={row.key}
+              href={href}
+              className="block rounded-lg px-2 py-2 transition-colors hover:bg-gray-1 focus-visible:bg-gray-1 focus-visible:outline-none dark:hover:bg-dark-3/50 dark:focus-visible:bg-dark-3/50"
+            >
+              {content}
+            </Link>
+          );
         return onSelect ? (
           <button
             key={row.key}

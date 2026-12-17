@@ -6,6 +6,7 @@ import {
   buildAccountBreakdown,
   buildCategoryBreakdown as buildAnalyticsCategoryBreakdown,
   buildDailySeries as buildAnalyticsDailySeries,
+  buildFlowSeries,
   buildMonthSeries,
   buildStatementCoverage,
   centeredWindow,
@@ -24,8 +25,12 @@ import {
 } from "./analytics.utils";
 import { categoriesLeftOutOfSpending } from "./spending-categories";
 import { inferImportSourceFilename } from "../imports/import-source";
-import { dayDate, partialPeriod, resolveToday, sameDayIn, shiftDayKey } from "./month-to-date";
+import { dayDate, partialPeriod, sameDayIn, shiftDayKey } from "./month-to-date";
+import { userToday } from "../../lib/user-timezone";
 import { loadMonthToDate, resolveWorkflowMode } from "./month-to-date.service";
+import { buildBigSpendings, buildCategoryChanges, entriesBefore } from "./month-insights";
+import { TransactionRepository } from "../transactions/transactions.repository";
+import { ANY_REVIEW, LEDGER_COUNT_WHERE } from "../../lib/ledger-scope";
 
 export const analyticsRouter = Router();
 
@@ -309,54 +314,6 @@ const buildImportDailySeries = (transactions: ImportSummaryTransaction[]) => {
   return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
 };
 
-const buildRecurringMerchantInsights = (
-  importedMonthGroups: Array<[string, AnalyticsTransaction[]]>,
-  limit = 8,
-) => {
-  const merchantByMonth = new Map<string, Map<string, { name: string; months: Set<string>; totalOut: number; amounts: number[] }>>();
-  const lastCharge = new Map<string, { date: Date; amount: number }>();
-  for (const [monthKey, monthTransactions] of importedMonthGroups) {
-    for (const tx of monthTransactions) {
-      const amountOut = getAnalyticsEffectiveOut(tx);
-      if (amountOut <= 0) continue;
-      const merchant = normalizeMerchant(tx);
-      const last = lastCharge.get(merchant.key);
-      if (!last || tx.date > last.date) lastCharge.set(merchant.key, { date: tx.date, amount: amountOut });
-      const monthMap = merchantByMonth.get(merchant.key) || new Map();
-      const current = monthMap.get(monthKey) || { name: merchant.name, months: new Set<string>(), totalOut: 0, amounts: [] };
-      current.months.add(monthKey);
-      current.totalOut += amountOut;
-      current.amounts.push(amountOut);
-      monthMap.set(monthKey, current);
-      merchantByMonth.set(merchant.key, monthMap);
-    }
-  }
-
-  return Array.from(merchantByMonth.entries())
-    .map(([key, monthMap]) => {
-      const entries = Array.from(monthMap.values());
-      const monthsSeen = entries.length;
-      const amounts = entries.flatMap((entry) => entry.amounts);
-      const averageAmount = amounts.reduce((sum, amount) => sum + amount, 0) / Math.max(amounts.length, 1);
-      const minAmount = Math.min(...amounts);
-      const maxAmount = Math.max(...amounts);
-      return {
-        key,
-        name: entries[0]?.name || key,
-        monthsSeen,
-        totalOut: entries.reduce((sum, entry) => sum + entry.totalOut, 0),
-        averageAmount,
-        frequency: monthsSeen >= 3 ? "monthly" : monthsSeen === 2 ? "recurring" : "one-off",
-        stability: maxAmount - minAmount <= Math.max(5, averageAmount * 0.1) ? "fixed" : "variable",
-        lastDate: lastCharge.get(key)?.date ?? null,
-        lastAmount: lastCharge.get(key)?.amount ?? 0,
-      };
-    })
-    .filter((item) => item.monthsSeen >= 2)
-    .sort((a, b) => b.totalOut - a.totalOut)
-    .slice(0, limit);
-};
-
 type CardTransaction = AnalyticsTransaction & {
   accountIdentifier?: string | null;
   linkage?: unknown;
@@ -467,8 +424,9 @@ const getRangeForQuery = (range: string, month: string) => {
 
 const findLatestImportedMonth = async (userId: string, today: string) => {
   const [rawTransactions, preferences] = await Promise.all([
+    // Every status: the waiting ones are split off below.
     prisma.transaction.findMany({
-      where: { userId },
+      where: { userId, ...ANY_REVIEW },
       include: LEDGER_INCLUDE,
       orderBy: { date: "desc" },
     }),
@@ -527,11 +485,10 @@ analyticsRouter.get("/dashboard", async (req: Request, res: Response) => {
     }
 
     const timeframeDays = Math.max(Number(timeframe || 30), 1);
-    const endDate = new Date();
-    endDate.setHours(23, 59, 59, 999);
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - (timeframeDays - 1));
-    startDate.setHours(0, 0, 0, 0);
+    // The last N calendar days to today in the user's time zone (dates are midnight UTC).
+    const today = await userToday(userId as string);
+    const endDate = new Date(`${today}T23:59:59.999Z`);
+    const startDate = dayDate(shiftDayKey(today, -(timeframeDays - 1)));
 
     const [rawTransactions, preferences] = await Promise.all([
       prisma.transaction.findMany({
@@ -626,7 +583,7 @@ analyticsRouter.get("/dashboard-overview", async (req: Request, res: Response) =
       return res.status(400).json({ error: "userId is required" });
     }
 
-    const today = resolveToday(req.query.today);
+    const today = await userToday(userId as string, req.query.today);
     const { allTransactions, importedMonthGroups, latestMonth, completedMonth } =
       await findLatestImportedMonth(userId as string, today);
     // Leads with the last month that is over (what the latest statement
@@ -738,7 +695,7 @@ analyticsRouter.get("/dashboard-overview", async (req: Request, res: Response) =
  * and what needs attention. Totals, categories and the latest entries count
  * reviewed entries only; `monthToDate.waiting` is what's still to review.
  * `today` is the client's calendar date (YYYY-MM-DD); it defaults to today in
- * Singapore.
+ * the user's time zone.
  */
 analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
   try {
@@ -747,7 +704,7 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "userId is required" });
     }
 
-    const today = resolveToday(req.query.today);
+    const today = await userToday(userId as string, req.query.today);
     const monthStart = dayDate(`${today.slice(0, 7)}-01`);
     const [workflow, monthToDate, recent, toReview, autoCreatedAccounts, uncategorizedCount, unreconciled, openDrafts, transactionCount, sgdAmounts] =
       await Promise.all([
@@ -762,7 +719,7 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
         prisma.transaction.count({ where: { userId, reviewStatus: "to_review" } }),
         prisma.financialAccount.findMany({
           where: { userId, autoCreated: true },
-          select: { id: true, name: true, color: true, imageId: true, autoCreatedFrom: true, _count: { select: { transactions: true } } },
+          select: { id: true, name: true, color: true, imageId: true, autoCreatedFrom: true, _count: { select: { transactions: { where: LEDGER_COUNT_WHERE } } } },
           orderBy: { createdAt: "desc" },
         }),
         prisma.transaction.count({
@@ -773,11 +730,13 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
           select: { id: true, date: true, accountId: true, reconciled: true },
         }),
         listOpenStatementDrafts(userId),
-        prisma.transaction.count({ where: { userId } }),
+        // Entries waiting for review count too: there is something to show.
+        prisma.transaction.count({ where: { userId, ...ANY_REVIEW } }),
         // Foreign purchases whose SGD amount isn't known: missing ones count as nothing in the totals.
         prisma.transaction.groupBy({
           by: ["sgdAmountStatus"],
-          where: { userId, sgdAmountStatus: { in: ["estimated", "missing"] } },
+          // Most wait in To review (reason sgd_amount): the banner counts them all.
+          where: { userId, ...ANY_REVIEW, sgdAmountStatus: { in: ["estimated", "missing"] } },
           _count: { _all: true },
         }),
       ]);
@@ -1028,7 +987,7 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "userId is required" });
     }
 
-    const today = resolveToday(req.query.today);
+    const today = await userToday(userId as string, req.query.today);
     const [{ latestMonth, months, currentMonth, preferences }, workflow] = await Promise.all([
       findLatestImportedMonth(userId as string, today),
       resolveWorkflowMode(userId as string),
@@ -1082,10 +1041,12 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
       return merchantKey ? kept.filter((tx) => normalizeMerchant(tx).key === merchantKey) : kept;
     };
 
+    // Every status: the waiting ones are split off below.
     const rawTransactions = await prisma.transaction.findMany({
       where: {
         userId: userId as string,
         date: { gte: start, lte: end },
+        ...ANY_REVIEW,
         ...categoryWhere,
       },
       include: LEDGER_INCLUDE,
@@ -1125,47 +1086,30 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
           return cutoff < previousEnd ? cutoff : previousEnd;
         })()
       : previousEnd;
-    const previousTransactions = filtered(
+    // The whole previous period, for its line on the pace chart; the totals
+    // compared count only up to comparedEnd.
+    const previousPeriodTransactions = filtered(
       await prisma.transaction.findMany({
         where: {
           userId: userId as string,
-          date: { gte: previousStart, lte: comparedEnd },
+          date: { gte: previousStart, lte: previousEnd },
           reviewStatus: "reviewed",
           ...categoryWhere,
         },
         include: LEDGER_INCLUDE,
       }),
     );
+    const previousTransactions = previousPeriodTransactions.filter((tx) => tx.date <= comparedEnd);
 
-    const monthSeries = buildMonthSeries(start, end).map((monthKey) => ({
-      key: monthKey,
-      label: monthKey,
-      totalIn: 0,
-      totalOut: 0,
-      net: 0,
-      transactionCount: 0,
-    }));
-    const daySeries = buildAnalyticsDailySeries(start, end).map((day) => ({
-      key: day,
-      label: day,
-      totalIn: 0,
-      totalOut: 0,
-      net: 0,
-      transactionCount: 0,
-    }));
     const byDay = interval ? interval === "day" : groupBy === "day";
-    const timeSeries = byDay ? daySeries : monthSeries;
-    const timeSeriesMap = new Map(timeSeries.map((item) => [item.key, item]));
-
-    for (const tx of transactions) {
-      const key = byDay ? formatAnalyticsDayKey(tx.date) : formatMonthKey(tx.date);
-      const item = timeSeriesMap.get(key);
-      if (!item) continue;
-      item.totalIn += getAnalyticsEffectiveIn(tx);
-      item.totalOut += getAnalyticsEffectiveOut(tx);
-      item.net = item.totalIn - item.totalOut;
-      item.transactionCount += 1;
-    }
+    const seriesKeys = (from: Date, to: Date) =>
+      byDay ? buildAnalyticsDailySeries(from, to) : buildMonthSeries(from, to);
+    const timeSeries = buildFlowSeries(seriesKeys(start, end), transactions, byDay ? "day" : "month");
+    const previousSeries = buildFlowSeries(
+      seriesKeys(previousStart, previousEnd),
+      previousPeriodTransactions,
+      byDay ? "day" : "month",
+    );
 
     const categoryBreakdown = buildAnalyticsCategoryBreakdown(transactions);
     const merchantBreakdown = buildMerchantBreakdown(transactions);
@@ -1230,6 +1174,8 @@ analyticsRouter.get("/report", async (req: Request, res: Response) => {
         /** True when only the same days of the previous period are counted. */
         sameDays: Boolean(partial),
         summary: summarizeTransactions(previousTransactions),
+        /** The whole previous period by day (or month), like timeSeries: past comparedEnd too. */
+        series: previousSeries,
       },
       chartSeries: groupBy === "category" || groupBy === "merchant" || groupBy === "account" || groupBy === "card"
         ? breakdown.map((item: any) => ({
@@ -1274,7 +1220,7 @@ analyticsRouter.get("/overview", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "userId is required" });
     }
 
-    const today = resolveToday(req.query.today);
+    const today = await userToday(userId as string, req.query.today);
     const { allTransactions, importedMonthGroups, monthGroups, months, currentMonth } =
       await findLatestImportedMonth(userId as string, today);
     const categoryBreakdown = buildAnalyticsCategoryBreakdown(allTransactions);
@@ -1302,7 +1248,6 @@ analyticsRouter.get("/overview", async (req: Request, res: Response) => {
       monthlyTrend,
       topCategories: categoryBreakdown.slice(0, 8),
       topMerchants: merchantBreakdown.slice(0, 8),
-      recurringMerchants: buildRecurringMerchantInsights(importedMonthGroups),
       anomalies,
       hasTransactions: allTransactions.length > 0,
     });
@@ -1322,7 +1267,7 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "userId is required" });
     }
 
-    const today = resolveToday(req.query.today);
+    const today = await userToday(userId as string, req.query.today);
     const [{ allTransactions, waitingTransactions, importedMonthGroups, monthGroups, months, currentMonth, latestMonth }, workflow] =
       await Promise.all([findLatestImportedMonth(userId as string, today), resolveWorkflowMode(userId as string)]);
     const defaultMonth = workflow.mode === "daily" && currentMonth ? currentMonth : latestMonth;
@@ -1353,22 +1298,8 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
       ? priorThree.reduce((sum, [, monthTransactions]) => sum + summarizeTransactions(monthTransactions).totalOut, 0) / priorThree.length
       : null;
 
-    const currentCategories = buildAnalyticsCategoryBreakdown(selectedTransactions);
-    const previousCategories = previousMonth ? buildAnalyticsCategoryBreakdown(previousMonth[1]) : [];
-    const previousCategoryMap = new Map(previousCategories.map((item) => [item.key, item]));
-    const categoryChanges = currentCategories
-      .map((item) => {
-        const previous = previousCategoryMap.get(item.key);
-        const delta = item.totalOut - (previous?.totalOut || 0);
-        return {
-          ...item,
-          previousTotalOut: previous?.totalOut || 0,
-          delta,
-          percentDelta: previous?.totalOut ? Math.round((delta / previous.totalOut) * 1000) / 10 : null,
-        };
-      })
-      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-      .slice(0, 8);
+    // Every category with spending in either month, largest change first.
+    const categoryChanges = buildCategoryChanges(selectedTransactions, previousMonth ? previousMonth[1] : null);
 
     const merchantBreakdown = buildMerchantBreakdown(selectedTransactions);
     // New merchants: not seen at all last month (the whole month, even while this one runs).
@@ -1383,6 +1314,11 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
       .sort((a, b) => getAnalyticsEffectiveOut(b) - getAnalyticsEffectiveOut(a))
       .slice(0, 8)
       .map(serializeTransaction);
+    // The month's largest entries, with what the Transactions list shows of each.
+    const bigSpendings = selectedMonth ? buildBigSpendings(selectedTransactions, entriesBefore(allTransactions, selectedMonth)) : [];
+    const bigSpendingRows = new Map(
+      (await TransactionRepository.findListRowsByIds(userId as string, bigSpendings.map((entry) => entry.id))).map((row) => [row.id, row]),
+    );
 
     res.json({
       selectedMonth,
@@ -1399,17 +1335,29 @@ analyticsRouter.get("/insights", async (req: Request, res: Response) => {
         previousMonth: previousMonth ? previousMonth[0] : null,
         previousTotalOut: previousSummary?.totalOut || null,
         spendingDelta: previousSummary ? currentSummary.totalOut - previousSummary.totalOut : null,
+        /** While the month runs, the average of the same days of these months; else of the whole months. */
         threeMonthAverage,
+        threeMonthMonths: priorThree.map(([monthKey]) => monthKey),
         threeMonthDelta: threeMonthAverage !== null ? currentSummary.totalOut - threeMonthAverage : null,
         mainDrivers: categoryChanges.slice(0, 3),
       },
-      recurringMerchants: buildRecurringMerchantInsights(importedMonthGroups),
       merchantInsights: {
         topMerchants: merchantBreakdown.slice(0, 8),
         newMerchants,
       },
       categoryChanges,
       anomalies,
+      /**
+       * The month's largest entries, largest first: each as the Transactions
+       * list has it, with `spent` (what it adds to the month's spending) and
+       * its newMerchant and unusuallyLarge tags.
+       */
+      bigSpendings: bigSpendings.flatMap(({ id, amountOut, newMerchant, unusuallyLarge }) => {
+        const row = bigSpendingRows.get(id);
+        return row ? [{ ...row, spent: amountOut, newMerchant, unusuallyLarge }] : [];
+      }),
+      /** The same entries in the shape app builds before Big Spendings read ("Worth a look"). */
+      worthALook: bigSpendings,
       hasTransactions: allTransactions.length > 0,
     });
   } catch (error: any) {
