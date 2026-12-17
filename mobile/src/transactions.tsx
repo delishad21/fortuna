@@ -5,7 +5,6 @@ import {
   Alert,
   Pressable,
   RefreshControl,
-  ScrollView,
   SectionList,
   View,
 } from "react-native";
@@ -624,26 +623,18 @@ export function TransactionsScreen({ navigation, route }: any) {
               </Pressable>
             </View>
             {chips.length > 0 && (
-              // One row: the chips scroll sideways, "Clear all" stays at its end.
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ gap: 6, alignItems: "center", paddingRight: 4 }}
-                >
-                  {chips.map((chip) => (
-                    <FilterChip key={chip.key} chip={chip} onRemove={() => changeFilters(chip.without)} />
-                  ))}
-                </ScrollView>
-                <View style={{ width: 1, height: 20, backgroundColor: colors.line }} />
+              // The chips wrap onto more lines, so none is cut off on a narrow phone; "Clear all" follows the last one.
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                {chips.map((chip) => (
+                  <FilterChip key={chip.key} chip={chip} onRemove={() => changeFilters(chip.without)} />
+                ))}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Clear all filters"
                   onPress={() => changeFilters({ ...EMPTY_TX_FILTERS, q: filters.q })}
-                  style={({ pressed }) => ({ minHeight: 34, justifyContent: "center", paddingLeft: 8, paddingRight: 2, opacity: pressed ? 0.6 : 1 })}
+                  style={({ pressed }) => ({ minHeight: 34, flexShrink: 0, justifyContent: "center", paddingHorizontal: 8, opacity: pressed ? 0.6 : 1 })}
                 >
-                  <Txt bold size={13} tone="purple">
+                  <Txt bold size={13} tone="purple" numberOfLines={1}>
                     Clear all
                   </Txt>
                 </Pressable>
