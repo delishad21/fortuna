@@ -1,5 +1,5 @@
 /** The review queue as the apps get it (data-service publicEntry and TransactionReview.queue). */
-import type { EntrySource, ReviewStatus } from "./entrySource";
+import type { EntrySource, ReviewGroup, ReviewStatus } from "./entrySource";
 import type { ReimbursableFlag, RepaymentProposal } from "./reimbursables";
 import type { SgdAmountSource, SgdAmountStatus, SgdEstimate } from "./foreignAmounts";
 
@@ -71,6 +71,8 @@ export type DecidedBy =
 /** Which step classified an entry (metadata.classification). */
 export interface EntryClassification {
   decidedBy?: DecidedBy | string;
+  /** decidedBy correction: the step that had decided before the correction. */
+  correctedFrom?: DecidedBy | string | null;
   ruleId?: string;
   ruleName?: string;
   /** decidedBy instruction: the user's classification instruction the assistant followed. */
@@ -194,6 +196,8 @@ export interface ReviewEntry {
   decision: AssistantDecision | null;
   merchant: string | null;
   transactionType: TransactionType | null;
+  /** Fields the user changed by hand, as metadata.userEdits on the ledger (older servers don't send it). */
+  userEdits?: { fields: string[]; at: string | null } | null;
   questions: EntryQuestion[];
   /** The past entries the decision was based on (the queue only). */
   precedents?: ReviewPrecedent[];
@@ -202,6 +206,8 @@ export interface ReviewEntry {
   reimbursable?: ReimbursableFlag | null;
   /** Money in that looks like a repayment: the items it would pay back, to confirm. */
   reimbursementProposal?: RepaymentProposal | null;
+  /** A part of a split: the original it was split from. */
+  splitFrom?: SplitFrom | null;
   createdAt: string;
 }
 
@@ -211,6 +217,8 @@ export interface ReviewQueue {
   offset: number;
   /** Entries per reason with the other filters applied. */
   reasons: Record<ReviewReason, number>;
+  /** Entries in each group (Needs you, the rest), with every filter but the group and reasons applied. */
+  groups?: Record<ReviewGroup, number>;
   /** Rules the assistant created by itself since the last review; each can be undone. */
   newRules: PublicRule[];
   transactions: ReviewEntry[];
@@ -224,6 +232,8 @@ export interface ReviewQueueFilters {
   account?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Only the entries in one group: To review's Needs you filter sends needs_you. */
+  group?: ReviewGroup;
   limit?: number;
   offset?: number;
 }
@@ -277,3 +287,14 @@ export const ruleScopeText = (
     .filter(Boolean)
     .join(" · ");
 };
+
+/** The original a split part came from (transactions/split.service.ts in the data service). */
+export interface SplitFrom {
+  id: string;
+  description?: string;
+  amountIn?: number | null;
+  amountOut?: number | null;
+  /** How many parts, and which one this is. */
+  parts?: number;
+  index?: number;
+}

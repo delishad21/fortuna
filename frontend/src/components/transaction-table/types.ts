@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
+import type { EntryDetailSlots } from "@/components/entries/EntryDetails";
 
 export interface TransactionLinkage {
   type: "internal" | "reimbursement" | "reimbursed";
@@ -151,6 +152,8 @@ export interface TransactionTableProps {
   ) => ReactNode;
   /** More buttons at the end of an open row's type line (Internal, Reimbursement, Reimbursed by…). */
   renderTypeActions?: (index: number, transaction: Transaction) => ReactNode;
+  /** What the screen adds to an open row: what needs attention, more details, its actions (EntryDetails). */
+  renderExpandedSlots?: (index: number, transaction: Transaction) => EntryDetailSlots | null | undefined;
   reviewActionLeft?: ReactNode;
   primaryActionLabel?: string;
   /** Shows the primary action as unavailable; the caller ignores clicks on it. */
@@ -168,6 +171,19 @@ export interface TransactionTableProps {
    * "sheet" (default): the plain spreadsheet (trip imports).
    */
   look?: "sheet" | "cards";
+  /**
+   * "review": To review's rows (EntryTable). Every cell centred in the row,
+   * the icon against the name and its meta line (renderRowAccessory) as one
+   * block, and the description taking the width the fixed-width Date, Label,
+   * Category, In and Out columns leave.
+   * "standard" (default): the import review's columns.
+   */
+  layout?: "standard" | "review";
+  /**
+   * The search, when the page has its own search box: the table filters its
+   * rows by it and leaves its own search box out.
+   */
+  search?: string;
   /** Leave out the "Needs review" filter (the page has its own meaning of it). */
   hideNeedsReviewFilter?: boolean;
   /** Rows that start open (by index). */

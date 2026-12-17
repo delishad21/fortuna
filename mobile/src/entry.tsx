@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useApi, useResource } from "./api";
 import { TransactionThumb } from "./images";
-import { RADIUS, Button, cardDepth, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, money, moneyCode, useTheme } from "./ui";
+import { RADIUS, Button, cardDepth, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, today, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
 import {
   entryCategoryChange,
@@ -26,6 +26,17 @@ import type { SgdAmountStatus } from "../../frontend/shared/foreignAmounts";
  * amounts, account), and every change saved on the transaction as it is made.
  * Reimbursements and To review both show their items this way.
  */
+
+/** An entry's type, as the card changes it: Internal or Reimbursement (confirmed and saved), and its links. */
+export interface EntryTypeControls {
+  /** The card saves type changes (the review's linkControls); without it the type is shown, not changed. */
+  linkControls: boolean;
+  setKind: (kind: "none" | "internal" | "reimbursement") => void;
+  /** Opens the Reimbursable sheet. */
+  editOwed: () => void;
+  pickExpenses: () => void;
+  pickReimbursedBy: () => void;
+}
 
 /** What the card shows and edits; build it with entryOfReview or entryOfItem. */
 export interface EntryData {
@@ -82,6 +93,13 @@ export const entryOfItem = (i: any): EntryData => ({
   sgdAmountStatus: i.sgdAmountStatus,
   imageId: i.imageId ?? null,
 });
+
+/** A foreign charge for a row's meta line, "JPY 5,980 · est. SGD", or null (the web's foreignAmountDetail). */
+export function foreignAmountDetail(entry: Pick<EntryData, "originalCurrency" | "originalAmount" | "sgdAmountStatus">) {
+  const original = originalAmountText(entry);
+  if (!original) return null;
+  return [original, isEstimated(entry) ? "est. SGD" : null, isAmountMissing(entry) ? "SGD amount needed" : null].filter(Boolean).join(" · ");
+}
 
 /** Saves what changed with the checks the import review has; resolves false when it was refused. */
 export function useEntrySave(onSaved: () => void | Promise<void>) {
@@ -140,10 +158,14 @@ export function EntryCard({
   selecting?: boolean;
   selected?: boolean;
   onToggle?: () => void;
-  /** Pills under the amount: who owes it, why it's here. */
+  /** The meta line under the name (what needs a decision, quiet details); by default the foreign charge. */
   badges?: React.ReactNode;
-  /** What this card asks or offers: questions, repayments, who owes it. */
-  children?: React.ReactNode;
+  /**
+   * What this card asks or offers: questions, repayments, who owes it. As a
+   * function it gets the card's type controls (EntryTypeControls) to show in
+   * its open details; Edit then leaves the type out.
+   */
+  children?: React.ReactNode | ((controls: EntryTypeControls) => React.ReactNode);
   /**
    * The staged import review's linkage, saved as it is made: Internal and
    * Reimbursement in the category picker (Reimbursement marks money in and
@@ -200,9 +222,19 @@ export function EntryCard({
   const [label, setLabel] = useState(entry.label || "");
   const [editing, setEditing] = useState(false);
   const [editingOwed, setEditingOwed] = useState(false);
+  /** The type and its links, for the open details or Edit. */
+  const typeControls: EntryTypeControls = {
+    linkControls: !!linkControls,
+    setKind: (kind) => runChange(entryLinkageChange(entry, kind === "none" ? null : { type: kind }, categoryList)),
+    editOwed: () => setEditingOwed(true),
+    pickExpenses: () => onPickExpenses?.(entry),
+    pickReimbursedBy: () => onPickReimbursedBy?.(entry),
+  };
   useEffect(() => setLabel(entry.label || ""), [entry.label]);
   const income = Number(entry.amountIn || 0) > 0;
-  const original = originalAmountText(entry);
+  // The meta line under the name: the caller's, or by default the foreign charge.
+  const foreign = foreignAmountDetail(entry);
+  const meta = badges !== undefined ? badges : foreign ? <Txt muted size={12}>{foreign}</Txt> : null;
   const edgeColor = accountColor || accounts.find((a: any) => a.accountIdentifier === entry.accountIdentifier)?.color;
   const edge = selected ? colors.purple : edgeColor || (tone ? colors[tone] : "transparent");
   // The tile: the category shown in the picker (Internal and Reimbursement included).
@@ -233,26 +265,19 @@ export function EntryCard({
             <Txt bold numberOfLines={2} style={{ flex: 1 }}>
               {entry.description}
             </Txt>
-            <Txt figure size={15} tone={isAmountMissing(entry) ? "amber" : income ? "green" : "red"}>
-              {isAmountMissing(entry) ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(entry.amountIn || entry.amountOut, entry.currency || "SGD")}`}
+            {/* Money out in the text colour, money in green, as on the web's review rows. */}
+            <Txt figure size={15} tone={isAmountMissing(entry) ? "amber" : income ? "green" : undefined}>
+              {isAmountMissing(entry) ? "SGD ?" : `${income ? "+" : "\u2212"}${moneyCode(entry.amountIn || entry.amountOut, entry.currency || "SGD")}`}
             </Txt>
           </View>
-          <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
-            <Txt muted size={12}>
-              {fmtDate(entry.date)}
-            </Txt>
-            {!!original && (
-              <Txt muted size={12}>
-                · {original} charged
-              </Txt>
-            )}
-            {isEstimated(entry) && <Pill tone="amber" label="Estimated" />}
-          </View>
+          <Txt muted size={12}>
+            {fmtDate(entry.date, !String(entry.date).startsWith(today().slice(0, 4)))}
+          </Txt>
         </View>
       </View>
-      {(!!badges || (linkControls && links > 0)) && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          {badges}
+      {(!!meta || (linkControls && links > 0)) && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          {meta}
           {linkControls && links > 0 && (
             <Pill icon="link-outline" label={entry.linkage?.type === "reimbursed" ? `Reimbursed by ${links}` : `${links} linked`} />
           )}
@@ -292,7 +317,7 @@ export function EntryCard({
         </View>
         <Button title="Edit" label={`Edit ${entry.label || entry.description}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
       </View>
-      {children}
+      {typeof children === "function" ? children(typeControls) : children}
       {linkControls && <ReimbursableSheet visible={editingOwed} ids={[entry.id]} current={entry.reimbursable}
         amountOut={entry.amountOut ?? undefined} onClose={() => setEditingOwed(false)} onSaved={onSaved} />}
       <EntryEditSheet
@@ -302,23 +327,23 @@ export function EntryCard({
         onClose={() => setEditing(false)}
         onSaved={onSaved}
         reconciliation={
-          linkControls
+          linkControls && typeof children !== "function"
             ? {
                 setKind: (kind) => {
                   setEditing(false);
-                  runChange(entryLinkageChange(entry, kind === "none" ? null : { type: kind }, categoryList));
+                  typeControls.setKind(kind);
                 },
                 editOwed: () => {
                   setEditing(false);
-                  setEditingOwed(true);
+                  typeControls.editOwed();
                 },
                 pickExpenses: () => {
                   setEditing(false);
-                  onPickExpenses?.(entry);
+                  typeControls.pickExpenses();
                 },
                 pickReimbursedBy: () => {
                   setEditing(false);
-                  onPickReimbursedBy?.(entry);
+                  typeControls.pickReimbursedBy();
                 },
               }
             : undefined
@@ -389,8 +414,8 @@ export function EntryEditSheet({
         initial={{
           date: entry.date.slice(0, 10),
           description: entry.description,
-          amountIn: entry.amountIn || "",
-          amountOut: entry.amountOut || "",
+          amountIn: entry.amountIn ? Number(entry.amountIn).toFixed(2) : "",
+          amountOut: entry.amountOut ? Number(entry.amountOut).toFixed(2) : "",
           accountIdentifier: entry.accountIdentifier || "",
         }}
         fields={[

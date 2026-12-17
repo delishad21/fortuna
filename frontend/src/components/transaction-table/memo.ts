@@ -32,7 +32,10 @@ export function areTransactionTablePropsEqual(
       next.clearLinkageOnCategoryChange &&
     previous.renderExpandedActions === next.renderExpandedActions &&
     previous.renderTypeActions === next.renderTypeActions &&
+    previous.renderExpandedSlots === next.renderExpandedSlots &&
     previous.reviewActionLeft === next.reviewActionLeft &&
+    previous.layout === next.layout &&
+    previous.search === next.search &&
     previous.parsedData.success === next.parsedData.success &&
     previous.parsedData.filename === next.parsedData.filename &&
     previous.parsedData.parserId === next.parsedData.parserId &&

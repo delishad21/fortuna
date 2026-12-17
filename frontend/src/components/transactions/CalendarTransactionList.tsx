@@ -1,4 +1,5 @@
 "use client";
+import { useToday } from "@/components/providers/TimeZoneProvider";
 
 /**
  * The Transactions page's list in the Calendar style: each day a section with
@@ -6,21 +7,23 @@
  * when money went out), a stripe in the category's colour on every row, the merchant logo (or the solid
  * category tile) in a circle, the bank's text under the name when the name
  * replaced it, the category as a dot and its name in its colour, and the
- * account as a small solid chip in its colour under the amount. Only the Transactions page uses it; every other
- * list keeps TransactionCard.
+ * account as a small solid chip in its colour under the amount. The Transactions page uses it, and
+ * Analytics' Big Spendings uses its rows (CalendarRow); every other list keeps TransactionCard.
  *
  * A row works like TransactionCard: clicking it toggles its selection, the
  * chevron opens its details, the "…" menu edits, deletes or marks it reviewed.
  */
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, Check, ChevronDown, ChevronUp, Link2, Pencil, Plane, Receipt, Trash2 } from "lucide-react";
-import { ENTRY_TYPE, REVIEW, STATEMENT } from "@/lib/glossary";
+import { ENTRY_TYPE, REIMBURSEMENTS, REVIEW, STATEMENT } from "@/lib/glossary";
+import { Initial } from "@/components/reimbursables/OwedByField";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { reviewReasonsText } from "@/lib/entrySource";
+import { formatDay } from "@/lib/dates";
 import { isAmountMissing, isEstimated, originalAmountText } from "@/lib/foreignAmounts";
 import {
   accountChipFill,
@@ -54,6 +57,10 @@ interface CalendarTransactionListProps {
   onDelete?: (id: string) => void;
   onMarkReviewed?: (id: string) => void;
   linkedTransactionsById?: Record<string, Linked>;
+  /** Offers Split… and Undo split in a row's details; called after either. */
+  onSplitChanged?: (message: string) => void | Promise<void>;
+  /** A row to open, scroll to and briefly highlight (a link to one entry). */
+  focusId?: string | null;
 }
 
 const muted = "text-dark-5 dark:text-dark-6";
@@ -70,7 +77,10 @@ export function CalendarTransactionList({
   onDelete,
   onMarkReviewed,
   linkedTransactionsById,
+  onSplitChanged,
+  focusId,
 }: CalendarTransactionListProps) {
+  const currentYear = Number(useToday().slice(0, 4));
   const days: { key: string; rows: TransactionCardTransaction[] }[] = [];
   for (const transaction of transactions) {
     const key = dayKey(transaction.date);
@@ -82,7 +92,7 @@ export function CalendarTransactionList({
   return (
     <div className="space-y-4">
       {days.map((day) => {
-        const p = dayParts(day.key);
+        const p = dayParts(day.key, currentYear);
         const total = dayNet(day.rows);
         const tone = dayTone(total);
         return (
@@ -123,6 +133,8 @@ export function CalendarTransactionList({
                     onDelete={onDelete}
                     onMarkReviewed={onMarkReviewed}
                     linkedTransactions={linkedTransactionsById?.[transaction.id]}
+                    onSplitChanged={onSplitChanged}
+                    focus={focusId === transaction.id}
                   />
                 );
               })}
@@ -153,7 +165,8 @@ const tripBadges = (transaction: TransactionCardTransaction) => {
   return badges;
 };
 
-function CalendarRow({
+/** One transaction in the Calendar style; outside a day's card it can show its date and extra tags. */
+export function CalendarRow({
   transaction,
   first,
   accountColor,
@@ -164,6 +177,10 @@ function CalendarRow({
   onDelete,
   onMarkReviewed,
   linkedTransactions,
+  showDate = false,
+  extra,
+  onSplitChanged,
+  focus = false,
 }: {
   transaction: TransactionCardTransaction;
   first: boolean;
@@ -175,8 +192,26 @@ function CalendarRow({
   onDelete?: (id: string) => void;
   onMarkReviewed?: (id: string) => void;
   linkedTransactions?: Linked;
+  /** The date before the bank's text, for rows not grouped by day. */
+  showDate?: boolean;
+  /** Small tags after the row's own notes. */
+  extra?: ReactNode;
+  /** Offers Split… and Undo split in its details. */
+  onSplitChanged?: (message: string) => void | Promise<void>;
+  /** Opens with its details shown, scrolled into view, with a brief primary tint that fades. */
+  focus?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(focus);
+  const [flash, setFlash] = useState(focus);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setExpanded(true);
+    setFlash(true);
+    rowRef.current?.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => setFlash(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [focus]);
   const title = transaction.label?.trim() ? transaction.label : transaction.description;
   const linkage = transaction.linkage?.type;
   const internal = linkage === "internal";
@@ -187,7 +222,7 @@ function CalendarRow({
   // Only a real mismatch: "Waiting for statement" is left out here.
   const notOnStatement =
     Boolean(transaction.entrySource) && !transaction.reconciled && transaction.statementStatus?.state === "missing";
-  const description = rowDescription(transaction);
+  const description = [showDate ? formatDay(transaction.date, false) : null, rowDescription(transaction)].filter(Boolean).join(" · ");
   // The category's colour as CSS variables, so light and dark each pick theirs.
   const colours = {
     "--cal-ink": categoryInk(transaction.category, false),
@@ -200,10 +235,12 @@ function CalendarRow({
 
   return (
     <div
+      ref={rowRef}
+      data-entry-id={transaction.id}
       style={colours}
-      className={`relative ${first ? "" : "border-t border-stroke dark:border-dark-3"} ${
+      className={`relative scroll-mt-4 transition-colors duration-[1500ms] ease-out ${first ? "" : "border-t border-stroke dark:border-dark-3"} ${
         selected || expanded ? "ring-[1.5px] ring-inset ring-primary" : ""
-      } ${selected ? "bg-primary/[0.04] dark:bg-primary/10" : ""}`}
+      } ${flash ? "bg-primary/10 dark:bg-primary/20" : selected ? "bg-primary/[0.04] dark:bg-primary/10" : ""}`}
     >
       <span aria-hidden className="absolute inset-y-0 left-0 z-[1] w-[5px]" style={{ backgroundColor: rowStripe(transaction.category) }} />
       <div
@@ -215,7 +252,7 @@ function CalendarRow({
             <Checkbox checked={selected} onChange={onToggleSelect} aria-label={`Select ${title}`} />
           </div>
         )}
-        <TransactionAvatar transaction={transaction} size={36} className="!rounded-full" />
+        <TransactionAvatar transaction={transaction} size={36} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold text-dark dark:text-white">{title}</div>
           {description && (
@@ -234,7 +271,11 @@ function CalendarRow({
             {toReview && <Note amber title={reviewReasonsText(transaction.reviewReasons) || undefined}>{REVIEW.toReview}</Note>}
             {notOnStatement && <Note amber>{STATEMENT.missing}</Note>}
             {transaction.notice && <Note amber>{transaction.notice}</Note>}
-            {transaction.reimbursable || transaction.reimbursementResolvedAt ? (
+            {transaction.reimbursable && transaction.reimbursableOwedBy && !transaction.reimbursementResolvedAt ? (
+              <Note icon={<Initial name={transaction.reimbursableOwedBy} size="xs" />} title={`${REIMBURSEMENTS.owedBy} ${transaction.reimbursableOwedBy}`}>
+                {transaction.reimbursableOwedBy}
+              </Note>
+            ) : transaction.reimbursable || transaction.reimbursementResolvedAt ? (
               <Note>{transaction.reimbursementResolvedAt ? "Resolved manually" : "Reimbursable"}</Note>
             ) : null}
             {trips.map((trip) => (
@@ -248,6 +289,7 @@ function CalendarRow({
                 {trip.label}
               </Link>
             ))}
+            {extra}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
@@ -313,7 +355,10 @@ function CalendarRow({
           accountColor={accountColor}
           accountName={accountName}
           onMarkReviewed={onMarkReviewed}
+          onEdit={onEdit}
+          onDelete={onDelete}
           linkedTransactions={linkedTransactions}
+          onSplitChanged={onSplitChanged}
         />
       )}
     </div>

@@ -9,6 +9,21 @@ export const DEFAULT_COLUMN_WIDTHS = {
   amountOut: 120,
 } as const;
 
+/**
+ * To review's columns ("review" layout): the description takes what these
+ * leave.
+ */
+export const REVIEW_COLUMN_WIDTHS = {
+  checkbox: 44,
+  expand: 32,
+  date: 96,
+  label: 150,
+  description: 0,
+  category: 184,
+  amountIn: 100,
+  amountOut: 100,
+} as const;
+
 export const NEXT_COLUMN: Record<string, string | null> = {
   checkbox: "expand",
   expand: "date",

@@ -31,6 +31,7 @@ export async function getReviewQueue(filters: ReviewQueueFilters = {}): Promise<
   if (filters.account) query.set("account", filters.account);
   if (filters.dateFrom) query.set("dateFrom", filters.dateFrom);
   if (filters.dateTo) query.set("dateTo", filters.dateTo);
+  if (filters.group) query.set("group", filters.group);
   query.set("limit", String(filters.limit || 50));
   query.set("offset", String(filters.offset || 0));
   return call<ReviewQueue>(`?${query.toString()}`);

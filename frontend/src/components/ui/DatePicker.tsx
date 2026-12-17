@@ -1,5 +1,7 @@
 "use client";
 import { formatDay } from "@/lib/dates";
+import { todayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 
 import { cn } from "@/lib/utils";
 import { useState, useRef, useEffect } from "react";
@@ -14,6 +16,10 @@ interface DatePickerProps {
   /** "table" (default) is borderless for grid cells; "field" matches Select. */
   variant?: "table" | "field";
   disabled?: boolean;
+  /** "15 Dec", with the year only when it isn't this year (table cells). */
+  short?: boolean;
+  /** The calendar icon before the date (default on). */
+  showIcon?: boolean;
   triggerProps?: HTMLAttributes<HTMLButtonElement> & {
     [key: `data-${string}`]: string;
   };
@@ -42,6 +48,8 @@ export function DatePicker({
   disabled = false,
   triggerProps,
   variant = "table",
+  short = false,
+  showIcon = true,
 }: DatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [dropdownPosition, setDropdownPosition] = useState({
@@ -52,8 +60,10 @@ export function DatePicker({
   const containerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
+  // Today in the user's time zone, so "Today" is their day wherever the browser is.
+  const today = todayIn(useTimeZone());
   // Parse the value into a Date object
-  const selectedDate = value ? new Date(value + "T00:00:00") : new Date();
+  const selectedDate = new Date((value || today) + "T00:00:00");
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
 
@@ -162,7 +172,9 @@ export function DatePicker({
 
   const formatDisplayDate = (dateStr: string) => {
     if (!dateStr) return "";
-    return formatDay(dateStr);
+    return short
+      ? formatDay(dateStr, dateStr.slice(0, 4) !== today.slice(0, 4))
+      : formatDay(dateStr);
   };
 
   const renderCalendar = () => {
@@ -184,9 +196,7 @@ export function DatePicker({
         selectedDate.getFullYear() === viewYear;
 
       const isToday =
-        new Date().getDate() === day &&
-        new Date().getMonth() === viewMonth &&
-        new Date().getFullYear() === viewYear;
+        today === `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
       days.push(
         <button
@@ -229,7 +239,7 @@ export function DatePicker({
         {...triggerRestProps}
         className={triggerClassName}
       >
-        <Calendar className="h-4 w-4 text-dark-5 dark:text-dark-6 mr-3 shrink-0" />
+        {showIcon ? <Calendar className="h-4 w-4 text-dark-5 dark:text-dark-6 mr-3 shrink-0" /> : null}
         <span className="flex-1 font-medium">
           {value ? formatDisplayDate(value) : "Select date"}
         </span>
@@ -288,7 +298,6 @@ export function DatePicker({
             <button
               type="button"
               onClick={() => {
-                const today = formatDateLocal(new Date());
                 onChange(today);
                 setIsOpen(false);
               }}

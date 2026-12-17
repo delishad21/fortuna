@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 import { runInTransaction } from "../reimbursements/links.service";
 import {
   AssistantEntries,
@@ -22,7 +23,7 @@ import type {
   ReviewQueueQuery,
   ReviewReason,
 } from "./entry-review";
-import { REVIEW_REASONS, TRANSACTION_TYPES } from "./entry-review";
+import { NEEDS_YOU_REASONS, REVIEW_REASONS, TRANSACTION_TYPES } from "./entry-review";
 import { storedQuestions } from "./entry-decision";
 import { isPerson, withUserEdits, type UserEditField } from "./resend-guard";
 import { TransactionService } from "./transactions.service";
@@ -65,10 +66,13 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function queueWhere(userId: string, query: ReviewQueueQuery): Prisma.TransactionWhereInput {
+  const needsYou: Prisma.TransactionWhereInput = { reviewReasons: { hasSome: [...NEEDS_YOU_REASONS] } };
   return {
     userId,
-    ...(query.status !== "all" ? { reviewStatus: query.status } : {}),
+    // "all" names every status, so the ledger's reviewed-only rule (lib/ledger-scope.ts) stays off.
+    ...(query.status !== "all" ? { reviewStatus: query.status } : ANY_REVIEW),
     ...(query.reasons?.length ? { reviewReasons: { hasSome: query.reasons } } : {}),
+    ...(query.group === "needs_you" ? { AND: [needsYou] } : query.group === "quick_check" ? { NOT: needsYou } : {}),
     ...(query.entrySource?.length ? { entrySource: { in: query.entrySource } } : {}),
     // An account by statement identifier or by its Account id.
     ...(query.account ? { OR: [{ accountIdentifier: query.account }, { accountId: query.account }] } : {}),
@@ -352,7 +356,7 @@ function withMerchant(metadata: Record<string, unknown>, merchant: string | null
 export const TransactionReview = {
   async queue(userId: string, query: ReviewQueueQuery) {
     const where = queueWhere(userId, query);
-    const [total, rows, grouped] = await Promise.all([
+    const [total, rows, grouped, groups] = await Promise.all([
       prisma.transaction.count({ where }),
       prisma.transaction.findMany({
         where,
@@ -365,8 +369,14 @@ export const TransactionReview = {
         REVIEW_REASONS.map(async (reason) => [
           reason,
           await prisma.transaction.count({
-            where: { ...queueWhere(userId, { ...query, reasons: undefined }), reviewReasons: { has: reason } },
+            where: { ...queueWhere(userId, { ...query, reasons: undefined, group: undefined }), reviewReasons: { has: reason } },
           }),
+        ]),
+      ),
+      Promise.all(
+        (["needs_you", "quick_check"] as const).map(async (group) => [
+          group,
+          await prisma.transaction.count({ where: queueWhere(userId, { ...query, reasons: undefined, group }) }),
         ]),
       ),
     ]);
@@ -405,6 +415,8 @@ export const TransactionReview = {
       limit: query.limit,
       offset: query.offset,
       reasons: Object.fromEntries(grouped) as Record<ReviewReason, number>,
+      /** Entries in each group (Needs you, the rest), with every filter but the group and reasons applied. */
+      groups: Object.fromEntries(groups) as Record<"needs_you" | "quick_check", number>,
       /** Rules the assistant created by itself since the last review, to show with Undo. */
       newRules: await Rules.unacknowledged(userId),
       transactions: rows.map((row) => {
@@ -689,7 +701,7 @@ export const TransactionReview = {
     const fromId = from.accountId;
     const targetId = target.accountId;
     const moved = await runInTransaction(async () => {
-      const count = await prisma.transaction.count({ where: { userId, accountId: fromId } });
+      const count = await prisma.transaction.count({ where: { userId, accountId: fromId, ...ANY_REVIEW } });
       await mergeAccount(prisma, userId, fromId, targetId);
       if (from.accountIdentifier === UNASSIGNED_ACCOUNT) {
         await prisma.transaction.updateMany({
