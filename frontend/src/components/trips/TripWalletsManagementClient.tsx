@@ -3,7 +3,9 @@ import { PAGES } from "@/lib/glossary";
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
+import { formatDayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import {
   getTripEntries,
   getSourceTransactionCandidates,
@@ -103,6 +105,7 @@ export function TripWalletsManagementClient({
   fundings: initialFundings,
   initialSourceCandidates,
 }: TripWalletsManagementClientProps) {
+  const zone = useTimeZone();
   const { setHeaderConfig } = useHeaderConfig();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -901,7 +904,7 @@ export function TripWalletsManagementClient({
                               "Funding"}
                           </div>
                           <div className="mt-1 truncate text-xs text-dark-5 dark:text-dark-6">
-                            {format(new Date(funding.createdAt || Date.now()), "d MMM yyyy")} •{" "}
+                            {formatDayIn(funding.createdAt || Date.now(), zone)} •{" "}
                             {funding.sourceCurrency} {formatCurrencyValue(Number(funding.sourceAmount))}
                             {" → "}
                             {funding.destinationCurrency}{" "}
@@ -953,7 +956,7 @@ export function TripWalletsManagementClient({
                               {entry.label?.trim() || entry.description}
                             </div>
                             <div className="mt-1 truncate text-xs text-dark-5 dark:text-dark-6">
-                              {format(new Date(entry.date), "d MMM yyyy")} • {entry.type}
+                              {formatDay(entry.date)} • {entry.type}
                             </div>
                           </div>
                           <div className="shrink-0 text-right">

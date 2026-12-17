@@ -11,7 +11,8 @@ import {
   Trash2,
   WalletCards,
 } from "lucide-react";
-import { format } from "date-fns";
+import { todayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import { useRouter } from "next/navigation";
 import {
   getFundingCandidates,
@@ -247,12 +248,12 @@ const parseTripEntryLinkage = (
   };
 };
 
-const buildEmptyEntryForm = (baseCurrency: string): TripEntryForm => ({
+const buildEmptyEntryForm = (baseCurrency: string, zone: string): TripEntryForm => ({
   walletId: "__none__",
   type: "spending",
   paidByParticipantId: "",
   counterpartyId: "",
-  date: format(new Date(), "yyyy-MM-dd"),
+  date: todayIn(zone),
   description: "",
   label: "",
   categoryId: "",
@@ -425,6 +426,7 @@ export function TripTransactionsClient({
   allTrips,
   initialParticipants,
 }: TripTransactionsClientProps) {
+  const zone = useTimeZone();
   const { setHeaderConfig } = useHeaderConfig();
   const router = useRouter();
   const sharing = tripSharingOf(trip);
@@ -592,11 +594,11 @@ export function TripTransactionsClient({
     color: getRandomWalletColor(),
   });
   const [manualEntryForm, setManualEntryForm] = useState<TripEntryForm>(() =>
-    buildEmptyEntryForm(trip.baseCurrency),
+    buildEmptyEntryForm(trip.baseCurrency, zone),
   );
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [entryEditForm, setEntryEditForm] = useState<TripEntryForm>(() =>
-    buildEmptyEntryForm(trip.baseCurrency),
+    buildEmptyEntryForm(trip.baseCurrency, zone),
   );
   const [entryEditInitial, setEntryEditInitial] = useState<TripEntryForm | null>(
     null,
@@ -1970,7 +1972,7 @@ export function TripTransactionsClient({
   );
 
   const resetManualEntryForm = () => {
-    setManualEntryForm(buildEmptyEntryForm(trip.baseCurrency));
+    setManualEntryForm(buildEmptyEntryForm(trip.baseCurrency, zone));
   };
 
   const handleCreateManualEntry = async () => {

@@ -2,6 +2,7 @@ import { afterCommit } from "../../lib/database-context";
 import { scheduleMerchantLogos } from "../merchant-logos/scheduler";
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
+import { ALL_ROWS } from "../../lib/ledger-scope";
 import { addCard, createAccount, runInTransaction as runAccountTransaction } from "../accounts/accounts.service";
 import { DuplicateDetector } from "../duplicates/duplicate-detector";
 import { autoCategorizeRows } from "../imports/import-enrichment";
@@ -754,6 +755,14 @@ function entryMetadata(
 
 const money = (value: Prisma.Decimal | null) => (value == null ? null : Number(value));
 
+/** metadata.userEdits as the transactions endpoint sends it: the fields edited by hand and when; null when none. */
+function userEditsOf(value: unknown): { fields: string[]; at: string | null } | null {
+  const edits = record(value);
+  const fields = Array.isArray(edits.fields) ? edits.fields.filter((field): field is string => typeof field === "string") : [];
+  if (!fields.length) return null;
+  return { fields, at: typeof edits.at === "string" ? edits.at : null };
+}
+
 export function publicEntry(transaction: Stored) {
   const metadata = record(transaction.metadata);
   return {
@@ -803,6 +812,8 @@ export function publicEntry(transaction: Stored) {
     decision: record(metadata.classification).assistant ?? null,
     merchant: typeof metadata.merchant === "string" ? metadata.merchant : null,
     transactionType: typeof metadata.transactionType === "string" ? metadata.transactionType : null,
+    /** Fields the user changed by hand ({ fields, at }, as metadata.userEdits on the ledger), so the apps can say "you changed it". */
+    userEdits: userEditsOf(metadata.userEdits),
     /** Open questions for the review; answer them with /review/questions/answer. */
     questions: storedQuestions(transaction.questions),
     /** The messages behind it (metadata.sources): the primary one, and backups merged into it. */
@@ -812,6 +823,10 @@ export function publicEntry(transaction: Stored) {
     reimbursable: reimbursableOf(transaction),
     /** Marked resolved on the Reimbursements tab (a reimbursable or a reimbursement). */
     reimbursementResolvedAt: transaction.reimbursementResolvedAt ?? null,
+    /** The user split it into parts: this is the original, hidden from the ledger; its parts count instead. */
+    ...(transaction.splitAt ? { split: { at: transaction.splitAt } } : {}),
+    /** A part of a split: the original it was split from (its description and amount). */
+    splitFrom: transaction.splitParentId ? { ...record(metadata.splitFrom), id: transaction.splitParentId } : null,
     createdAt: transaction.createdAt,
     updatedAt: transaction.updatedAt,
   };
@@ -828,7 +843,8 @@ async function possibleDuplicates(userId: string, transaction: Stored) {
     metadata: transaction.metadata,
   });
   return matches
-    .filter((match) => match.transaction.id !== transaction.id)
+    // Not itself, nor the row it was split from.
+    .filter((match) => match.transaction.id !== transaction.id && match.transaction.id !== transaction.splitParentId)
     .map((match) => ({
       id: match.transaction.id,
       date: (match.transaction.date as Date).toISOString().slice(0, 10),
@@ -839,6 +855,7 @@ async function possibleDuplicates(userId: string, transaction: Stored) {
       account: match.transaction.accountIdentifier,
       entrySource: match.transaction.entrySource,
       reconciled: match.transaction.reconciled,
+      ...(match.transaction.splitAt ? { split: true } : {}),
       matchScore: match.matchScore,
       matchReasons: match.matchReasons,
     }));
@@ -864,8 +881,9 @@ export async function audit(
   });
 }
 
+/** By id, a split parent too: a message's own entry stays its entry after a split. */
 async function load(userId: string, id: string) {
-  return prisma.transaction.findFirst({ where: { id, userId }, include: { category: true } });
+  return prisma.transaction.findFirst({ where: { ...ALL_ROWS, id, userId }, include: { category: true } });
 }
 
 /**
@@ -878,6 +896,8 @@ export async function findEntry(userId: string, ref: { id?: string; externalId?:
     : await prisma.transaction.findFirst({
         where: {
           userId,
+          // A message's entry, also when it was split since (the hidden original).
+          ...ALL_ROWS,
           OR: [{ externalId: ref.externalId }, { sourceReports: { some: { userId, externalId: ref.externalId } } }],
         },
         include: { category: true },
@@ -1235,6 +1255,17 @@ export const AssistantEntries = {
       (await prisma.transaction.findFirst({ where: { userId, externalId }, select: { id: true, externalId: true } }));
     if (existing) {
       const entry = (await load(userId, existing.id))!;
+      if (entry.splitAt) {
+        // Split into parts: the message's entry is the hidden original. Nothing changes; the parts are the user's.
+        if (report) await prisma.transactionSourceReport.update({ where: { id: report.id }, data: { facts: reportFacts(input) } });
+        return {
+          created: false,
+          status: "unchanged",
+          reason: `${OWNERSHIP_REASONS.split}, so nothing was changed`,
+          transaction: publicEntry(entry),
+          possibleDuplicates: [],
+        };
+      }
       // Reviewed, corrected or edited by hand: the user's, so the message changes nothing they own.
       const owner = entry.entrySource === "assistant" ? ownership(entry) : null;
       const { externalId: _externalId, sourceId: _sourceId, sender: _sender, ...changes } = input;
@@ -1408,6 +1439,8 @@ export const AssistantEntries = {
     const changed = await runInTransaction(async () => {
       const existing = await findEntry(userId, ref);
       assertAssistantEntry(existing);
+      if (existing.splitAt)
+        throw new EntryError(409, "The user split this entry into parts in Fortuna; change the parts, or undo the split there first");
       let dateParts: ReturnType<typeof entryDateParts> | null = null;
       if (input.date !== undefined || input.time !== undefined) {
         const parsed = entryDateParts(input.date ?? existing.date.toISOString().slice(0, 10), input.time);

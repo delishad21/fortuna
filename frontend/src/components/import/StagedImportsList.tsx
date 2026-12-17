@@ -1,5 +1,6 @@
 "use client";
-import { formatDay } from "@/lib/dates";
+import { formatDayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -42,6 +43,7 @@ export function StagedImportsList({
   onUpload?: () => void;
 }) {
   const router = useRouter();
+  const zone = useTimeZone();
   const [removedDraftIds, setRemovedDraftIds] = useState<Set<string>>(
     new Set(),
   );
@@ -230,7 +232,7 @@ export function StagedImportsList({
                       {rows} {rows === 1 ? "transaction" : "transactions"}
                       {d.mode === "trip" ? " · Trip import" : ""}
                       {d.createdAt
-                        ? ` · Staged ${formatDay(new Date(d.createdAt))}`
+                        ? ` · Staged ${formatDayIn(d.createdAt, zone)}`
                         : ""}
                       {d.status === "valid" ? " · Validated" : ""}
                     </p>

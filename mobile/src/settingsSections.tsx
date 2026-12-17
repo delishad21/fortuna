@@ -4,6 +4,8 @@ import Constants from "expo-constants";
 import { useApi, useResource } from "./api";
 import { BRAND, Button, Card, confirm, Group, ListItem, Pill, Screen, Section, Segmented, Txt, useTheme } from "./ui";
 import { ConnectionStatus } from "./connections";
+import { currentTimeZone, useTimeZoneSettings } from "./timezone";
+import { timeZoneLabel } from "../../frontend/shared/timezone";
 import { emailSummary, simplyGoCardsText, simplyGoSummary } from "../../frontend/shared/connections";
 import type { EmailReaderStatus } from "../../frontend/shared/emailReader";
 import type { SimplyGoResult, SimplyGoStatus } from "../../frontend/shared/simplygo";
@@ -68,7 +70,7 @@ export function ConnectionsSettingsScreen({ navigation }: any) {
   return (
     <Screen refreshControl={<RefreshControl refreshing={email.loading || simplygo.loading} onRefresh={() => void Promise.all([email.reload(), simplygo.reload()])} />}>
       {email.data ? (
-        <ConnectionStatus icon="mail-outline" title="Gmail" summary={emailSummary(email.data)} onPress={() => navigation.navigate("Gmail")} />
+        <ConnectionStatus icon="mail-outline" title="Gmail" summary={emailSummary(email.data, new Date(), currentTimeZone())} onPress={() => navigation.navigate("Gmail")} />
       ) : (
         <ListItem icon="mail-outline" title="Gmail" subtitle={email.error || "Loading…"} onPress={() => navigation.navigate("Gmail")} />
       )}
@@ -76,7 +78,7 @@ export function ConnectionsSettingsScreen({ navigation }: any) {
         <ConnectionStatus
           icon="bus-outline"
           title="SimplyGo"
-          summary={simplyGoSummary(sg)}
+          summary={simplyGoSummary(sg, currentTimeZone())}
           rows={sg.enabled && sg.cards.length ? [["Cards", simplyGoCardsText(sg)]] : undefined}
           onPress={() => navigation.navigate("SimplyGo")}
         />
@@ -92,10 +94,11 @@ export function ConnectionsSettingsScreen({ navigation }: any) {
   );
 }
 
-/** Settings › Account: profile, how you use Fortuna, appearance, password, signed-in phones and API tokens. */
+/** Settings › Account: profile, how you use Fortuna, appearance, time zone, password, signed-in phones and API tokens. */
 export function AccountSettingsScreen({ navigation }: any) {
   const { mode, setMode } = useTheme();
   const workflow = useWorkflow();
+  const timeZone = useTimeZoneSettings();
   const user = useResource("getCurrentUser");
   const tokens = useResource("getApiTokens");
   const u = user.data;
@@ -131,6 +134,14 @@ export function AccountSettingsScreen({ navigation }: any) {
       <Section title="Appearance">
         <Segmented values={["system", "light", "dark"]} labels={{ system: "System", light: "Light", dark: "Dark" }} value={mode} onChange={setMode} />
       </Section>
+      <Group>
+        <ListItem
+          icon="time-outline"
+          title="Time zone"
+          subtitle={`${timeZone.preference.useDevice ? "This phone's · " : ""}${timeZoneLabel(timeZone.zone)}`}
+          onPress={() => navigation.navigate("TimeZone")}
+        />
+      </Group>
       <Group>
         <ListItem icon="lock-closed-outline" title="Password" value="Change" onPress={() => navigation.navigate("Password")} />
         <ListItem

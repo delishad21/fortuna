@@ -1,18 +1,22 @@
 /**
  * Dates as both apps show them: "28 Nov 2026" (d MMM yyyy), or "28 Nov"
- * without the year. A "YYYY-MM-DD…" string is read as that calendar day, so
- * the day doesn't shift with the time zone.
+ * without the year. These are calendar days (transaction, statement and trip
+ * dates, stored as midnight UTC): a "YYYY-MM-DD…" string is read as that day
+ * and a Date by its UTC day, so the day is the same on the server, in every
+ * browser and on the phone. For a moment in time (when something was
+ * staged, synced or expires) use formatDayIn in timezone.ts with the user's
+ * zone.
  */
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const parts = (value: string | Date): [number, number, number] | null => {
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : [value.getFullYear(), value.getMonth(), value.getDate()];
+    return Number.isNaN(value.getTime()) ? null : [value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()];
   }
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (m) return [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : [d.getFullYear(), d.getMonth(), d.getDate()];
+  return Number.isNaN(d.getTime()) ? null : [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()];
 };
 
 /** "28 Nov 2026", or "28 Nov" with withYear false; "" for nothing, and the text itself when it isn't a date. */

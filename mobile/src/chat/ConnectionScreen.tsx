@@ -1,3 +1,5 @@
+import { formatTimeIn } from "../../../frontend/shared/timezone";
+import { currentTimeZone } from "../timezone";
 import React, { useEffect, useState } from "react";
 import { Linking, View } from "react-native";
 import { Button, Card, Choice, Input, Screen, Txt } from "../ui";
@@ -316,7 +318,7 @@ export function AIConnectionScreen() {
                 />
                 <Txt muted>
                   {login.status} · expires{" "}
-                  {new Date(login.expiresAt).toLocaleTimeString()}
+                  {formatTimeIn(login.expiresAt, currentTimeZone())}
                 </Txt>
               </View>
             )}

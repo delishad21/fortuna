@@ -40,7 +40,3 @@ export const TAB_ORDER: Record<WorkflowMode, string[]> = {
   daily: ["Home", "Transactions", "Chat", "Import", "Trips"],
   statements: ["Home", "Transactions", "Import", "Trips", "Chat"],
 };
-
-/** Calendar date on this device as YYYY-MM-DD, sent as `today` so "today" is the user's day. */
-export const localToday = (now = new Date()) =>
-  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;

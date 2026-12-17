@@ -13,6 +13,8 @@ import {
   Empty,
   Field,
   fmtDate,
+  fmtWhen,
+  fmtWhenTime,
   Form,
   Group,
   Heading,
@@ -24,6 +26,7 @@ import {
   Pill,
   Screen,
   Section,
+  SearchBar,
   Choice,
   Segmented,
   Sheet,
@@ -38,6 +41,8 @@ import { CATEGORY_ICONS, categoryIconKey, categoryIonicon } from "../../frontend
 import { FILL_INK, solidFill } from "../../frontend/shared/tint";
 import { WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
 import { useWorkflow } from "./workflow";
+import { useTimeZoneSettings } from "./timezone";
+import { matchesTimeZone, timeZoneLabel, timeZoneOptions } from "../../frontend/shared/timezone";
 import {
   API_TOKEN_SCOPES,
   DEFAULT_HERMES_SCOPES,
@@ -140,6 +145,74 @@ export function WorkflowScreen() {
   return (
     <Screen>
       <WorkflowChoice />
+    </Screen>
+  );
+}
+const ZONES_SHOWN = 80;
+/** Settings › Account › Time zone: Singapore unless changed, or follow the phone. */
+export function TimeZoneScreen() {
+  const { colors } = useTheme();
+  const { zone, preference, update } = useTimeZoneSettings();
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+  const options = React.useMemo(() => timeZoneOptions(), []);
+  const matches = options.filter((option) => matchesTimeZone(option, query));
+  const save = (input: { timezone?: string; useDevice?: boolean }) => {
+    setSaving(true);
+    void update(input)
+      .then(() => toast("Saved"))
+      .catch(notice)
+      .finally(() => setSaving(false));
+  };
+  return (
+    <Screen>
+      <Section hint="When your day starts, and the dates and times shown for imports, syncs and sign-ins.">
+        <Card>
+          <View style={styles.between}>
+            <View style={{ flex: 1 }}>
+              <Txt>Use device time zone</Txt>
+              <Txt muted size={12}>
+                Follow this phone&apos;s time zone instead.
+              </Txt>
+            </View>
+            <Switch
+              accessibilityLabel="Use device time zone"
+              value={preference.useDevice}
+              disabled={saving}
+              onValueChange={(next) => save({ useDevice: next })}
+            />
+          </View>
+        </Card>
+        <Group>
+          <ListItem icon="time-outline" title={timeZoneLabel(zone)} subtitle={`Now ${fmtWhenTime(new Date())}`} />
+        </Group>
+      </Section>
+      {!preference.useDevice && (
+        <Section title="Choose a time zone">
+          <SearchBar value={query} onChangeText={setQuery} placeholder="Search city or GMT+8" label="Search time zones" />
+          <Group>
+            {matches.slice(0, ZONES_SHOWN).map((option) => (
+              <ListItem
+                key={option.value}
+                title={option.label}
+                disabled={saving}
+                chevron={false}
+                right={option.value === zone ? <Ionicons name="checkmark" size={20} color={colors.purple} /> : undefined}
+                onPress={() => option.value !== zone && save({ timezone: option.value })}
+              />
+            ))}
+          </Group>
+          {matches.length > ZONES_SHOWN ? (
+            <Txt muted size={12}>
+              {`${matches.length - ZONES_SHOWN} more: search to find them.`}
+            </Txt>
+          ) : !matches.length ? (
+            <Txt muted size={12}>
+              No time zone matches.
+            </Txt>
+          ) : null}
+        </Section>
+      )}
     </Screen>
   );
 }
@@ -314,7 +387,7 @@ export function PhonesScreen() {
                 key={t.id}
                 icon="phone-portrait-outline"
                 title={t.name}
-                subtitle={`Last used ${t.lastUsedAt ? fmtDate(t.lastUsedAt) : "never"} · ${t.expiresAt ? `expires ${fmtDate(t.expiresAt)}` : "no expiry"}`}
+                subtitle={`Last used ${t.lastUsedAt ? fmtWhen(t.lastUsedAt) : "never"} · ${t.expiresAt ? `expires ${fmtWhen(t.expiresAt)}` : "no expiry"}`}
                 right={
                   <ActionMenu
                     title={t.name}
@@ -359,7 +432,7 @@ export function TokensScreen() {
       icon="key-outline"
       tone={tokenStatus(t) === "Active" ? "purple" : "neutral"}
       title={t.name}
-      subtitle={`${tokenStatus(t) === "Active" ? "" : `${tokenStatus(t)} · `}Last used ${t.lastUsedAt ? fmtDate(t.lastUsedAt) : "never"} · ${t.expiresAt ? `expires ${fmtDate(t.expiresAt)}` : "no expiry"}\n${scopeSummary(t.scopes)}`}
+      subtitle={`${tokenStatus(t) === "Active" ? "" : `${tokenStatus(t)} · `}Last used ${t.lastUsedAt ? fmtWhen(t.lastUsedAt) : "never"} · ${t.expiresAt ? `expires ${fmtWhen(t.expiresAt)}` : "no expiry"}\n${scopeSummary(t.scopes)}`}
       right={
         tokenStatus(t) === "Active" ? (
           <ActionMenu

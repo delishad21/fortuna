@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { Loader2 } from "lucide-react";
 import type {
   TripBalances,
@@ -204,7 +204,7 @@ export function TripSettleModal({
                   onChange={setSelectedSettlementId}
                   options={settlements.map((entry) => ({
                     value: entry.id,
-                    label: `${format(new Date(entry.date), "d MMM yyyy")} · ${titleOf(entry)} · ${formatAmount(entry.localAmount, entry.localCurrency)}`,
+                    label: `${formatDay(entry.date)} · ${titleOf(entry)} · ${formatAmount(entry.localAmount, entry.localCurrency)}`,
                   }))}
                   className="w-full"
                   buttonClassName="w-full"
@@ -256,7 +256,7 @@ export function TripSettleModal({
                           {titleOf(iou)}
                         </div>
                         <div className="text-xs text-dark-5 dark:text-dark-6">
-                          {format(new Date(iou.date), "d MMM yyyy")} · Still owed{" "}
+                          {formatDay(iou.date)} · Still owed{" "}
                           {formatAmount(stillOwed, iou.localCurrency)} of{" "}
                           {formatAmount(iou.localAmount, iou.localCurrency)}
                         </div>

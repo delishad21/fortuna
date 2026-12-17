@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import type { TripBalances } from "@/app/actions/tripSharing";
 import { changeTripCosts } from "@/lib/tripSharingMutations";
 import { Button } from "@/components/ui/Button";
@@ -169,7 +169,7 @@ export function TripSplitModal({
                 onChange={setSelectedId}
                 options={balances.expenses.map((row) => ({
                   value: row.id,
-                  label: `${format(new Date(row.date), "d MMM")} · ${row.description} · ${formatAmount(row.local, row.currency)}`,
+                  label: `${formatDay(row.date, false)} · ${row.description} · ${formatAmount(row.local, row.currency)}`,
                 }))}
                 className="w-full"
                 buttonClassName="w-full"

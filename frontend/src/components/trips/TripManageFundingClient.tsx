@@ -1,4 +1,7 @@
 "use client";
+import { formatDay } from "@/lib/dates";
+import { formatDayIn, todayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import { PAGES } from "@/lib/glossary";
 
 import { formatTripDay } from "@/lib/tripDates";
@@ -14,7 +17,6 @@ import {
   Wallet as WalletGlyph,
   WalletCards,
 } from "lucide-react";
-import { format } from "date-fns";
 import Link from "next/link";
 import { parseFile } from "@/app/actions/parser";
 import {
@@ -167,6 +169,7 @@ export function TripManageFundingClient({
   viewMode = "manage",
 }: TripManageFundingClientProps) {
   const { setHeaderConfig } = useHeaderConfig();
+  const zone = useTimeZone();
 
   const [fundings, setFundings] = useState(initialFundings);
   const [wallets, setWallets] = useState(initialWallets);
@@ -333,7 +336,7 @@ export function TripManageFundingClient({
   const [manualEntryForm, setManualEntryForm] = useState({
     walletId: "__none__",
     type: "spending" as "spending" | "reimbursement",
-    date: format(new Date(), "yyyy-MM-dd"),
+    date: todayIn(zone),
     description: "",
     label: "",
     categoryId: "",
@@ -1673,7 +1676,7 @@ export function TripManageFundingClient({
     setManualEntryForm({
       walletId: "__none__",
       type: "spending",
-      date: format(new Date(), "yyyy-MM-dd"),
+      date: todayIn(zone),
       description: "",
       label: "",
       categoryId: "",
@@ -2185,12 +2188,9 @@ export function TripManageFundingClient({
                           </div>
                           <div className="mt-1 text-dark-5 dark:text-dark-6 truncate">
                             {(item.createdAt
-                              ? format(new Date(item.createdAt), "d MMM yyyy")
+                              ? formatDayIn(item.createdAt, zone)
                               : item.bankTransaction?.date
-                                ? format(
-                                    new Date(item.bankTransaction.date),
-                                    "d MMM yyyy",
-                                  )
+                                ? formatDay(item.bankTransaction.date)
                                 : "-") + " • "}
                             {item.destinationCurrency}
                           </div>
@@ -2681,7 +2681,7 @@ export function TripManageFundingClient({
                           </div>
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <p className="text-[11px] text-dark-5 dark:text-dark-6">
-                              {format(new Date(displayDate), "d MMM yyyy")}
+                              {item.createdAt ? formatDayIn(item.createdAt, zone) : formatDay(displayDate)}
                             </p>
                             <p className="truncate text-[11px] text-dark-5 dark:text-dark-6">
                               {item.wallet?.name || "No wallet"}
@@ -2993,10 +2993,7 @@ export function TripManageFundingClient({
                       </p>
                       <p className="text-sm font-medium text-dark dark:text-white">
                         {suggestedReviewCandidate
-                          ? `${format(
-                              new Date(suggestedReviewCandidate.date),
-                              "d MMM yyyy",
-                            )} • ${formatCurrencyValue(
+                          ? `${formatDay(suggestedReviewCandidate.date)} • ${formatCurrencyValue(
                               Number(
                                 suggestedReviewCandidate.amountOut ??
                                   suggestedReviewCandidate.amountIn ??

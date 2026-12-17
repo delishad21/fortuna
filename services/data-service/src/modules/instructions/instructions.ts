@@ -93,7 +93,7 @@ export interface StoredInstruction {
 
 export const dayOf = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
 
-/** Served to agents: enabled, and lasting or not past its end date (in Fortuna's timezone). */
+/** Served to agents: enabled, and lasting or not past its end date (in the user's time zone; Singapore by default). */
 export function isActive(instruction: Pick<StoredInstruction, "enabled" | "kind" | "endsOn">, today = todayKey()) {
   if (!instruction.enabled) return false;
   if (instruction.kind !== "one_off") return true;

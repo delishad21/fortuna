@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
+import { todayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import type { Wallet } from "@/app/actions/trips";
 import type { TripBalances, TripPersonBalance } from "@/app/actions/tripSharing";
 import { changeTripCosts } from "@/lib/tripSharingMutations";
@@ -53,10 +55,11 @@ export function TripPersonSettleModal({
   repayments,
   onSaved,
 }: TripPersonSettleModalProps) {
+  const zone = useTimeZone();
   const [method, setMethod] = useState(NO_WALLET);
   const [amount, setAmount] = useState("");
   const [rate, setRate] = useState("");
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [date, setDate] = useState(todayIn(zone));
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -74,7 +77,7 @@ export function TripPersonSettleModal({
     setAmount("");
     setRate("");
     setError("");
-    setDate(format(new Date(), "yyyy-MM-dd"));
+    setDate(todayIn(zone));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, person?.participantId, entryId]);
 
@@ -96,7 +99,7 @@ export function TripPersonSettleModal({
       ? repayments.map((row) => ({
           value: BANK + row.id,
           label: `Bank: ${row.description} · ${formatAmount(row.base, baseCurrency)}`,
-          description: format(new Date(row.date), "d MMM yyyy"),
+          description: formatDay(row.date),
         }))
       : []),
     ...wallets.map((row) => ({

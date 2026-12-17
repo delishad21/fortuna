@@ -6,7 +6,9 @@ test("formats a day as d MMM yyyy from the calendar day", () => {
   assert.equal(formatDay("2026-11-28"), "28 Nov 2026");
   assert.equal(formatDay("2026-12-06T23:30:00.000Z"), "6 Dec 2026");
   assert.equal(formatDay("2026-12-06", false), "6 Dec");
-  assert.equal(formatDay(new Date(2026, 0, 3)), "3 Jan 2026");
+  assert.equal(formatDay(new Date(Date.UTC(2026, 0, 3))), "3 Jan 2026");
+  // A Date is read by its UTC day, whatever zone this runs in.
+  assert.equal(formatDay(new Date("2026-12-16T23:30:00.000Z")), "16 Dec 2026");
   assert.equal(formatDay(null), "");
   assert.equal(formatDay("soon"), "soon");
 });

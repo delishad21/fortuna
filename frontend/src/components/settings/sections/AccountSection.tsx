@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { ChangePasswordModal } from "@/components/settings/ChangePasswordModal";
 import { WorkflowPanel } from "@/components/settings/WorkflowPanel";
+import { TimeZoneCard } from "@/components/settings/TimeZoneCard";
 import { useNoticeModal } from "@/components/settings/useNoticeModal";
 import { changePassword, updateUserProfile, type UserProfile } from "@/app/actions/user";
 import { useThemeStore } from "@/lib/stores/themeStore";
@@ -118,7 +119,7 @@ function AppearanceCard() {
   );
 }
 
-/** Settings › Account: profile, how Fortuna is used, appearance, password, signed-in phones and API tokens. */
+/** Settings › Account: profile, how Fortuna is used, appearance, time zone, password, signed-in phones and API tokens. */
 export function AccountSection({
   user,
   initialWorkflow = null,
@@ -162,6 +163,8 @@ export function AccountSection({
       <WorkflowPanel initial={initialWorkflow} />
 
       <AppearanceCard />
+
+      <TimeZoneCard />
 
       <Card className="flex items-center justify-between gap-4 p-4">
         <h3 className="text-sm font-semibold text-dark dark:text-white">Password</h3>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { Mail } from "lucide-react";
 import type { TripInvitation } from "@/app/actions/tripSharing";
 import {
@@ -15,7 +15,8 @@ interface TripInvitationsPanelProps {
   initialInvitations: TripInvitation[];
 }
 
-const formatDate = (value: string) => format(new Date(value), "d MMM yyyy");
+/** A trip's first or last day (a calendar day). */
+const formatDate = (value: string) => formatDay(value);
 
 /** Pending invitations to other people's trips. Accepting opens your copy of the trip. */
 export function TripInvitationsPanel({ initialInvitations }: TripInvitationsPanelProps) {

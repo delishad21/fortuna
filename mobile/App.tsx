@@ -25,6 +25,7 @@ import { Montserrat_800ExtraBold } from "@expo-google-fonts/montserrat/800ExtraB
 import { DMMono_400Regular } from "@expo-google-fonts/dm-mono/400Regular";
 import { ApiProvider, useApi, useResource, normalizeServer } from "./src/api";
 import { WorkflowProvider, useWorkflow } from "./src/workflow";
+import { TimeZoneProvider } from "./src/timezone";
 import { ReviewScreen } from "./src/review";
 import { BRAND, Button, Form, styles, ThemeProvider, Txt, useTheme } from "./src/ui";
 import { HomeScreen, AnalyticsScreen } from "./src/home";
@@ -68,6 +69,7 @@ import {
   ProfileScreen,
   PasswordScreen,
   WorkflowScreen,
+  TimeZoneScreen,
   ManageEditorScreen,
   TokensScreen,
   PhonesScreen,
@@ -82,6 +84,7 @@ import {
 import { CategoriesScreen, CategoryScreen } from "./src/categories";
 import { TransactionStylesGallery } from "./src/dev/transactionStyles";
 import { TransactionStylesRound2Gallery } from "./src/dev/transactionStylesRound2";
+import { AccountCardsGallery } from "./src/dev/accountCards";
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 const TAB_TITLES: Record<string, string> = {
@@ -302,6 +305,7 @@ const SCREENS: Record<string, [React.ComponentType<any>, string]> = {
   Profile: [ProfileScreen, "Profile"],
   Password: [PasswordScreen, "Password"],
   Workflow: [WorkflowScreen, "How you use Fortuna"],
+  TimeZone: [TimeZoneScreen, "Time zone"],
   Account: [AccountScreen, "Account"],
   SimplyGo: [SimplyGoScreen, "SimplyGo"],
   Instructions: [InstructionsScreen, "Instructions"],
@@ -374,6 +378,23 @@ export default function App() {
   });
   if (!loaded && !error)
     return <ActivityIndicator style={{ flex: 1 }} color={BRAND} />;
+  // Mockups of the Home tab's account cards on the signed-in user's month (sign in at / first).
+  if (__DEV__ && Platform.OS === "web" && window.location.pathname === "/dev/account-cards") {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <ApiProvider>
+            <AccountCardsGallery
+              variant={Number(params.get("variant") ?? 1)}
+              dark={params.get("theme") === "dark"}
+              foldSimplyGo={params.get("simplygo") === "fold"}
+            />
+          </ApiProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    );
+  }
   // Round 2 of the transaction-row mockups: category stripe, the account shown another way.
   if (__DEV__ && Platform.OS === "web" && window.location.pathname === "/dev/transaction-styles-2") {
     const params = new URLSearchParams(window.location.search);
@@ -405,7 +426,9 @@ export default function App() {
       <ThemeProvider>
         <ApiProvider>
           <WorkflowProvider>
-            <Navigation />
+            <TimeZoneProvider>
+              <Navigation />
+            </TimeZoneProvider>
           </WorkflowProvider>
         </ApiProvider>
       </ThemeProvider>

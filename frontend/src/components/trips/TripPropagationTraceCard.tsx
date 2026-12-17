@@ -1,4 +1,6 @@
 "use client";
+import { formatDateTimeIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 
 import { useMemo, useState } from "react";
 import type { TripPropagationTrace } from "@/app/actions/trips";
@@ -18,6 +20,7 @@ export function TripPropagationTraceCard({
   trace,
   className,
 }: TripPropagationTraceCardProps) {
+  const zone = useTimeZone();
   const traces = useMemo(() => {
     if (!trace) return [];
     return Array.isArray(trace) ? trace : [trace];
@@ -70,7 +73,7 @@ export function TripPropagationTraceCard({
                 className="rounded-lg border border-stroke p-3 dark:border-dark-3"
               >
                 <div className="text-xs text-dark-5 dark:text-dark-6">
-                  Run {traceIndex + 1} • {new Date(item.startedAt).toLocaleString()} • Steps:{" "}
+                  Run {traceIndex + 1} • {formatDateTimeIn(item.startedAt, zone)} • Steps:{" "}
                   {item.steps.length}
                 </div>
                 <div className="mt-2 space-y-2">

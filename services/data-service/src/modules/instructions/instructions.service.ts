@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { todayKey } from "../analytics/month-to-date";
+import { isTimeZone } from "../../lib/user-timezone";
 import {
   INSTRUCTION_LIMIT,
   InstructionInputSchema,
@@ -86,9 +87,15 @@ const asDate = (day: string | null | undefined) => (day ? new Date(`${day}T00:00
 export class InstructionService {
   constructor(private db: PrismaClient) {}
 
+  /** Today in the user's time zone: an instruction lasts to the end of its last day there. */
+  private async today(userId: string) {
+    const settings = await this.db.userSettings.findUnique({ where: { userId }, select: { timezone: true } });
+    return todayKey(new Date(), isTimeZone(settings?.timezone) ? settings.timezone : undefined);
+  }
+
   /** Every instruction, newest first; status "active" keeps only what agents are served. */
   async list(userId: string, options: { status?: "active" | "all"; entry?: EntryQuery } = {}) {
-    const today = todayKey();
+    const today = await this.today(userId);
     const rows = await this.db.classificationInstruction.findMany({
       where: { userId, ...(options.status === "active" || options.entry ? { enabled: true } : {}) },
       include,
@@ -109,6 +116,7 @@ export class InstructionService {
 
   async create(userId: string, raw: unknown, author: InstructionAuthor, actor?: InstructionActor) {
     const input = InstructionInputSchema.parse(raw);
+    const today = await this.today(userId);
     // Agents write side by side; the lock keeps two of them from passing the limit.
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
@@ -131,13 +139,14 @@ export class InstructionService {
         include,
       });
       await this.audit(tx, userId, actor, "create_instruction", row.id, undefined, snapshot(row));
-      return publicInstruction(row);
+      return publicInstruction(row, today);
     });
   }
 
   /** Edits, disables or re-enables one. The author stays who wrote it. */
   async update(userId: string, id: string, raw: unknown, actor?: InstructionActor) {
     const patch = InstructionUpdateSchema.parse(raw);
+    const today = await this.today(userId);
     return this.db.$transaction(async (tx) => {
       const before = await this.get(userId, id, tx);
       const kind = patch.kind ?? before.kind;
@@ -159,7 +168,7 @@ export class InstructionService {
         include,
       });
       await this.audit(tx, userId, actor, "update_instruction", row.id, snapshot(before), snapshot(row));
-      return publicInstruction(row);
+      return publicInstruction(row, today);
     });
   }
 
@@ -169,7 +178,7 @@ export class InstructionService {
    */
   async applicable(userId: string, entries: EntryQuery[]) {
     if (!entries.length) return { instructions: [] as PublicInstruction[], idsByEntry: [] as string[][] };
-    const today = todayKey();
+    const today = await this.today(userId);
     const rows = (
       await this.db.classificationInstruction.findMany({
         where: { userId, enabled: true },
