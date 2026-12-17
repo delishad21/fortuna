@@ -13,9 +13,15 @@ import { formatDay } from "./dates";
 
 export const DEFAULT_TIME_ZONE = "Asia/Singapore";
 
-/** What Settings stores: the chosen zone, and whether to follow the device instead. */
+/**
+ * What Settings stores: the chosen zone, and whether to follow the device
+ * instead. Following the device never saves its zone: each browser or phone
+ * shows its own, so two devices in different zones don't overwrite each
+ * other. The saved zone changes only when the user picks one, and server work
+ * with no device behind it (scheduled jobs, notifications) uses it.
+ */
 export interface TimeZonePreference {
-  /** IANA name, e.g. "Asia/Singapore". With useDevice on, the device's zone when last seen. */
+  /** IANA name, e.g. "Asia/Singapore": the zone last picked by hand. */
   timezone: string;
   /** Follow the browser or phone's zone instead of the chosen one. */
   useDevice: boolean;
@@ -62,6 +68,44 @@ export function deviceTimeZone(): string {
   } catch {
     return DEFAULT_TIME_ZONE;
   }
+}
+
+/**
+ * How a device tells the server its zone when following it: the browser in a
+ * cookie (so the server's render matches the page), the phone in a header on
+ * each request. Neither is saved.
+ */
+export const DEVICE_TIME_ZONE_COOKIE = "fortuna_device_tz";
+export const DEVICE_TIME_ZONE_HEADER = "x-fortuna-time-zone";
+
+/**
+ * The zone a request is answered in: the zone the device sent when following
+ * it, else the saved one. Unlike effectiveTimeZone it never reads the
+ * runtime's own zone, which on the server is the host's.
+ */
+export function requestTimeZone(
+  preference: Partial<TimeZonePreference> | null | undefined,
+  device: string | null | undefined,
+): string {
+  return effectiveTimeZone(preference, preference?.useDevice && isTimeZone(device) ? device : "");
+}
+
+/**
+ * What a change from Settings saves: a zone only when it is picked by hand,
+ * and the switch as set. A zone sent with useDevice: true (older app builds
+ * sent the device's) is ignored, so following the device never overwrites
+ * the saved zone. Throws on a zone this runtime doesn't know.
+ */
+export function timeZoneSettingsChange(input: { timezone?: unknown; useDevice?: unknown }): {
+  timezone?: string;
+  useDeviceTimezone?: boolean;
+} {
+  const picked = input.useDevice === true ? undefined : input.timezone;
+  if (picked !== undefined && !isTimeZone(picked)) throw new Error("Choose a time zone from the list");
+  return {
+    ...(picked !== undefined ? { timezone: picked } : {}),
+    ...(typeof input.useDevice === "boolean" ? { useDeviceTimezone: input.useDevice } : {}),
+  };
 }
 
 /** The zone to show dates in: the device's when following it, else the chosen one (Singapore by default). */

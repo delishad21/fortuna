@@ -2,10 +2,11 @@ import prisma from "./prisma";
 import { DEFAULT_TIME_ZONE, resolveToday } from "../modules/analytics/month-to-date";
 
 /**
- * The user's time zone (Settings › Account › Time zone): where their "today",
- * "this week" and "the month so far" start. An IANA name, Singapore by
- * default. With "Use device time zone" on, the apps keep it set to the
- * device's zone, so the server always has a concrete one.
+ * The user's saved time zone (Settings › Account › Time zone): where their
+ * "today", "this week" and "the month so far" start when no device says
+ * otherwise. An IANA name, Singapore by default. With "Use device time zone"
+ * on, each app works out today in its own zone and sends it as `today`; the
+ * saved zone is the one picked by hand, for work with no device behind it.
  */
 
 /** Whether the text is an IANA zone Node knows. */

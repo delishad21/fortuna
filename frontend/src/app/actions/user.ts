@@ -4,7 +4,14 @@ import { auth } from "@/lib/actionAuth";
 import { prisma } from "@/lib/db/client";
 import { compare, hash } from "bcryptjs";
 import { effectiveWorkflowMode, isWorkflowMode, type WorkflowMode } from "@/lib/workflow";
-import { cleanTimeZonePreference, DEFAULT_TIME_ZONE_PREFERENCE, isTimeZone, type TimeZonePreference } from "@/lib/timezone";
+import {
+  cleanTimeZonePreference,
+  DEFAULT_TIME_ZONE_PREFERENCE,
+  requestTimeZone,
+  timeZoneSettingsChange,
+  type TimeZonePreference,
+} from "@/lib/timezone";
+import { deviceTimeZoneOfRequest } from "@/lib/requestTimeZone";
 
 export interface UserProfile {
   id: string;
@@ -274,9 +281,9 @@ export async function setWorkflowMode(mode: WorkflowMode): Promise<{ mode: Workf
 }
 
 /**
- * The time zone dates and "today" are shown in (Settings › Account): the
- * chosen zone, Singapore by default, or the device's own with useDevice on.
- * Signed out, Singapore.
+ * The time zone setting (Settings › Account): the zone picked by hand,
+ * Singapore by default, and whether to follow the device instead. Signed
+ * out, Singapore.
  */
 export async function getTimeZonePreference(): Promise<TimeZonePreference> {
   const session = await auth();
@@ -289,18 +296,24 @@ export async function getTimeZonePreference(): Promise<TimeZonePreference> {
 }
 
 /**
- * Chooses a zone or turns "Use device time zone" on or off. With it on, the
- * apps send the device's zone, kept as the zone so the server's "today"
- * follows the device too.
+ * The zone this request shows dates and "today" in: the device's own (sent
+ * by the browser's cookie or the phone's header) while following the device,
+ * else the saved zone.
+ */
+export async function getRequestTimeZone(): Promise<string> {
+  return requestTimeZone(await getTimeZonePreference(), await deviceTimeZoneOfRequest());
+}
+
+/**
+ * Picks a zone by hand or turns "Use device time zone" on or off. The saved
+ * zone changes only on a pick: following the device never saves its zone, so
+ * devices in different zones don't overwrite each other. Older app builds
+ * sent the device's zone along with useDevice: true; that zone is ignored.
  */
 export async function setTimeZonePreference(input: { timezone?: string; useDevice?: boolean }): Promise<TimeZonePreference> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
-  if (input.timezone !== undefined && !isTimeZone(input.timezone)) throw new Error("Choose a time zone from the list");
-  const data = {
-    ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
-    ...(typeof input.useDevice === "boolean" ? { useDeviceTimezone: input.useDevice } : {}),
-  };
+  const data = timeZoneSettingsChange(input);
   const settings = await prisma.userSettings.upsert({
     where: { userId: session.user.id },
     create: { userId: session.user.id, ...data },

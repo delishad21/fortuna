@@ -486,7 +486,7 @@ analyticsRouter.get("/dashboard", async (req: Request, res: Response) => {
 
     const timeframeDays = Math.max(Number(timeframe || 30), 1);
     // The last N calendar days to today in the user's time zone (dates are midnight UTC).
-    const today = await userToday(userId as string);
+    const today = await userToday(userId as string, req.query.today);
     const endDate = new Date(`${today}T23:59:59.999Z`);
     const startDate = dayDate(shiftDayKey(today, -(timeframeDays - 1)));
 

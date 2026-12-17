@@ -129,7 +129,7 @@ export function TimeZoneCard() {
       <div className="flex items-center justify-between gap-4 border-t border-stroke pt-4 dark:border-dark-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-dark dark:text-white">Use device time zone</p>
-          <p className="text-xs text-dark-5 dark:text-dark-6">Follow this browser or phone&apos;s time zone instead.</p>
+          <p className="text-xs text-dark-5 dark:text-dark-6">Follow this browser or phone&apos;s time zone instead. Each device keeps its own.</p>
         </div>
         <SettingSwitch
           checked={preference.useDevice}

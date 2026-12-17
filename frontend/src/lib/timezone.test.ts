@@ -11,6 +11,8 @@ import {
   isTimeZone,
   matchesTimeZone,
   offsetLabel,
+  requestTimeZone,
+  timeZoneSettingsChange,
   timeZoneLabel,
   timeZoneOptions,
   todayIn,
@@ -72,6 +74,34 @@ test("the zone used: the chosen one, Singapore by default, or the device's when 
   assert.equal(isTimeZone("Asia/Singapore"), true);
   assert.equal(isTimeZone("Asia/Nowhere"), false);
   assert.equal(isTimeZone(""), false);
+});
+
+test("following the device: each request uses the zone its device sent, the saved one otherwise", () => {
+  const following = { timezone: "Asia/Singapore", useDevice: true };
+  // Two devices following their own zone see their own "today" at the same moment.
+  assert.equal(requestTimeZone(following, "Europe/London"), "Europe/London");
+  assert.equal(requestTimeZone(following, "America/New_York"), "America/New_York");
+  assert.equal(todayIn(requestTimeZone(following, "Asia/Singapore"), new Date(lateUtc)), "2026-12-17");
+  assert.equal(todayIn(requestTimeZone(following, "America/New_York"), new Date(lateUtc)), "2026-12-16");
+  // No device behind the request (a scheduled job) or an unknown zone: the saved zone, never the host's.
+  assert.equal(requestTimeZone(following, null), "Asia/Singapore");
+  assert.equal(requestTimeZone(following, "Nowhere/Else"), "Asia/Singapore");
+  // Not following: the device's zone is ignored.
+  assert.equal(requestTimeZone({ timezone: "America/New_York", useDevice: false }, "Europe/London"), "America/New_York");
+  assert.equal(requestTimeZone(null, "Europe/London"), "Asia/Singapore");
+});
+
+test("only a zone picked by hand is saved; following the device never overwrites it", () => {
+  assert.deepEqual(timeZoneSettingsChange({ timezone: "Europe/London" }), { timezone: "Europe/London" });
+  assert.deepEqual(timeZoneSettingsChange({ useDevice: true }), { useDeviceTimezone: true });
+  assert.deepEqual(timeZoneSettingsChange({ useDevice: false }), { useDeviceTimezone: false });
+  // Older builds sent the device's zone with the switch on; it isn't kept.
+  assert.deepEqual(timeZoneSettingsChange({ timezone: "America/New_York", useDevice: true }), { useDeviceTimezone: true });
+  assert.deepEqual(timeZoneSettingsChange({ timezone: "Europe/London", useDevice: false }), {
+    timezone: "Europe/London",
+    useDeviceTimezone: false,
+  });
+  assert.throws(() => timeZoneSettingsChange({ timezone: "Nowhere/Else" }), /Choose a time zone/);
 });
 
 test("the picker lists zones with their offset and finds them by city or offset", () => {

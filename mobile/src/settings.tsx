@@ -172,7 +172,7 @@ export function TimeZoneScreen() {
             <View style={{ flex: 1 }}>
               <Txt>Use device time zone</Txt>
               <Txt muted size={12}>
-                Follow this phone&apos;s time zone instead.
+                Follow this phone&apos;s time zone instead. Each device keeps its own.
               </Txt>
             </View>
             <Switch

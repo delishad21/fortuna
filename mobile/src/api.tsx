@@ -9,6 +9,7 @@ import React, {
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { useFocusEffect } from "@react-navigation/native";
+import { DEVICE_TIME_ZONE_HEADER, deviceTimeZone } from "../../frontend/shared/timezone";
 
 export type Session = { token: string; server: string; expiresAt: string };
 export type RecordData = Record<string, any>;
@@ -118,6 +119,8 @@ export function ApiProvider({ children }: { children: React.ReactNode }) {
           headers: {
             ...init.headers,
             Authorization: `Bearer ${session.token}`,
+            // Used only while following the phone's zone; never saved (timezone.tsx).
+            [DEVICE_TIME_ZONE_HEADER]: deviceTimeZone(),
           },
         });
       } catch (error: any) {

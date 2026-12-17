@@ -1,6 +1,8 @@
 "use server";
 
 import { auth } from "@/lib/actionAuth";
+import { getRequestTimeZone } from "@/app/actions/user";
+import { todayIn } from "@/lib/timezone";
 
 const DATA_SERVICE_URL =
   process.env.DATA_SERVICE_URL || "http://localhost:4001";
@@ -33,9 +35,15 @@ const queryString = (params: Record<string, string | undefined>) => {
   return query.toString() ? `?${query.toString()}` : "";
 };
 
-/** `today` is the caller's calendar date (YYYY-MM-DD); it defaults to today in Singapore. */
+/**
+ * The caller's calendar date (YYYY-MM-DD) as given, else today in the zone of
+ * the device behind the request when following it, or the saved zone.
+ */
+const todayOrRequest = async (today?: string) => today || todayIn(await getRequestTimeZone());
+
+/** `today` is the caller's calendar date (YYYY-MM-DD); see todayOrRequest. */
 export async function getDashboardOverview(month?: string, today?: string) {
-  return fetchAnalytics(`/api/analytics/dashboard-overview${queryString({ month, today })}`);
+  return fetchAnalytics(`/api/analytics/dashboard-overview${queryString({ month, today: await todayOrRequest(today) })}`);
 }
 
 /**
@@ -45,7 +53,7 @@ export async function getDashboardOverview(month?: string, today?: string) {
  * the workflow preference.
  */
 export async function getDailyOverview(today?: string) {
-  return fetchAnalytics(`/api/analytics/daily-overview${queryString({ today })}`);
+  return fetchAnalytics(`/api/analytics/daily-overview${queryString({ today: await todayOrRequest(today) })}`);
 }
 
 export async function getDashboardReview() {
@@ -86,16 +94,16 @@ export async function getAnalyticsReport(params: AnalyticsReportParams = {}) {
   Object.entries(params).forEach(([key, value]) => {
     if (value) query.set(key, value);
   });
-  const suffix = query.toString() ? `?${query.toString()}` : "";
-  return fetchAnalytics(`/api/analytics/report${suffix}`);
+  if (!query.has("today")) query.set("today", await todayOrRequest());
+  return fetchAnalytics(`/api/analytics/report?${query.toString()}`);
 }
 
 export async function getAnalyticsOverview(today?: string) {
-  return fetchAnalytics(`/api/analytics/overview${queryString({ today })}`);
+  return fetchAnalytics(`/api/analytics/overview${queryString({ today: await todayOrRequest(today) })}`);
 }
 
 export async function getAnalyticsInsights(month?: string, today?: string) {
-  return fetchAnalytics(`/api/analytics/insights${queryString({ month, today })}`);
+  return fetchAnalytics(`/api/analytics/insights${queryString({ month, today: await todayOrRequest(today) })}`);
 }
 
 export async function getDashboardAnalytics(timeframeDays: number = 30) {
@@ -105,7 +113,7 @@ export async function getDashboardAnalytics(timeframeDays: number = 30) {
   }
 
   const response = await fetch(
-    `${DATA_SERVICE_URL}/api/analytics/dashboard?userId=${session.user.id}&timeframe=${timeframeDays}`,
+    `${DATA_SERVICE_URL}/api/analytics/dashboard?userId=${session.user.id}&timeframe=${timeframeDays}&today=${await todayOrRequest()}`,
     { cache: "no-store" },
   );
 

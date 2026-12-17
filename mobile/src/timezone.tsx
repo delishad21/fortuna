@@ -6,6 +6,7 @@ import {
   cleanTimeZonePreference,
   DEFAULT_TIME_ZONE_PREFERENCE,
   deviceTimeZone,
+  effectiveTimeZone,
   todayIn,
   type TimeZonePreference,
 } from "../../frontend/shared/timezone";
@@ -13,9 +14,11 @@ import {
 /**
  * The user's time zone (Settings › Account › Time zone), the same setting as
  * on the web: Singapore unless changed, or the phone's own zone with "Use
- * device time zone" on. The last known one is kept on the phone so dates
- * don't jump on launch. Helpers outside React (ui.tsx's today and fmtWhen)
- * read currentTimeZone().
+ * device time zone" on. Following the phone never saves its zone (each
+ * request carries it in a header instead, see api.tsx), so two devices in
+ * different zones don't overwrite each other. The last known setting is kept
+ * on the phone so dates don't jump on launch. Helpers outside React (ui.tsx's
+ * today and fmtWhen) read currentTimeZone().
  */
 const KEY = "fortuna.mobile.timezone";
 const storage = {
@@ -48,7 +51,7 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
   const [preference, setPreference] = useState<TimeZonePreference>(DEFAULT_TIME_ZONE_PREFERENCE);
   const apply = (next: TimeZonePreference) => {
     const clean = cleanTimeZonePreference(next);
-    current = clean.timezone;
+    current = effectiveTimeZone(clean, deviceTimeZone());
     setPreference(clean);
     void storage.set(JSON.stringify(clean)).catch(() => {});
   };
@@ -63,13 +66,8 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!session) return;
     void call<TimeZonePreference>("getTimeZonePreference")
-      .then(async (saved) => {
-        // Following the phone: keep its zone on the server too, so "today" there is the phone's.
-        const device = deviceTimeZone();
-        if (saved?.useDevice && saved.timezone !== device) {
-          apply({ timezone: device, useDevice: true });
-          apply(await call<TimeZonePreference>("setTimeZonePreference", { timezone: device, useDevice: true }));
-        } else if (saved) apply(saved);
+      .then((saved) => {
+        if (saved) apply(saved);
       })
       .catch(() => {
         // Keep the saved zone; older servers don't have the setting.
@@ -77,16 +75,12 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
   }, [call, session]);
   const update = useCallback(
     async (input: { timezone?: string; useDevice?: boolean }) => {
-      apply(
-        await call<TimeZonePreference>("setTimeZonePreference", {
-          ...input,
-          ...(input.useDevice ? { timezone: deviceTimeZone() } : {}),
-        }),
-      );
+      apply(await call<TimeZonePreference>("setTimeZonePreference", input));
     },
     [call],
   );
-  return <Context.Provider value={{ zone: preference.timezone, preference, update }}>{children}</Context.Provider>;
+  const zone = effectiveTimeZone(preference, deviceTimeZone());
+  return <Context.Provider value={{ zone, preference, update }}>{children}</Context.Provider>;
 }
 
 export const useTimeZoneSettings = () => useContext(Context);
