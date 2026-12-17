@@ -363,6 +363,10 @@ model UserSettings {
   workflowMode                 String?  @map("workflow_mode")
   /// Count reimbursable spending as the user's own until it is repaid (default: shown apart).
   analyticsCountReimbursable   Boolean  @default(false) @map("analytics_count_reimbursable")
+  /// IANA zone dates and "today" are shown in. With useDeviceTimezone on, the device's zone when last seen.
+  timezone                     String   @default("Asia/Singapore") @db.VarChar(64)
+  /// Follow the browser or phone's zone instead of the chosen one.
+  useDeviceTimezone            Boolean  @default(false) @map("use_device_timezone")
   createdAt                    DateTime @default(now()) @map("created_at")
   updatedAt                    DateTime @updatedAt @map("updated_at")
 
@@ -640,6 +644,10 @@ model Transaction {
   accountId         String?  @map("account_id")
   cardId            String?  @map("card_id")
   imageId           String?  @map("image_id")
+  /// A split original: hidden from the ledger, its parts (splitParentId) count
+  /// instead. Read only here; the data service splits (lib/ledger-scope.ts).
+  splitAt           DateTime? @map("split_at")
+  splitParentId     String?   @map("split_parent_id")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 

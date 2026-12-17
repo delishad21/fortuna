@@ -394,6 +394,10 @@ model UserSettings {
   workflowMode                 String?  @map("workflow_mode")
   /// Count reimbursable spending as the user's own until it is repaid (default: shown apart).
   analyticsCountReimbursable   Boolean  @default(false) @map("analytics_count_reimbursable")
+  /// IANA zone dates and "today" are shown in. With useDeviceTimezone on, the device's zone when last seen.
+  timezone                     String   @default("Asia/Singapore") @db.VarChar(64)
+  /// Follow the browser or phone's zone instead of the chosen one.
+  useDeviceTimezone            Boolean  @default(false) @map("use_device_timezone")
   createdAt                    DateTime @default(now()) @map("created_at")
   updatedAt                    DateTime @updatedAt @map("updated_at")
 
@@ -769,8 +773,11 @@ model Transaction {
   /// What is owed back; the whole amount out unless less is owed. A trigger keeps it
   /// set while reimbursable, follows amount_out when it was the whole amount, and caps it.
   reimbursableAmount   Decimal? @map("reimbursable_amount") @db.Decimal(12, 2)
-  /// Free text, e.g. who owes it.
+  /// Free text about it (what it was for, how it was split).
   reimbursableNote     String?  @map("reimbursable_note") @db.Text
+  /// Optional: who owes it, by name. Names match without regard to case; a
+  /// new one takes the spelling already in use. Cleared with the flag.
+  reimbursableOwedBy   String?  @map("reimbursable_owed_by") @db.VarChar(80)
   /// Mark resolved: a reimbursable or a reimbursement taken off the Reimbursements
   /// tab whatever its amounts. Cleared when the row is neither any more.
   reimbursementResolvedAt DateTime? @map("reimbursement_resolved_at")
@@ -781,9 +788,19 @@ model Transaction {
   /// Internal…), so it isn't unused reimbursement money. Cleared by the trigger
   /// once the row is no longer a Reimbursement.
   reimbursementRemainderCategoryId String? @map("reimbursement_remainder_category_id")
+  /// Split into parts: this row is the money as it moved (its externalId,
+  /// statement match, account, date and balance) and is hidden from every
+  /// list, total and report; its parts (splitParentId) count instead. Resends
+  /// and statements still find it, so neither adds the money again. See
+  /// transactions/split.service.ts and lib/ledger-scope.ts.
+  splitAt           DateTime? @map("split_at")
+  /// A part of a split: the hidden row it was split from.
+  splitParentId     String?   @map("split_parent_id")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
+  splitParent  Transaction?      @relation("TransactionSplit", fields: [splitParentId], references: [id], onDelete: Cascade)
+  splitParts   Transaction[]     @relation("TransactionSplit")
   user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   category     Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   reimbursementRemainderCategory Category? @relation("ReimbursementRemainderCategory", fields: [reimbursementRemainderCategoryId], references: [id], onDelete: SetNull)
@@ -808,6 +825,7 @@ model Transaction {
   @@index([imageId])
   @@index([userId, logoMerchantKey])
   @@index([userId, reimbursable])
+  @@index([splitParentId])
   @@map("transactions")
 }
 
