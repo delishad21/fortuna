@@ -11,6 +11,9 @@ import {
   settlesSummary,
   entryTitle,
   looksLikePersonName,
+  mergeConfirmText,
+  renameDoneText,
+  renameProblem,
   suggestionPeople,
   titleForOwedBy,
   withoutPerson,
@@ -117,4 +120,16 @@ test("groups what is owed by Owed by, biggest first, not assigned last, newest f
     ["Madeline"],
   );
   assert.equal(settlesSummary(78.15, 24, (value) => `$${value.toFixed(2)}`), "Settles 24 items ($78.15)");
+});
+
+test("renaming a person: a name is needed, at most 80 characters; the confirm says when it merges", () => {
+  assert.equal(renameProblem("  "), "Enter a name");
+  assert.equal(renameProblem("M".repeat(81)), "A name is at most 80 characters");
+  assert.equal(renameProblem(` ${"M".repeat(80)} `), "");
+  assert.equal(renameProblem("Mary   Ann"), "");
+  const merge = { from: "Madeline", to: "Sam", items: 5, merged: { name: "Sam", items: 1 } };
+  assert.equal(mergeConfirmText(merge), "Sam is already in Owed by (1 entry). Merge Madeline's 5 entries into Sam? They become one person.");
+  assert.equal(mergeConfirmText({ ...merge, merged: null }), "");
+  assert.equal(renameDoneText(merge), "Merged Madeline into Sam (6 entries).");
+  assert.equal(renameDoneText({ from: "Maddie", to: "Madeline", items: 1, merged: null }), "Maddie is now Madeline (1 entry).");
 });

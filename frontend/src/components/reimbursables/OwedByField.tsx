@@ -83,6 +83,7 @@ export function OwedByField({
   autoFocus,
   label = REIMBURSEMENTS.owedBy,
   hint,
+  optional = true,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -94,6 +95,8 @@ export function OwedByField({
   label?: string;
   /** A line under the field (e.g. what leaving it empty does). */
   hint?: string;
+  /** Shows "Optional" beside the label (default). */
+  optional?: boolean;
 }) {
   const id = useId();
   const loaded = useOwedByNames();
@@ -110,7 +113,9 @@ export function OwedByField({
   const chips = exact ? (recent.includes(exact.name) ? recent : [exact.name, ...recent.slice(0, 5)]) : suggestions;
   return (
     <div>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} optional={optional}>
+        {label}
+      </FieldLabel>
       <div className="relative">
         <input
           id={id}

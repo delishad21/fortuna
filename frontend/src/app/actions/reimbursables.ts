@@ -2,7 +2,7 @@
 
 import { auth } from "@/lib/actionAuth";
 import { dataServiceRequest } from "@/lib/dataService";
-import type { MatchOrder, OwedByName, ReimbursableInput, ReimbursementOverview, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
+import type { MatchOrder, OwedByName, OwedByRename, ReimbursableInput, ReimbursementOverview, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
 
 async function userId() {
   const session = await auth();
@@ -37,6 +37,15 @@ export async function getOwedByNames() {
 /** Sets who owes these reimbursable expenses (null clears it); what is owed and the note stay. */
 export async function setReimbursableOwedBy(ids: string[], owedBy: string | null) {
   return call<{ owedBy: string | null; skipped: Array<{ id: string; description: string; reason: string }> }>("/owed-by", "POST", { ids, owedBy });
+}
+
+/**
+ * Renames a person in Owed by on every entry they owe (case and spacing
+ * don't matter). A name someone already has merges the two; preview only
+ * says what would happen.
+ */
+export async function renameOwedByPerson(from: string, to: string, preview = false) {
+  return call<OwedByRename>("/owed-by/rename", "POST", { from, to, preview });
 }
 
 export async function clearTransactionsReimbursable(ids: string[]) {

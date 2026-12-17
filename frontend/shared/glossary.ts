@@ -122,6 +122,8 @@ export const REIMBURSEMENTS = {
   owedBy: "Owed by",
   /** Sets who owes the items picked, or an unassigned item. */
   assign: "Assign…",
+  /** Renames a person in Owed by on every entry they owe (merging into a name in use). */
+  rename: "Rename…",
   /** The muted hint beside an optional field. */
   optional: "Optional",
   resolved: "Resolved manually",

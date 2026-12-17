@@ -16,6 +16,7 @@ import {
   matchRepayment,
   overview,
   owedByNames,
+  renameOwedBy,
   resolveReimbursements,
   setOwedBy,
   setReimbursable,
@@ -52,6 +53,8 @@ const SetSchema = z
   .refine((value) => !!value.ids?.length !== !!value.search, "Pass ids or search, not both");
 export { SetSchema };
 const OwedBySchema = z.object({ ids, owedBy }).strict();
+/** The name's length (at most 80 once spaces are tidied) is checked by renameOwedBy. */
+const RenameSchema = z.object({ from: z.string().max(200), to: z.string().max(200), preview: z.boolean().optional() }).strict();
 const LinksSchema = z.array(z.object({ transactionId: z.string().min(1), amount: z.number().positive() }).strict()).min(1).max(200);
 const ConfirmSchema = z
   .object({
@@ -81,7 +84,8 @@ const ResolveSchema = z.object({ ids, resolved: z.boolean().optional() }).strict
 /**
  * Reimbursements, under /api/agent/reimbursables: the tab's two lists (owed
  * to me, unused money in), marking expenses reimbursable (by ids or a search),
- * who owes them (set on several at once, and the names used so far),
+ * who owes them (set on several at once, the names used so far, and
+ * renaming a person, which merges them into someone already of that name),
  * Mark resolved (and undo), and suggested links: list, full matching in an
  * order the user picks, confirm (optionally with what the rest is), dismiss
  * ("Not a repayment") and later (leave it for the tab). Reading is open to
@@ -132,6 +136,9 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   router.get("/owed-by", read, handle(async (request) => owedByNames(authenticatedUserId(request))));
   router.post("/owed-by", write, handle(async (request) =>
     setOwedBy(authenticatedUserId(request), OwedBySchema.parse(request.body), actor(request)),
+  ));
+  router.post("/owed-by/rename", write, handle(async (request) =>
+    renameOwedBy(authenticatedUserId(request), RenameSchema.parse(request.body), actor(request)),
   ));
   router.post("/clear", write, handle(async (request) =>
     clearReimbursable(authenticatedUserId(request), z.object({ ids }).strict().parse(request.body).ids, actor(request)),

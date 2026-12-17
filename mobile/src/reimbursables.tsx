@@ -5,13 +5,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApi, useResource } from "./api";
 import { TransactionThumb } from "./images";
 import {
-  ActionMenu, Button, Card, Checkbox, Choice, DateField, fmtDate, Group, IconBubble, Input, money, notice, Screen, Section, Segmented, Sheet,
+  ActionMenu, Button, Card, Checkbox, Choice, confirm, DateField, fmtDate, Group, IconBubble, Input, money, notice, Screen, Section, Segmented, Sheet,
   StatGrid, State, styles, tap, toast, Txt, useTheme,
 } from "./ui";
 import {
   cleanOwedBy, flagFromRow, groupOwed, initialOf, linksTotal, MATCH_LABELS, MATCH_ORDERS, OWED_BY_MAX, owedByKey, owedBySuggestions, owedSummary,
-  entryTitle, proposalFromSuggestion, proposalSummary, reimbursementInput, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
-  type OwedGroup, type ReimbursableFlag, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
+  entryTitle, mergeConfirmText, proposalFromSuggestion, proposalSummary, reimbursementInput, renameDoneText, renameProblem, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
+  type OwedByRename, type OwedGroup, type ReimbursableFlag, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
   type RepaymentProposal,
 } from "../../frontend/shared/reimbursables";
 
@@ -19,11 +19,11 @@ const EPS = 0.005;
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /** A field's label with a muted "Optional" on its right. */
-function OptionalLabel({ label }: { label: string }) {
+function OptionalLabel({ label, optional = true }: { label: string; optional?: boolean }) {
   return (
     <View style={[styles.between, { alignItems: "baseline" }]}>
       <Txt bold size={13}>{label}</Txt>
-      <Txt muted size={12}>{REIMBURSEMENTS.optional}</Txt>
+      {optional && <Txt muted size={12}>{REIMBURSEMENTS.optional}</Txt>}
     </View>
   );
 }
@@ -56,13 +56,16 @@ export function PersonChip({ name, amount }: { name: string; amount?: string }) 
  * (the most recent when empty, the matching ones while typing). Tapping a
  * chip fills it in; tapping it again clears it. Optional.
  */
-export function OwedByInput({ value, onChange, visible = true, placeholder = "Who owes it?", hint }: {
+export function OwedByInput({ value, onChange, visible = true, placeholder = "Who owes it?", hint, label = REIMBURSEMENTS.owedBy, optional = true }: {
   value: string;
   onChange: (value: string) => void;
   /** Load the names only while shown. */
   visible?: boolean;
   placeholder?: string;
   hint?: string;
+  label?: string;
+  /** Shows "Optional" beside the label (default). */
+  optional?: boolean;
 }) {
   const { colors } = useTheme();
   const names = useResource<OwedByName[]>(visible ? "getOwedByNames" : "");
@@ -73,9 +76,9 @@ export function OwedByInput({ value, onChange, visible = true, placeholder = "Wh
   const chips = exact ? (recent.includes(exact.name) ? recent : [exact.name, ...recent.slice(0, 5)]) : owedBySuggestions(list, value);
   return (
     <View style={{ gap: 7 }}>
-      <OptionalLabel label={REIMBURSEMENTS.owedBy} />
+      <OptionalLabel label={label} optional={optional} />
       <Input value={value} onChangeText={onChange} placeholder={placeholder} maxLength={OWED_BY_MAX} autoCapitalize="words" autoCorrect={false}
-        accessibilityLabel={REIMBURSEMENTS.owedBy} hint={hint} />
+        accessibilityLabel={label} hint={hint} />
       {!!chips.length && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {chips.map((name) => {
@@ -178,11 +181,55 @@ export function AssignSheet({ rows, onClose, onSaved }: {
   return (
     <Sheet visible title={rows.length === 1 ? "Who owes this?" : "Who owes these?"} onClose={onClose}>
       <Txt muted numberOfLines={1}>
-        {rows.length === 1 ? `${rows[0].label || rows[0].description} · ${total}` : `${itemCount(rows.length)} · ${total}`}
+        {rows.length === 1 ? `${entryTitle(rows[0])} · ${total}` : `${itemCount(rows.length)} · ${total}`}
       </Txt>
       <OwedByInput value={name} onChange={setName} placeholder="Name"
         hint={shared && !cleanOwedBy(name) ? `Saving with no name moves ${rows.length === 1 ? "it" : "them"} to ${REIMBURSEMENTS.unassigned}.` : undefined} />
       <Button title="Save" loading={saving} disabled={!shared && !cleanOwedBy(name)} onPress={() => void save()} />
+    </Sheet>
+  );
+}
+
+/**
+ * Renames a person in Owed by on every entry they owe (resolved ones too). A
+ * name someone already has merges the two, after a confirm that says so.
+ */
+export function RenameSheet({ person, onClose, onSaved }: {
+  person: string | null;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const { call } = useApi();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setName(person ?? ""), [person]);
+  if (!person) return null;
+  const problem = renameProblem(name);
+  const unchanged = name.replace(/\s+/g, " ").trim() === person;
+  const apply = async () => {
+    const result = await call<OwedByRename>("renameOwedByPerson", person, name);
+    toast(renameDoneText(result));
+    onClose();
+    await onSaved();
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      const preview = await call<OwedByRename>("renameOwedByPerson", person, name, true);
+      if (preview.merged) confirm(`Merge into ${preview.merged.name}?`, mergeConfirmText(preview), apply, "Merge");
+      else await apply();
+    } catch (error) {
+      notice(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Sheet visible title={`Rename ${person}`} onClose={onClose}>
+      <Txt muted>Every entry owed by {person} gets the new name.</Txt>
+      <OwedByInput value={name} onChange={setName} placeholder="Name" label="New name" optional={false}
+        hint={problem && name.trim() ? problem : undefined} />
+      <Button title="Rename" loading={saving} disabled={!!problem || unchanged} onPress={() => void save()} />
     </Sheet>
   );
 }
@@ -460,6 +507,7 @@ export function ReimbursementsScreen({ navigation }: any) {
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<OwedRow | null>(null);
   const [assigning, setAssigning] = useState<OwedRow[] | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const overview = data.data;
   const groups = useMemo(() => groupOwed(overview?.owed ?? []), [overview?.owed]);
@@ -577,7 +625,8 @@ export function ReimbursementsScreen({ navigation }: any) {
               { label: REIMBURSEMENTS.assign, icon: "person-add-outline", onPress: () => setAssigning([row]) },
               { label: "Mark resolved", icon: "checkmark-circle-outline", onPress: () => void resolve([row.id]) },
               { label: "Edit…", icon: "create-outline", onPress: () => setEditing(row) },
-            ]} />
+            ]}
+            onRename={setRenaming} />
         ))}
       </Section>
 
@@ -633,12 +682,14 @@ export function ReimbursementsScreen({ navigation }: any) {
         amountOut={editing?.amountOut} onClose={() => setEditing(null)} onSaved={data.reload} />
       <AssignSheet rows={assigning} onClose={() => setAssigning(null)}
         onSaved={async () => { stopSelecting(); await data.reload(); }} />
+      <RenameSheet person={renaming} onClose={() => setRenaming(null)}
+        onSaved={async () => { stopSelecting(); await data.reload(); }} />
     </Screen>
   );
 }
 
 /** A person's header (initial, name, items, since when, total) and, open, one row per item. */
-function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLongPress, actions }: {
+function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLongPress, actions, onRename }: {
   group: OwedGroup<OwedRow>;
   open: boolean;
   onToggle: () => void;
@@ -647,14 +698,18 @@ function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLo
   onPress: (row: OwedRow) => void;
   onLongPress: (row: OwedRow) => void;
   actions: (row: OwedRow) => Array<{ label: string; icon: string; onPress: () => void }>;
+  /** Renames the person on every entry they owe. */
+  onRename: (person: string) => void;
 }) {
   const { colors } = useTheme();
   const name = group.person ?? REIMBURSEMENTS.unassigned;
+  const person = group.person;
   return (
     <Group>
+      <View style={[styles.row, { gap: 0, paddingRight: person && !selecting ? 6 : 0 }]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${money(group.total)}`}
         onPress={() => { tap(); onToggle(); }}
-        style={({ pressed }) => [styles.row, { paddingHorizontal: 14, paddingVertical: 12, minHeight: 60, backgroundColor: pressed ? colors.sunken : "transparent" }]}>
+        style={({ pressed }) => [styles.row, { flex: 1, paddingLeft: 14, paddingRight: person && !selecting ? 4 : 14, paddingVertical: 12, minHeight: 60, backgroundColor: pressed ? colors.sunken : "transparent" }]}>
         {group.person ? <PersonInitial name={group.person} size={36} /> : (
           <View style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderStyle: "dashed", borderColor: colors.faint, alignItems: "center", justifyContent: "center" }}>
             <Ionicons name="person-outline" size={17} color={colors.muted} />
@@ -667,6 +722,11 @@ function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLo
         <Txt figure size={16}>{money(group.total)}</Txt>
         <Ionicons name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
       </Pressable>
+      {!!person && !selecting && (
+        <ActionMenu title={person} actions={[{ label: REIMBURSEMENTS.rename, icon: "create-outline", onPress: () => onRename(person) }]}
+          trigger={(openMenu) => <MoreButton onPress={openMenu} />} />
+      )}
+      </View>
       {open && group.items.map((row) => {
         const on = selected.includes(row.id);
         const partOf = Math.abs(row.outstanding - row.amountOut) > EPS;

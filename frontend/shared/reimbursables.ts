@@ -70,6 +70,41 @@ export function owedBySuggestions(names: Array<{ name: string }>, typed: string,
   return [...starts, ...contains].filter((name) => owedByKey(name) !== query).slice(0, limit);
 }
 
+/** What renaming a person in Owed by does (or with preview, would do). */
+export type OwedByRename = {
+  /** The name as it was, and as it is now (an existing person's spelling when merged). */
+  from: string;
+  to: string;
+  /** The person already called that, and how many entries they had: the two are merged. */
+  merged: { name: string; items: number } | null;
+  /** Entries owed by them, resolved ones included, and how many of those change. */
+  items: number;
+  updated: number;
+  preview: boolean;
+};
+
+/** Why a new name can't be saved ("" when it can): it needs one, of at most 80 characters. */
+export function renameProblem(name: string): string {
+  const tidy = (name ?? "").replace(/\s+/g, " ").trim();
+  if (!tidy) return "Enter a name";
+  if (tidy.length > OWED_BY_MAX) return `A name is at most ${OWED_BY_MAX} characters`;
+  return "";
+}
+
+const entries = (count: number) => (count === 1 ? "1 entry" : `${count} entries`);
+
+/** The confirm for a merge: "Sam is already in Owed by (3 entries). Merge Madeline's 5 entries into Sam?" */
+export const mergeConfirmText = (rename: Pick<OwedByRename, "from" | "items" | "merged">) =>
+  rename.merged
+    ? `${rename.merged.name} is already in Owed by (${entries(rename.merged.items)}). Merge ${rename.from}'s ${entries(rename.items)} into ${rename.merged.name}? They become one person.`
+    : "";
+
+/** After renaming: "Madeline is now Maddie (5 entries)." or "Merged Madeline into Sam (8 entries)." */
+export const renameDoneText = (rename: Pick<OwedByRename, "from" | "to" | "items" | "merged">) =>
+  rename.merged
+    ? `Merged ${rename.from} into ${rename.to} (${entries(rename.items + rename.merged.items)}).`
+    : `${rename.from} is now ${rename.to} (${entries(rename.items)}).`;
+
 /** "Owed by Madeline · $7.40", or "Reimbursable · $7.40" when no one is assigned. */
 export const owedSummary = (flag: Pick<ReimbursableFlag, "owed" | "owedBy">, format: (value: number) => string) =>
   `${flag.owedBy ? `Owed by ${flag.owedBy}` : "Reimbursable"} · ${format(flag.owed)}`;

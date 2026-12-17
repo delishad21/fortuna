@@ -21,6 +21,7 @@ import {
   type RepaymentProposal,
 } from "@/lib/reimbursables";
 import { AssignOwedBy } from "./AssignOwedBy";
+import { RenamePerson } from "./RenamePerson";
 import { OwedGroups, itemCount, shortDay, type OwedRow } from "./OwedGroups";
 import { RepaymentMatcher } from "./RepaymentMatcher";
 import { RepaymentProposalCard } from "./RepaymentProposalCard";
@@ -55,6 +56,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
   const [selected, setSelected] = useState<Set<string>>(new Set());
   /** The owed items whose Owed by is being set. */
   const [assigning, setAssigning] = useState<OwedRow[] | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   useEffect(() => {
     if (!notice) return;
@@ -163,6 +165,7 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
               onResolve={(ids) => resolve(ids)}
               onReimbursedBy={reimbursedBy}
               onAssign={setAssigning}
+              onRename={setRenaming}
               onChanged={async (text) => {
                 await reload();
                 setNotice({ text });
@@ -374,6 +377,19 @@ export function ReimbursementsClient({ initial }: { initial: ReimbursementOvervi
           onClose={() => setAssigning(null)}
           onDone={async (text) => {
             setAssigning(null);
+            setSelected(new Set());
+            await reload();
+            setNotice({ text });
+          }}
+        />
+      ) : null}
+
+      {renaming ? (
+        <RenamePerson
+          person={renaming}
+          onClose={() => setRenaming(null)}
+          onDone={async (text) => {
+            setRenaming(null);
             setSelected(new Set());
             await reload();
             setNotice({ text });

@@ -25,7 +25,7 @@ export const itemCount = (count: number) => (count === 1 ? "1 item" : `${count} 
  * What is owed, by who owes it (Owed by): a header row per person (initial,
  * name, total, items, since when) that opens to one line per item, with a
  * checkbox for the bulk bar, and Reimbursed by… / Assign… / Mark resolved /
- * Edit… in the row's menu. Items with no one are under Not assigned, last.
+ * Edit… in the row's menu. A person's header has Rename… in its menu. Items with no one are under Not assigned, last.
  * Clicking an item shows its details (bank text, note, repayments so far).
  */
 export function OwedGroups({
@@ -35,6 +35,7 @@ export function OwedGroups({
   onResolve,
   onReimbursedBy,
   onAssign,
+  onRename,
   onChanged,
 }: {
   groups: Array<OwedGroup<OwedRow>>;
@@ -44,6 +45,8 @@ export function OwedGroups({
   onReimbursedBy: (row: OwedRow) => void;
   /** Sets who owes these items. */
   onAssign: (rows: OwedRow[]) => void;
+  /** Renames a person on every entry they owe. */
+  onRename: (person: string) => void;
   onChanged: (message: string) => Promise<void>;
 }) {
   // Open by default while there are few people; the choice sticks per person.
@@ -87,6 +90,9 @@ export function OwedGroups({
                 <span className="figure shrink-0 text-base text-dark dark:text-white">{formatCurrency(group.total)}</span>
                 <ChevronDown className={`size-4 shrink-0 text-dark-5 transition-transform dark:text-dark-6 ${open ? "rotate-180" : ""}`} />
               </button>
+              {group.person ? (
+                <RowMenu label={`Actions for ${group.person}`} items={[{ label: REIMBURSEMENTS.rename, onSelect: () => onRename(group.person as string) }]} />
+              ) : null}
             </div>
             {open ? (
               <ul className="divide-y divide-stroke border-t border-stroke dark:divide-dark-3 dark:border-dark-3">

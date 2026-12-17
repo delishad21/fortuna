@@ -9,6 +9,7 @@ import { linksTouching, replaceLinks, runInTransaction, type Db } from "./links.
 import {
   type Allocation,
   type MatchOrder,
+  OWED_BY_MAX,
   cleanOwedBy,
   matchAllocation,
   owedByKey,
@@ -527,6 +528,73 @@ export async function setOwedBy(userId: string, input: { ids: string[]; owedBy: 
     for (const row of planned)
       saved.push(row.reimbursableOwedBy === owedBy ? row : await writeFlag(userId, row, { owedBy }, actor, "set_reimbursable_owed_by"));
     return { owedBy, transactions: saved.map((row) => withReimbursable(publicEntry(row), row)), skipped };
+  });
+}
+
+/** The key a stored name matches by, in SQL: as owedByKey (case and spacing don't matter). */
+const OWED_BY_KEY_SQL = Prisma.sql`lower(regexp_replace(btrim("reimbursable_owed_by"), '[[:space:]]+', ' ', 'g'))`;
+
+export type RenameOwedByInput = {
+  /** The person's name now, in any spelling. */
+  from: string;
+  /** The new name. A name someone already has merges the two people. */
+  to: string;
+  /** Only say what would change. */
+  preview?: boolean;
+};
+
+/**
+ * Renames a person in Owed by: every entry owed by `from` (case and spacing
+ * don't matter, resolved ones too) gets `to`, one audit entry each. When `to`
+ * is already another person's name, in any spelling, the two are merged under
+ * that person's spelling (`merged` names them and how many entries they had).
+ * A new spelling of the same name ("madeline" to "Madeline") is a rename.
+ * Refuses an empty name or one over 80 characters. With preview nothing is
+ * written.
+ */
+export async function renameOwedBy(userId: string, input: RenameOwedByInput, actor: EntryActor) {
+  const fromName = (input.from ?? "").replace(/\s+/g, " ").trim();
+  const toName = (input.to ?? "").replace(/\s+/g, " ").trim();
+  if (!fromName) throw new EntryError(400, "Choose the person to rename");
+  if (!toName) throw new EntryError(400, "Enter a name");
+  if (toName.length > OWED_BY_MAX) throw new EntryError(400, `A name is at most ${OWED_BY_MAX} characters`);
+  const fromKey = owedByKey(fromName);
+  const toKey = owedByKey(toName);
+  const rows = await prisma.$queryRaw<Array<{ id: string; owedBy: string; metadata: Prisma.JsonValue }>>`
+    SELECT "id", "reimbursable_owed_by" AS "owedBy", "metadata"
+    FROM "transactions"
+    WHERE "user_id" = ${userId} AND ${OWED_BY_KEY_SQL} = ${fromKey}
+    ORDER BY "date" ASC, "id" ASC`;
+  if (!rows.length) throw new EntryError(404, `No entries are owed by ${fromName}`);
+  // Another person with the new name: merge into them, under their spelling.
+  const existing =
+    toKey === fromKey
+      ? []
+      : await prisma.$queryRaw<Array<{ name: string; items: number }>>`
+          SELECT (array_agg("reimbursable_owed_by" ORDER BY "updated_at" DESC))[1] AS "name", count(*)::int AS "items"
+          FROM "transactions"
+          WHERE "user_id" = ${userId} AND ${OWED_BY_KEY_SQL} = ${toKey}`;
+  const into = existing[0]?.items ? existing[0] : null;
+  const owedBy = into ? into.name : toName;
+  const result = {
+    from: rows[0].owedBy,
+    to: owedBy,
+    merged: into ? { name: into.name, items: into.items } : null,
+    items: rows.length,
+  };
+  const changing = rows.filter((row) => row.owedBy !== owedBy);
+  if (input.preview) return { ...result, preview: true, updated: changing.length };
+  return runInTransaction(async () => {
+    for (const row of changing) {
+      // Set by the user: a message sent again leaves it alone (resend-guard.ts), as in writeFlag.
+      const edited = isPerson(actor) ? { metadata: withUserEdits(row.metadata, ["reimbursable"]) as Prisma.InputJsonValue } : {};
+      await prisma.transaction.update({ where: { id: row.id }, data: { reimbursableOwedBy: owedBy, ...edited } });
+      await audit(userId, actor, "rename_reimbursable_owed_by", row.id, {
+        beforeValue: { owedBy: row.owedBy },
+        afterValue: { owedBy, ...(into ? { mergedInto: into.name } : {}) },
+      });
+    }
+    return { ...result, preview: false, updated: changing.length };
   });
 }
 
