@@ -200,7 +200,9 @@ export const buildMonthSeries = (start: Date, end: Date) => {
   const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
   const endMonth = new Date(end.getFullYear(), end.getMonth(), 1);
   while (cursor <= endMonth) {
-    months.push(formatMonthKey(cursor));
+    // The cursor is local midnight, so its key comes from local parts: toISOString
+    // would put it in the month before on a host east of UTC.
+    months.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`);
     cursor.setMonth(cursor.getMonth() + 1);
   }
   return months;
