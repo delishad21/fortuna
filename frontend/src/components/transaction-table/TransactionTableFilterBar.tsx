@@ -9,6 +9,8 @@ interface TransactionTableFilterBarProps {
   onNeedsReviewChange: (value: boolean) => void;
   needsReviewCount: number;
   hideNeedsReview?: boolean;
+  /** Off when the page has its own search box. */
+  showSearch?: boolean;
   visibleCount: number;
   totalCount: number;
   hiddenSelectedCount: number;
@@ -27,6 +29,7 @@ export function TransactionTableFilterBar({
   onNeedsReviewChange,
   needsReviewCount,
   hideNeedsReview = false,
+  showSearch = true,
   visibleCount,
   totalCount,
   hiddenSelectedCount,
@@ -35,8 +38,11 @@ export function TransactionTableFilterBar({
   isStale,
   onReapply,
 }: TransactionTableFilterBarProps) {
+  const hasStatus = visibleCount < totalCount || hiddenSelectedCount > 0 || isStale || isActive;
+  if (!showSearch && hideNeedsReview && !hasStatus) return null;
   return (
     <div className="mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+      {showSearch && (
       <div className="relative w-full max-w-xs min-w-[180px] flex-1 sm:flex-none">
         <Search
           className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dark-5 dark:text-dark-6"
@@ -67,6 +73,7 @@ export function TransactionTableFilterBar({
           </button>
         )}
       </div>
+      )}
 
       {!hideNeedsReview && (
       <button

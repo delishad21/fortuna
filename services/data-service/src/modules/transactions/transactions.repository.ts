@@ -1,8 +1,28 @@
 import { afterCommit } from "../../lib/database-context";
 import { scheduleMerchantLogos } from "../merchant-logos/scheduler";
 import prisma from "../../lib/prisma";
+import { ALL_ROWS, LEDGER_REVIEW_STATUS } from "../../lib/ledger-scope";
 import { toTransactionDate } from "./transaction-date";
 import { buildSearchWhere } from "./transaction-search";
+import {
+  andWhere,
+  beforeEntryWhere,
+  categoryWhere,
+  entryTypeWhere,
+  listOrderBy,
+  originWhere,
+  summaryWhere,
+  type EntryOrigin,
+  type EntryTypeFilter,
+} from "./transaction-filters";
+
+/** The list filters beyond the plain columns (see transaction-filters.ts). */
+type ListFilters = {
+  accountId?: string;
+  cardId?: string;
+  entryType?: EntryTypeFilter;
+  origin?: EntryOrigin;
+};
 import { Prisma } from "@prisma/client";
 import {
   ImportTransactionInput,
@@ -10,6 +30,7 @@ import {
 } from "../duplicates/duplicate-detector";
 import { rowOriginal } from "./foreign-amounts";
 import { attachStatementStatus } from "../statements/statement-periods.service";
+import { ownSpendingRules, sumOwnSpending } from "../analytics/month-to-date.service";
 
 /** What lists and detail views show with each transaction. */
 export const transactionDisplayInclude = {
@@ -270,11 +291,13 @@ export class TransactionRepository {
       reviewStatus?: string;
       /** Where entries stand against their statements (see statements/statement-filter.ts). */
       statementWhere?: Prisma.TransactionWhereInput;
-    },
+    } & ListFilters,
     excludeIds?: string[],
     ids?: string[],
   ) {
-    const where: Prisma.TransactionWhereInput = { userId };
+    // The ledger: never a split parent, and reviewed entries only (below), also
+    // for bulk updates and deletes (lib/ledger-scope.ts).
+    const where: Prisma.TransactionWhereInput = { userId, splitAt: null };
 
     if (ids && ids.length > 0) {
       where.id = { in: ids };
@@ -286,13 +309,22 @@ export class TransactionRepository {
       if (filters.dateTo) where.date.lte = filters.dateTo;
     }
 
-    if (filters?.categoryIds && filters.categoryIds.length > 0) {
-      where.categoryId = { in: filters.categoryIds };
-    }
+    // Under AND, as "uncategorized" adds an OR that the amount range's OR below can't share.
+    const and: Prisma.TransactionWhereInput[] = [];
+    const categories = categoryWhere(filters?.categoryIds ?? []);
+    if (categories) and.push(categories);
 
     if (filters?.accountIdentifier) {
       where.accountIdentifier = filters.accountIdentifier;
     }
+    if (filters?.accountId) {
+      where.accountId = filters.accountId;
+    }
+    if (filters?.cardId) {
+      where.cardId = filters.cardId === "none" ? null : filters.cardId;
+    }
+    if (filters?.entryType) and.push(entryTypeWhere(filters.entryType));
+    if (filters?.origin) and.push(originWhere(filters.origin));
 
     if (filters?.entrySources && filters.entrySources.length > 0) {
       where.entrySource = { in: filters.entrySources };
@@ -302,17 +334,21 @@ export class TransactionRepository {
       where.reconciled = filters.reconciled;
     }
 
-    if (filters?.reviewStatus) {
+    // Entries waiting for review are outside the ledger (lib/ledger-scope.ts):
+    // reviewed only unless the filter says to_review or all. Rows picked by id
+    // are taken whatever their status.
+    if (filters?.reviewStatus === "all") {
+      where.reviewStatus = undefined;
+    } else if (filters?.reviewStatus) {
       where.reviewStatus = filters.reviewStatus;
+    } else {
+      where.reviewStatus = ids && ids.length > 0 ? undefined : LEDGER_REVIEW_STATUS;
     }
 
     // Under AND so the amount-range OR below can't widen the search.
-    if (filters?.search) {
-      where.AND = [buildSearchWhere(filters.search)];
-    }
-    if (filters?.statementWhere) {
-      where.AND = [...((where.AND as Prisma.TransactionWhereInput[] | undefined) ?? []), filters.statementWhere];
-    }
+    if (filters?.search) and.push(buildSearchWhere(filters.search));
+    if (filters?.statementWhere) and.push(filters.statementWhere);
+    if (and.length) where.AND = and;
 
     if (filters?.transactionType) {
       if (filters.transactionType === "income") {
@@ -432,24 +468,22 @@ export class TransactionRepository {
       statementWhere?: Prisma.TransactionWhereInput;
       limit?: number;
       offset?: number;
-    },
+      /** Adds `summary`: the money in and out of the whole filtered list. */
+      includeSummary?: boolean;
+    } & ListFilters,
   ) {
     const where = TransactionRepository.buildWhere(userId, filters);
 
-    const orderBy =
-      filters?.dateOrder === "asc"
-        ? { date: "asc" as const }
-        : { date: "desc" as const };
-
-    const [transactions, total] = await Promise.all([
+    const [transactions, total, summary] = await Promise.all([
       prisma.transaction.findMany({
         where,
         include: transactionDisplayInclude,
-        orderBy,
+        orderBy: listOrderBy(filters?.dateOrder),
         take: filters?.limit || 50,
         skip: filters?.offset || 0,
       }),
       prisma.transaction.count({ where }),
+      filters?.includeSummary ? TransactionRepository.summarize(userId, where, filters.entryType) : null,
     ]);
 
     const tripDecorated = await TransactionRepository.attachTripFundingSummary(
@@ -463,7 +497,91 @@ export class TransactionRepository {
         tripDecorated,
       ),
     );
-    return { transactions: decoratedTransactions, total };
+    return {
+      transactions: decoratedTransactions,
+      total,
+      ...(summary ? { summary: { ...summary, count: total } } : {}),
+    };
+  }
+
+  /**
+   * The money in and out of a filtered list (buildWhere), every page of it.
+   * Internal transfers are left out of the money, as in the list's day
+   * totals, unless the list is only internal transfers. `ownSpending` is the
+   * user's own spending in it, by the dashboard's rule (sumOwnSpending): what
+   * others owe back and categories kept out of spending left out, so an
+   * account's list for a month matches its dashboard card.
+   */
+  static async summarize(userId: string, where: Prisma.TransactionWhereInput, entryType?: EntryTypeFilter) {
+    const scoped = summaryWhere(where, entryType);
+    const [sums, rows, rules] = await Promise.all([
+      prisma.transaction.aggregate({ where: scoped, _sum: { amountIn: true, amountOut: true } }),
+      prisma.transaction.findMany({
+        where: andWhere(scoped, { amountOut: { gt: 0 } }),
+        select: {
+          amountOut: true,
+          linkage: true,
+          reimbursableAmount: true,
+          currency: true,
+          categoryId: true,
+          category: { select: { id: true, name: true, color: true } },
+        },
+      }),
+      ownSpendingRules(userId),
+    ]);
+    return {
+      totalIn: Number(sums._sum.amountIn ?? 0),
+      totalOut: Number(sums._sum.amountOut ?? 0),
+      ownSpending: sumOwnSpending(rows, rules),
+    };
+  }
+
+  /**
+   * Where an entry sits in the filtered list (buildWhere, listOrderBy): its
+   * offset from the top, or null when the filters leave it out. Null as a
+   * whole when there is no such entry.
+   */
+  static async findPosition(
+    userId: string,
+    id: string,
+    filters?: Parameters<typeof TransactionRepository.buildWhere>[1] & { dateOrder?: "asc" | "desc" },
+  ) {
+    const entry = await prisma.transaction.findFirst({
+      where: { userId, id, ...ALL_ROWS },
+      select: { id: true, date: true, reviewStatus: true, splitAt: true },
+    });
+    if (!entry) return null;
+    const where = TransactionRepository.buildWhere(userId, filters);
+    const matches = (await prisma.transaction.count({ where: andWhere(where, { id: entry.id }) })) > 0;
+    const offset = matches
+      ? await prisma.transaction.count({ where: andWhere(where, beforeEntryWhere(entry, filters?.dateOrder)) })
+      : null;
+    return {
+      id: entry.id,
+      date: entry.date,
+      reviewStatus: entry.reviewStatus,
+      split: entry.splitAt !== null,
+      matches,
+      offset,
+    };
+  }
+
+  /** Transactions as the list shows them (GET /api/transactions), in the order of `ids`. */
+  static async findListRowsByIds(userId: string, ids: string[]) {
+    if (ids.length === 0) return [];
+    const transactions = await prisma.transaction.findMany({
+      where: { userId, id: { in: ids } },
+      include: transactionDisplayInclude,
+    });
+    const decorated = await attachStatementStatus(
+      userId,
+      await TransactionRepository.attachLinkedReimbursementSummary(
+        userId,
+        await TransactionRepository.attachTripFundingSummary(userId, transactions),
+      ),
+    );
+    const byId = new Map(decorated.map((tx) => [tx.id, tx]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
   static async findManyByIds(userId: string, ids: string[]) {
@@ -497,18 +615,14 @@ export class TransactionRepository {
       reconciled?: boolean;
       statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
-    },
+    } & ListFilters,
     excludeIds?: string[],
   ) {
     const where = TransactionRepository.buildWhere(userId, filters, excludeIds);
-    const orderBy =
-      filters?.dateOrder === "asc"
-        ? { date: "asc" as const }
-        : { date: "desc" as const };
     const transactions = await prisma.transaction.findMany({
       where,
       include: transactionDisplayInclude,
-      orderBy,
+      orderBy: listOrderBy(filters?.dateOrder),
     });
     return TransactionRepository.attachTripFundingSummary(userId, transactions);
   }
@@ -559,7 +673,7 @@ export class TransactionRepository {
       reconciled?: boolean;
       statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
-    },
+    } & ListFilters,
     excludeIds: string[] | undefined,
     updates: Partial<ImportTransactionInput>,
   ) {
@@ -599,7 +713,7 @@ export class TransactionRepository {
       reconciled?: boolean;
       statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
-    },
+    } & ListFilters,
     excludeIds?: string[],
   ) {
     const where = TransactionRepository.buildWhere(userId, filters, excludeIds);
@@ -622,7 +736,7 @@ export class TransactionRepository {
       reconciled?: boolean;
       statementWhere?: Prisma.TransactionWhereInput;
       reviewStatus?: string;
-    },
+    } & ListFilters,
     excludeIds?: string[],
   ) {
     const where = TransactionRepository.buildWhere(userId, filters, excludeIds);

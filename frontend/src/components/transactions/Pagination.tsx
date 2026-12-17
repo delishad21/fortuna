@@ -82,15 +82,15 @@ export function Pagination({
         <div className="text-sm text-dark-5 dark:text-dark-6 text-right">
           Showing{" "}
           <span className="font-medium text-dark dark:text-white">
-            {startItem}
+            {startItem.toLocaleString("en-SG")}
           </span>{" "}
           to{" "}
           <span className="font-medium text-dark dark:text-white">
-            {endItem}
+            {endItem.toLocaleString("en-SG")}
           </span>{" "}
           of{" "}
           <span className="font-medium text-dark dark:text-white">
-            {totalItems}
+            {totalItems.toLocaleString("en-SG")}
           </span>{" "}
           transactions
         </div>

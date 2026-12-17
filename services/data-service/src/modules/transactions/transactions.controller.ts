@@ -2,8 +2,11 @@ import { Rules } from "../rules/rules.service";
 import { parseStatementFilter, statementFilterWhere } from "../statements/statement-filter";
 import { Router, Request, Response } from "express";
 import { TransactionService } from "./transactions.service";
+import { MAX_SPLIT_PARTS, SPLIT_PART_TYPES, SplitError, SplitService } from "./split.service";
+import { LinkError } from "../reimbursements/links.core";
 import { z } from "zod";
 import { parseEntryFilters } from "./assistant-entries";
+import { parseListFilters } from "./transaction-filters";
 import { parseReviewFilter, ReviewStatusSchema } from "./entry-review";
 import { TransactionReview } from "./transaction-review.service";
 import { editedFieldsOf, withUserEdits, type UserEditField } from "./resend-guard";
@@ -123,10 +126,19 @@ const CommitImportSchema = z.object({
 const SplitTransactionChildSchema = z
   .object({
     description: z.string().min(1),
-    label: z.string().optional(),
+    label: z.string().nullish(),
     categoryId: z.string().nullable().optional(),
     amountIn: z.number().nullable().optional(),
     amountOut: z.number().nullable().optional(),
+    type: z.enum(SPLIT_PART_TYPES).nullish(),
+    repays: z
+      .array(z.object({ transactionId: z.string().min(1), amount: z.number().positive() }))
+      .max(50)
+      .nullish(),
+    reimbursable: z.boolean().nullish(),
+    reimbursableAmount: z.number().positive().nullish(),
+    reimbursableNote: z.string().max(500).nullish(),
+    reimbursableOwedBy: z.string().max(80).nullish(),
   })
   .refine(
     (value) => {
@@ -135,13 +147,15 @@ const SplitTransactionChildSchema = z
       return (amountIn > 0 || amountOut > 0) && !(amountIn > 0 && amountOut > 0);
     },
     {
-      message: "Each split transaction must have either amountIn or amountOut",
+      message: "Each part needs an amount in or an amount out",
     },
   );
 
 const SplitTransactionSchema = z.object({
   userId: z.string(),
-  children: z.tuple([SplitTransactionChildSchema, SplitTransactionChildSchema]),
+  children: z.array(SplitTransactionChildSchema).min(2).max(MAX_SPLIT_PARTS),
+  /** Split from To review: the parts are reviewed. */
+  markReviewed: z.boolean().optional(),
 });
 
 const GetTransactionsSchema = z.object({
@@ -196,6 +210,7 @@ const parseFilters = async (userId: string, input: any) => {
     dateOrder: input.dateOrder as "asc" | "desc" | undefined,
     ...parseEntryFilters(input),
     ...parseReviewFilter(input),
+    ...parseListFilters(input),
     ...(statement ? { statementWhere: await statementFilterWhere(userId, statement) } : {}),
   };
 };
@@ -551,46 +566,60 @@ transactionRouter.delete(
   },
 );
 
+/** The list's filters from a query string (GET /api/transactions and its entry position). */
+function listQueryFilters(query: Request["query"]) {
+  return {
+      dateFrom: query.dateFrom
+        ? new Date(query.dateFrom as string)
+        : undefined,
+      dateTo: query.dateTo
+        ? new Date(query.dateTo as string)
+        : undefined,
+      categoryIds: query.categoryIds
+        ? String(query.categoryIds)
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean)
+        : undefined,
+      accountIdentifier: query.accountIdentifier
+        ? String(query.accountIdentifier).trim()
+        : query.accountNumber
+          ? String(query.accountNumber).trim()
+          : undefined,
+      search: query.search as string | undefined,
+      transactionType: query.transactionType as
+        | "income"
+        | "expense"
+        | undefined,
+      dateOrder: query.dateOrder as "asc" | "desc" | undefined,
+      minAmount: query.minAmount
+        ? parseFloat(query.minAmount as string)
+        : undefined,
+      maxAmount: query.maxAmount
+        ? parseFloat(query.maxAmount as string)
+        : undefined,
+      ...parseEntryFilters(query),
+      ...parseReviewFilter(query),
+      ...parseListFilters(query as Record<string, unknown>),
+      statement: parseStatementFilter(query.statement),
+  };
+}
+
 /**
  * GET /api/transactions
- * Get transactions with filters
+ * Get transactions with filters. Besides the columns: accountId, cardId
+ * ("none": no card), type (expense | income | internal | reimbursement) and
+ * origin (statement | assistant | email | simplygo | manual | mobile).
+ * includeSummary=true adds `summary`: { count, totalIn, totalOut, ownSpending }
+ * over every page, internal transfers left out of the money unless
+ * type=internal; ownSpending is the user's own spending, as the dashboard counts it.
  */
 transactionRouter.get("/", async (req: Request, res: Response) => {
   try {
     const filters = {
       userId: req.query.userId as string,
-      dateFrom: req.query.dateFrom
-        ? new Date(req.query.dateFrom as string)
-        : undefined,
-      dateTo: req.query.dateTo
-        ? new Date(req.query.dateTo as string)
-        : undefined,
-      categoryIds: req.query.categoryIds
-        ? String(req.query.categoryIds)
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean)
-        : undefined,
-      accountIdentifier: req.query.accountIdentifier
-        ? String(req.query.accountIdentifier).trim()
-        : req.query.accountNumber
-          ? String(req.query.accountNumber).trim()
-          : undefined,
-      search: req.query.search as string | undefined,
-      transactionType: req.query.transactionType as
-        | "income"
-        | "expense"
-        | undefined,
-      dateOrder: req.query.dateOrder as "asc" | "desc" | undefined,
-      minAmount: req.query.minAmount
-        ? parseFloat(req.query.minAmount as string)
-        : undefined,
-      maxAmount: req.query.maxAmount
-        ? parseFloat(req.query.maxAmount as string)
-        : undefined,
-      ...parseEntryFilters(req.query),
-      ...parseReviewFilter(req.query),
-      statement: parseStatementFilter(req.query.statement),
+      ...listQueryFilters(req.query),
+      includeSummary: req.query.includeSummary === "true",
       limit: req.query.limit ? parseInt(req.query.limit as string) : undefined,
       offset: req.query.offset
         ? parseInt(req.query.offset as string)
@@ -886,6 +915,24 @@ transactionRouter.get(
 );
 
 /**
+ * GET /api/transactions/:id/position
+ * Where an entry sits in the list under the same filters as GET /api/transactions:
+ * { id, date, reviewStatus, split, matches, offset }. offset is its place from
+ * the top (null when the filters leave it out); 404 when there's no such entry.
+ */
+transactionRouter.get("/:id/position", async (req: Request, res: Response) => {
+  try {
+    const userId = String(req.query.userId || "");
+    if (!userId) return res.status(400).json({ error: "userId is required" });
+    const position = await TransactionService.getTransactionPosition(userId, req.params.id, listQueryFilters(req.query));
+    if (!position) return res.status(404).json({ error: "Transaction not found" });
+    res.json(position);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+/**
  * GET /api/transactions/:id
  * Get single transaction
  */
@@ -944,14 +991,38 @@ transactionRouter.post("/:id/split", async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const parsed = SplitTransactionSchema.parse(req.body);
+    const result = await SplitService.split(parsed.userId, id, parsed.children, {
+      markReviewed: parsed.markReviewed,
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(error instanceof SplitError || error instanceof LinkError ? error.status : 400).json({ error: error.message });
+  }
+});
 
-    const transactions = await TransactionService.splitTransaction(
-      id,
-      parsed.userId,
-      parsed.children,
-    );
+/**
+ * POST /api/transactions/:id/unsplit
+ * Undo a split, given the original or any part: the parts go, the original comes back.
+ */
+transactionRouter.post("/:id/unsplit", async (req: Request, res: Response) => {
+  try {
+    const userId = z.object({ userId: z.string() }).parse(req.body).userId;
+    res.json(await SplitService.undo(userId, req.params.id));
+  } catch (error: any) {
+    res.status(error instanceof SplitError || error instanceof LinkError ? error.status : 400).json({ error: error.message });
+  }
+});
 
-    res.json({ transactions });
+/**
+ * GET /api/transactions/:id/split
+ * The original a part was split from, and all its parts.
+ */
+transactionRouter.get("/:id/split", async (req: Request, res: Response) => {
+  try {
+    const userId = z.string().parse(req.query.userId);
+    const split = await SplitService.splitOf(userId, req.params.id);
+    if (!split) return res.status(404).json({ error: "This transaction isn't split" });
+    res.json(split);
   } catch (error: any) {
     res.status(400).json({ error: error.message });
   }

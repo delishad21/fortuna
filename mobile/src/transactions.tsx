@@ -1,10 +1,11 @@
-import { ENTRY_TYPE, EXPORT, PAGES, REVIEW } from "../../frontend/shared/glossary";
+import { ENTRY_TYPE, EXPORT, PAGES, REVIEW, STATEMENT } from "../../frontend/shared/glossary";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
+  ScrollView,
   SectionList,
   View,
 } from "react-native";
@@ -52,16 +53,58 @@ import {
   toast,
   Txt,
   useTheme,
+  fmtWhen,
 } from "./ui";
+import { userToday } from "./timezone";
 import { shareCsv } from "./sharing";
 import { ReimbursableSection, ReimbursableSheet, useConfirmRepayment } from "./reimbursables";
-import { DecisionBlock, SgdAmountEditor } from "./decision";
-import { pickImage, RemoteImage, TransactionThumb } from "./images";
+import { SgdAmountEditor } from "./decision";
+import { ActionsSection, AttentionCard, ClassifiedSection, DetailsSection, StatementDataSection, TypeSection } from "./entryDetails";
+import { classificationSummary, entryKindOptions, reimbursedByText, reviewAttention, statementDataRows } from "../../frontend/shared/entryDetails";
+import {
+  emptyPart,
+  initialSplitParts,
+  leftToAssign,
+  partsFromPayload,
+  SPLIT,
+  splitOriginOf,
+  splitOriginText,
+  splitPayload,
+  splitProblem,
+  type SplitPartDraft,
+  type SplitPartPayload,
+} from "../../frontend/shared/split";
+import { pickImage, TransactionThumb } from "./images";
 import { CalendarDay, CalendarRow } from "./calendarRows";
 import { accountDisplay, accountName } from "../../frontend/shared/accounts";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
 import { UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
-import { monthOfRange, monthOptions, monthRange } from "../../frontend/shared/months";
+import { monthOptions } from "../../frontend/shared/months";
+import { groupAccounts } from "../../frontend/shared/accountPage";
+import type { Account } from "../../frontend/shared/accountTypes";
+import {
+  activePreset,
+  cardShort,
+  EMPTY_TX_FILTERS,
+  parseTxFilters,
+  periodPresets,
+  REVIEW_FILTERS,
+  REVIEW_FILTER_LABELS,
+  SOURCE_FILTERS,
+  SOURCE_FILTER_LABELS,
+  STATEMENT_FILTERS,
+  STATEMENT_FILTER_LABELS,
+  summaryParts,
+  TYPE_FILTERS,
+  TYPE_FILTER_LABELS,
+  txFilterChips,
+  txFilterCount,
+  txListQuery,
+  UNCATEGORIZED_FILTER,
+  type TxFilterChip,
+  type TxFilters,
+  type TxSummary,
+} from "../../frontend/shared/transactionFilters";
 import {
   isAmountMissing,
   isAmountUnknown,
@@ -78,65 +121,73 @@ import {
   statementStatusDetail,
   statementStatusLabel,
   reviewStatusParam,
-  reviewReasonsText,
-  classificationLabel,
 } from "../../frontend/shared/entrySource";
 
-/** Filters as the transactions actions expect them (dates are revived on the server). */
-const toQuery = (filters: any, search: string) => {
-  const q: any = { ...filters, search: search || undefined };
-  if (q.dateFrom) q.dateFrom = `${q.dateFrom}T00:00:00`;
-  if (q.dateTo) q.dateTo = `${q.dateTo}T23:59:59`;
-  if (!q.categoryIds?.length) delete q.categoryIds;
-  q.entrySource = q.entrySource ? [q.entrySource] : undefined;
-  // "waiting" (for a statement not issued yet) and "unreconciled" (the rest) go as ?statement=.
-  q.statement = statementParam(q.reconciled);
-  delete q.reconciled;
-  q.reviewStatus = reviewStatusParam(q.reviewStatus);
-  return Object.fromEntries(
-    Object.entries(q).filter(([, v]) => v !== "" && v != null),
-  );
+/**
+ * The list's filters as the getTransactions action takes them: the period's
+ * days as the start of the first and the end of the last, in UTC like the
+ * web (transaction dates are calendar days stored as midnight UTC).
+ */
+const toQuery = (filters: TxFilters) => {
+  const { from, to, ...rest } = txListQuery(filters);
+  const q: any = {
+    ...rest,
+    dateFrom: from ? `${from}T00:00:00.000Z` : undefined,
+    dateTo: to ? `${to}T23:59:59.999Z` : undefined,
+  };
+  return Object.fromEntries(Object.entries(q).filter(([, v]) => v !== "" && v != null));
 };
-const filterCount = (f: any) =>
-  ["dateFrom", "dateTo", "minAmount", "maxAmount", "accountIdentifier", "entrySource", "reconciled", "reviewStatus"].filter((k) => f[k] != null && f[k] !== "")
-    .length + (f.categoryIds?.length ? 1 : 0) + (f.dateOrder === "asc" ? 1 : 0);
 
-function FilterSheet({ visible, onClose, filters, onApply, categories, accounts }: any) {
-  const [draft, setDraft] = useState<any>(filters);
+/** "a:<accountId>" or "c:<accountId>:<cardId>": one choice for the account-or-card picker. */
+const accountChoiceValue = (f: Pick<TxFilters, "account" | "card">) =>
+  f.card ? `c:${f.account}:${f.card}` : f.account ? `a:${f.account}` : "";
+
+function FilterSheet({ visible, onClose, filters, onApply, categories, accounts }: {
+  visible: boolean;
+  onClose: () => void;
+  filters: TxFilters;
+  onApply: (filters: TxFilters) => void;
+  categories: any[] | null;
+  accounts: Account[] | null;
+}) {
+  const [draft, setDraft] = useState<TxFilters>(filters);
   const years = useResource<number[]>("getTransactionYears");
   useEffect(() => {
     if (visible) setDraft(filters);
   }, [visible, filters]);
-  const set = (patch: any) => setDraft((d: any) => ({ ...d, ...patch }));
+  const set = (patch: Partial<TxFilters>) => setDraft((d) => ({ ...d, ...patch }));
+  const today = userToday();
+  const preset = activePreset(draft, today);
+  // Grouped like Settings › Accounts & cards: each account, then its cards under it.
+  const { toConfirm, groups } = groupAccounts(accounts || []);
+  const accountOptions = [...toConfirm, ...groups.flatMap((g) => g.accounts)].flatMap((a) => [
+    { label: a.name, value: `a:${a.id}`, color: a.color, hint: a.cards.length ? plural(a.cards.length, "card") : undefined },
+    ...a.cards.map((card) => ({ label: `${a.name} ${cardShort(card)}`, value: `c:${a.id}:${card.id}`, color: a.color, hint: cardDisplay(card) })),
+  ]);
+  const months = monthOptions(years.data || [], today);
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
-      title="Filter activity"
+      title="Filters"
       footer={
         <View style={styles.row}>
           <Button
-            title="Reset"
+            title="Clear all"
             secondary
             style={{ flex: 1 }}
             onPress={() => {
-              onApply({});
+              onApply({ ...EMPTY_TX_FILTERS, q: filters.q });
               onClose();
             }}
           />
           <Button
-            title="Apply filters"
+            title="Apply"
             style={{ flex: 2 }}
             onPress={() => {
-              if (draft.minAmount != null && draft.minAmount !== "" && !Number.isFinite(Number(draft.minAmount)))
-                return Alert.alert("Minimum amount must be a number");
-              if (draft.maxAmount != null && draft.maxAmount !== "" && !Number.isFinite(Number(draft.maxAmount)))
-                return Alert.alert("Maximum amount must be a number");
-              onApply({
-                ...draft,
-                minAmount: draft.minAmount === "" || draft.minAmount == null ? undefined : Number(draft.minAmount),
-                maxAmount: draft.maxAmount === "" || draft.maxAmount == null ? undefined : Number(draft.maxAmount),
-              });
+              if (draft.min !== "" && !Number.isFinite(Number(draft.min))) return Alert.alert("Minimum amount must be a number");
+              if (draft.max !== "" && !Number.isFinite(Number(draft.max))) return Alert.alert("Maximum amount must be a number");
+              onApply(draft);
               onClose();
             }}
           />
@@ -144,101 +195,140 @@ function FilterSheet({ visible, onClose, filters, onApply, categories, accounts 
       }
     >
       <Choice
-        label="Month"
-        value={monthOfRange(draft.dateFrom, draft.dateTo)}
-        options={[{ label: "All time", value: "" }, ...monthOptions(years.data || [])]}
-        onChange={(month) => set(month ? monthRange(month) : { dateFrom: undefined, dateTo: undefined })}
+        label="Account or card"
+        value={accountChoiceValue(draft)}
+        options={[{ label: "All accounts", value: "" }, ...accountOptions]}
+        onChange={(value: string) => {
+          const [kind, account = "", card = ""] = String(value || "").split(":");
+          set(kind === "c" ? { account, card } : { account: kind === "a" ? account : "", card: "" });
+        }}
       />
-      <View style={[styles.row, { alignItems: "flex-start" }]}>
-        <View style={{ flex: 1 }}>
-          <DateField label="From" value={draft.dateFrom || ""} onChange={(dateFrom) => set({ dateFrom })} />
+      <Section title="Period">
+        <View style={{ gap: 10 }}>
+          <Chips
+            values={periodPresets(today).map((p) => p.key)}
+            labels={Object.fromEntries(periodPresets(today).map((p) => [p.key, p.label]))}
+            value={preset ?? ""}
+            onChange={(key) => {
+              const chosen = periodPresets(today).find((p) => p.key === key);
+              if (chosen) set(chosen.patch);
+            }}
+          />
+          <Choice
+            label="Month"
+            compact
+            value={draft.month}
+            options={[{ label: draft.from || draft.to ? "Custom range" : "Any month", value: "" }, ...months]}
+            onChange={(month: string) => set({ month: month || "", from: "", to: "" })}
+          />
+          <View style={[styles.row, { alignItems: "flex-start" }]}>
+            <View style={{ flex: 1 }}>
+              <DateField label="From" value={draft.month ? "" : draft.from} onChange={(from) => set({ month: "", from, to: draft.month ? "" : draft.to })} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <DateField label="To" value={draft.month ? "" : draft.to} onChange={(to) => set({ month: "", to, from: draft.month ? "" : draft.from })} />
+            </View>
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <DateField label="To" value={draft.dateTo || ""} onChange={(dateTo) => set({ dateTo })} />
+      </Section>
+      <Section title="Amount">
+        <View style={[styles.row, { alignItems: "flex-start" }]}>
+          <View style={{ flex: 1 }}>
+            <Input label="Min" value={draft.min} keyboardType="decimal-pad" placeholder="0.00" onChangeText={(min: string) => set({ min: min.trim() })} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input label="Max" value={draft.max} keyboardType="decimal-pad" placeholder="0.00" onChangeText={(max: string) => set({ max: max.trim() })} />
+          </View>
         </View>
-      </View>
+      </Section>
       <Section title="Type">
-        <Segmented
-          values={["", "income", "expense"]}
-          labels={{ "": "All", income: "Money in", expense: "Money out" }}
-          value={draft.transactionType || ""}
-          onChange={(transactionType) => set({ transactionType: transactionType || undefined })}
+        <Chips
+          values={["", ...TYPE_FILTERS]}
+          labels={{ "": "All", ...TYPE_FILTER_LABELS }}
+          value={draft.type}
+          onChange={(type) => set({ type: type as TxFilters["type"] })}
         />
       </Section>
-      <View style={[styles.row, { alignItems: "flex-start" }]}>
-        <View style={{ flex: 1 }}>
-          <Input
-            label="Min amount"
-            value={draft.minAmount == null ? "" : String(draft.minAmount)}
-            keyboardType="decimal-pad"
-            onChangeText={(minAmount: string) => set({ minAmount })}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Input
-            label="Max amount"
-            value={draft.maxAmount == null ? "" : String(draft.maxAmount)}
-            keyboardType="decimal-pad"
-            onChangeText={(maxAmount: string) => set({ maxAmount })}
-          />
-        </View>
-      </View>
-      <Choice
-        label="Account"
-        value={draft.accountIdentifier || ""}
-        options={[
-          { label: "All accounts", value: "" },
-          ...(accounts || []).map((a: any) => ({
-            label: accountDisplay(a),
-            value: a.accountIdentifier,
-            color: a.color,
-          })),
-        ]}
-        onChange={(accountIdentifier) => set({ accountIdentifier: accountIdentifier || undefined })}
-      />
-      <Choice
-        label="Source"
-        value={draft.entrySource || ""}
-        options={[
-          { label: "All sources", value: "" },
-          ...ENTRY_SOURCES.map((source) => ({ label: ENTRY_SOURCE_LABELS[source], value: source })),
-        ]}
-        onChange={(entrySource) => set({ entrySource: entrySource || undefined })}
-      />
-      <Section title="Reconciled">
+      <Section title="Source">
         <Chips
-          values={["", "reconciled", "waiting", "unreconciled"]}
-          labels={{ "": "All", ...Object.fromEntries(RECONCILED_FILTER_OPTIONS.slice(1).map((option) => [option.value, option.label])) }}
-          value={draft.reconciled || ""}
-          onChange={(reconciled) => set({ reconciled: reconciled || undefined })}
+          values={["", ...SOURCE_FILTERS]}
+          labels={{ "": "All", ...SOURCE_FILTER_LABELS }}
+          value={draft.source}
+          onChange={(source) => set({ source: source as TxFilters["source"] })}
         />
       </Section>
       <Section title="Review">
+        {/* Reviewed entries by default: the rest wait in To review, outside the ledger. */}
         <Segmented
-          values={["", "to_review", "reviewed"]}
-          labels={{ "": REVIEW.all, to_review: REVIEW.toReview, reviewed: REVIEW.reviewed }}
-          value={draft.reviewStatus || ""}
-          onChange={(reviewStatus) => set({ reviewStatus: reviewStatus || undefined })}
+          values={[...REVIEW_FILTERS]}
+          labels={REVIEW_FILTER_LABELS}
+          value={draft.review}
+          onChange={(review) => set({ review: review as TxFilters["review"] })}
+        />
+      </Section>
+      <Section title="Statement">
+        <Chips
+          values={["", ...STATEMENT_FILTERS]}
+          labels={{ "": "All", ...STATEMENT_FILTER_LABELS }}
+          value={draft.statement}
+          onChange={(statement) => set({ statement: statement as TxFilters["statement"] })}
         />
       </Section>
       <Section title="Order">
         <Segmented
           values={["desc", "asc"]}
           labels={{ desc: "Newest first", asc: "Oldest first" }}
-          value={draft.dateOrder || "desc"}
-          onChange={(dateOrder) => set({ dateOrder })}
+          value={draft.order}
+          onChange={(order) => set({ order: order === "asc" ? "asc" : "desc" })}
         />
       </Section>
       <Section title="Categories" hint="Leave all unticked to include every category.">
         <MultiSelect
-          options={(categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }))}
-          value={draft.categoryIds || []}
-          onChange={(categoryIds) => set({ categoryIds })}
+          options={[
+            ...(categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+            ...((categories || []).some((c: any) => c.name === "Uncategorized")
+              ? []
+              : [{ label: "Uncategorized", value: UNCATEGORIZED_FILTER, color: UNCATEGORIZED_COLOR }]),
+          ]}
+          value={draft.categories}
+          onChange={(categories) => set({ categories })}
         />
       </Section>
     </Sheet>
   );
 }
+
+/** An active filter as a removable chip: its colour dot, its name and a close button. */
+function FilterChip({ chip, onRemove }: { chip: TxFilterChip; onRemove: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Remove ${chip.label}`}
+      onPress={onRemove}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        maxWidth: 220,
+        minHeight: 34,
+        paddingLeft: 11,
+        paddingRight: 8,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: pressed ? colors.sunken : colors.card,
+      })}
+    >
+      {chip.color ? <Dot color={chip.color} size={8} /> : null}
+      <Txt size={13} numberOfLines={1} style={{ flexShrink: 1 }}>
+        {chip.label}
+      </Txt>
+      <Ionicons name="close" size={16} color={colors.muted} />
+    </Pressable>
+  );
+}
+
 function BulkSheet({ visible, onClose, kind, categories, onApply, count }: any) {
   const [categoryId, setCategoryId] = useState("");
   const [date, setDate] = useState("");
@@ -272,40 +362,110 @@ function BulkSheet({ visible, onClose, kind, categories, onApply, count }: any) 
     </Sheet>
   );
 }
+/**
+ * Filters from navigation params: the web's URL params (account, card, month,
+ * category, q, type, source, review, statement, min, max, from, to, order),
+ * plus `search` from older links and `filters` with the old field names.
+ */
+function filtersFromParams(params: any): TxFilters {
+  const flat: Record<string, string> = {};
+  for (const [key, value] of Object.entries(params || {})) if (typeof value === "string") flat[key] = value;
+  if (flat.search && !flat.q) flat.q = flat.search;
+  const old = params?.filters;
+  if (old && typeof old === "object") {
+    if (old.reconciled) flat.statement = String(old.reconciled);
+    if (old.dateFrom) flat.from = String(old.dateFrom).slice(0, 10);
+    if (old.dateTo) flat.to = String(old.dateTo).slice(0, 10);
+  }
+  return parseTxFilters(flat);
+}
+
 export function TransactionsScreen({ navigation, route }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
-  const [search, setSearch] = useState(route.params?.search || "");
-  const [query, setQuery] = useState(search);
-  const [filters, setFilters] = useState<any>({});
+  const [filters, setFilters] = useState<TxFilters>(() => filtersFromParams(route.params));
+  const [search, setSearch] = useState(filters.q);
   const [showFilters, setShowFilters] = useState(false);
+  // An entry a link opened: the list loads down to it, scrolls there and opens it.
+  const [focus, setFocus] = useState<{ id: string; offset: number } | null>(null);
+  const [entryNote, setEntryNote] = useState("");
+  const [summary, setSummary] = useState<TxSummary | null>(null);
+  const listRef = useRef<SectionList<any>>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [allFiltered, setAllFiltered] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [bulk, setBulk] = useState<"" | "category" | "date">("");
   const [reimbursing, setReimbursing] = useState(false);
+  // Home, Analytics and other screens open the list filtered (the same
+  // params as the web's URL); each visit with params starts from them.
+  const paramsKey = JSON.stringify(route.params ?? {});
+  const seenParams = useRef(paramsKey);
   useEffect(() => {
-    if (route.params?.search != null) setSearch(route.params.search);
-  }, [route.params?.search]);
-  // The dashboard opens the list filtered, e.g. entries no statement has matched.
+    if (seenParams.current === paramsKey) return;
+    seenParams.current = paramsKey;
+    const next = filtersFromParams(route.params);
+    setFilters(next);
+    setSearch(next.q);
+    setFocus(null);
+    setEntryNote("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramsKey]);
   useEffect(() => {
-    if (route.params?.filters) setFilters(route.params.filters);
-  }, [route.params?.filters]);
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 300);
+    const timer = setTimeout(() => setFilters((f) => (f.q === search.trim() ? f : { ...f, q: search.trim() })), 300);
     return () => clearTimeout(timer);
   }, [search]);
-  const q = toQuery(filters, query);
+  const changeFilters = (patch: Partial<TxFilters>) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    if ("q" in patch) setSearch(patch.q ?? "");
+    setFocus(null);
+    setEntryNote("");
+  };
+  // entry=<id>: where it sits under these filters. Waiting for review, it is
+  // outside the default (reviewed) list, so the list shows every status.
+  const entryId = typeof route.params?.entry === "string" ? route.params.entry : "";
+  const entryKey = `${paramsKey}`;
+  const placed = useRef("");
+  useEffect(() => {
+    if (!entryId || placed.current === entryKey) return;
+    placed.current = entryKey;
+    const start = filtersFromParams(route.params);
+    void (async () => {
+      try {
+        let position: any = await call("getTransactionPosition", entryId, toQuery(start));
+        let used = start;
+        if (position && !position.matches && position.reviewStatus === "to_review" && start.review === "reviewed") {
+          used = { ...start, review: "all" };
+          position = await call("getTransactionPosition", entryId, toQuery(used));
+        }
+        if (position?.matches && position.offset != null) {
+          setFilters(used);
+          setFocus({ id: entryId, offset: position.offset });
+        } else setEntryNote(position ? "That entry isn't in this list." : "That entry no longer exists.");
+      } catch (err: any) {
+        setEntryNote(err.message);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryKey]);
+  const q = toQuery(filters);
   const list = usePaged(
     "getTransactions",
-    (offset, limit) => [{ ...q, limit, offset }],
-    (d) => ({ items: d.transactions || [], total: d.total || 0 }),
+    (offset, limit) => [{ ...q, limit, offset, includeSummary: offset === 0 }],
+    (d) => {
+      if (d.summary) setSummary(d.summary);
+      return { items: d.transactions || [], total: d.total || 0 };
+    },
     [q],
     50,
+    focus ? focus.offset + 1 : 0,
   );
   const categories = useResource("getCategories", { scope: "main" });
   const accounts = useResource("getAccountNumbers");
+  const financialAccounts = useResource<Account[]>("getAccounts", { includeArchived: false });
+  // The list is reviewed entries only; this says how many wait in To review.
+  const toReview = useResource<{ total: number }>("getReviewQueue", { limit: 1 });
+  const waiting = toReview.data?.total ?? 0;
   const names = useMemo(
     () => Object.fromEntries((accounts.data || []).map((a: any) => [a.accountIdentifier, a.label || a.accountIdentifier])),
     [accounts.data],
@@ -328,6 +488,28 @@ export function TransactionsScreen({ navigation, route }: any) {
     }
     return out;
   }, [list.items]);
+  // Once the focused entry is loaded: scroll to its day, then open it.
+  const opened = useRef("");
+  useEffect(() => {
+    if (!focus || opened.current === focus.id) return;
+    const sectionIndex = sections.findIndex((section) => section.data[0].some((row: any) => row.id === focus.id));
+    if (sectionIndex < 0) return;
+    opened.current = focus.id;
+    const item = sections[sectionIndex].data[0].find((row: any) => row.id === focus.id);
+    const timer = setTimeout(() => {
+      try {
+        listRef.current?.scrollToLocation({ sectionIndex, itemIndex: 0, viewOffset: 12, animated: false });
+      } catch {}
+      setTimeout(() => navigation.navigate("Transaction", { id: focus.id, item }), 350);
+    }, 150);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, sections]);
+  const lookups = useMemo(
+    () => ({ accounts: financialAccounts.data || [], categories: (categories.data as any[]) || [] }),
+    [financialAccounts.data, categories.data],
+  );
+  const chips = txFilterChips(filters, lookups);
   const count = allFiltered ? list.total - excluded.length : selected.length;
   const isSelected = (id: string) => (allFiltered ? !excluded.includes(id) : selected.includes(id));
   const toggle = (id: string) => {
@@ -359,11 +541,21 @@ export function TransactionsScreen({ navigation, route }: any) {
     )
       .then((csv) => shareCsv("fortuna-transactions.csv", csv))
       .catch(notice);
-  const active = filterCount(filters);
+  const active = txFilterCount(filters);
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <SectionList
+        ref={listRef}
         sections={sections}
+        onScrollToIndexFailed={(info: any) => {
+          // Rows further down aren't measured yet: go near, then try again.
+          listRef.current?.getScrollResponder?.()?.scrollTo?.({ y: info.averageItemLength * info.index, animated: false });
+          setTimeout(() => {
+            try {
+              listRef.current?.scrollToLocation({ sectionIndex: info.index, itemIndex: 0, viewOffset: 12, animated: false });
+            } catch {}
+          }, 120);
+        }}
         keyExtractor={(rows) => rows[0]?.id}
         stickySectionHeadersEnabled={false}
         contentContainerStyle={[styles.content, { gap: 0 }]}
@@ -393,82 +585,121 @@ export function TransactionsScreen({ navigation, route }: any) {
                 </View>
               }
             />
-            <SearchBar
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Merchant, label or description"
-              label="Search transactions"
-            />
             <View style={[styles.row, { gap: 8 }]}>
+              <View style={{ flex: 1 }}>
+                <SearchBar
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Merchant, label or amount"
+                  label="Search transactions"
+                />
+              </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Filters"
+                accessibilityLabel={active ? `Filters, ${active} on` : "Filters"}
                 onPress={() => setShowFilters(true)}
-                style={{
+                style={({ pressed }) => ({
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 6,
-                  paddingHorizontal: 14,
-                  paddingVertical: 9,
+                  alignSelf: "stretch",
+                  paddingHorizontal: 12,
                   borderRadius: RADIUS.control,
-                  backgroundColor: active ? colors.tint : colors.card,
+                  backgroundColor: active ? colors.tint : pressed ? colors.sunken : colors.card,
                   borderWidth: 1,
                   borderColor: active ? colors.purple : colors.line,
-                }}
+                })}
               >
-                <Ionicons name="options-outline" size={16} color={active ? colors.purple : colors.muted} />
-                <Txt bold size={13} style={{ color: active ? colors.purple : colors.muted }}>
-                  Filters{active ? ` · ${active}` : ""}
+                <Ionicons name="options-outline" size={17} color={active ? colors.purple : colors.text} />
+                <Txt bold size={13} style={{ color: active ? colors.purple : colors.text }}>
+                  Filters
                 </Txt>
+                {active ? (
+                  <View style={{ minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: colors.purple, alignItems: "center", justifyContent: "center" }}>
+                    <Txt bold size={11} style={{ color: "#FFFFFF" }}>
+                      {active}
+                    </Txt>
+                  </View>
+                ) : null}
               </Pressable>
-              <View style={{ flex: 1 }}>
-                <Chips
-                  values={["", "income", "expense"]}
-                  labels={{ "": "All", income: "Money in", expense: "Money out" }}
-                  value={filters.transactionType || ""}
-                  onChange={(t) => setFilters((f: any) => ({ ...f, transactionType: t || undefined }))}
-                />
-              </View>
             </View>
-            {(filters.dateFrom ||
-              filters.dateTo ||
-              filters.categoryIds?.length ||
-              filters.accountIdentifier ||
-              filters.entrySource ||
-              filters.reconciled ||
-              filters.reviewStatus) && (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {(filters.dateFrom || filters.dateTo) && (
-                  <Pill icon="calendar-outline" tone="purple" label={`${fmtDate(filters.dateFrom) || "Start"} – ${fmtDate(filters.dateTo) || "now"}`} />
-                )}
-                {filters.categoryIds?.length > 0 && (
-                  <Pill icon="pricetag-outline" tone="purple" label={`${filters.categoryIds.length} categor${filters.categoryIds.length === 1 ? "y" : "ies"}`} />
-                )}
-                {filters.accountIdentifier && (
-                  <Pill icon="card-outline" tone="purple" label={names[filters.accountIdentifier] || filters.accountIdentifier} />
-                )}
-                {filters.entrySource && (
-                  <Pill icon="git-branch-outline" tone="purple" label={entrySourceLabel(filters.entrySource)} />
-                )}
-                {filters.reconciled && (
-                  <Pill
-                    icon="checkmark-circle-outline"
-                    tone="purple"
-                    label={RECONCILED_FILTER_OPTIONS.find((option) => option.value === filters.reconciled)?.label ?? "Not reconciled"}
-                  />
-                )}
-                {filters.reviewStatus && (
-                  <Pill
-                    icon="eye-outline"
-                    tone="purple"
-                    label={filters.reviewStatus === "to_review" ? REVIEW.toReview : REVIEW.reviewed}
-                  />
-                )}
-                <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={() => setFilters({})}>
-                  <Pill icon="close" tone="red" label="Clear" />
+            {chips.length > 0 && (
+              // One row: the chips scroll sideways, "Clear all" stays at its end.
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ flex: 1 }}
+                  contentContainerStyle={{ gap: 6, alignItems: "center", paddingRight: 4 }}
+                >
+                  {chips.map((chip) => (
+                    <FilterChip key={chip.key} chip={chip} onRemove={() => changeFilters(chip.without)} />
+                  ))}
+                </ScrollView>
+                <View style={{ width: 1, height: 20, backgroundColor: colors.line }} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear all filters"
+                  onPress={() => changeFilters({ ...EMPTY_TX_FILTERS, q: filters.q })}
+                  style={({ pressed }) => ({ minHeight: 34, justifyContent: "center", paddingLeft: 8, paddingRight: 2, opacity: pressed ? 0.6 : 1 })}
+                >
+                  <Txt bold size={13} tone="purple">
+                    Clear all
+                  </Txt>
                 </Pressable>
               </View>
             )}
+            {!!entryNote && (
+              <Txt muted size={13} style={{ paddingHorizontal: 2 }}>
+                {entryNote}
+              </Txt>
+            )}
+            {(summary && list.loaded) || (filters.review === "reviewed" && waiting > 0) ? (
+              <View style={{ gap: 6, paddingHorizontal: 2 }}>
+                {summary && list.loaded ? (
+                  <Txt size={13} muted>
+                    {/* The count is the heading; the money in and out of every page follows. */}
+                    {summaryParts(summary)
+                      .slice(1)
+                      .map((part, index) => {
+                        const space = part.indexOf(" ");
+                        return (
+                          <React.Fragment key={part}>
+                            {index ? "  ·  " : ""}
+                            <Txt size={13} figure>
+                              {part.slice(0, space)}
+                            </Txt>
+                            {part.slice(space)}
+                          </React.Fragment>
+                        );
+                      })}
+                  </Txt>
+                ) : null}
+                {filters.review === "reviewed" && waiting > 0 && (
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={`${waiting} ${REVIEW.waiting}. Review`}
+                    onPress={() => navigation.navigate("Review")}
+                    style={[styles.row, { gap: 8, alignItems: "center" }]}
+                  >
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.amber }} />
+                    <Txt size={13} muted>
+                      <Txt size={13} bold>
+                        {waiting}
+                      </Txt>{" "}
+                      {REVIEW.waiting}
+                    </Txt>
+                    <Txt size={13} muted>
+                      ·
+                    </Txt>
+                    <Txt size={13} bold tone="purple">
+                      Review
+                    </Txt>
+                    <Ionicons name="arrow-forward" size={13} color={colors.purple} style={{ marginLeft: -4 }} />
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
             {selecting && (
               <Banner
                 tone="purple"
@@ -503,6 +734,7 @@ export function TransactionsScreen({ navigation, route }: any) {
                 }}
                 selectable={selecting}
                 selected={selecting && isSelected(item.id)}
+                highlight={focus?.id === item.id}
                 onLongPress={() => {
                   if (!selecting) {
                     setSelecting(true);
@@ -522,7 +754,7 @@ export function TransactionsScreen({ navigation, route }: any) {
               <Empty
                 icon="search-outline"
                 title="No transactions"
-                message={query || active ? "Nothing matches these filters." : "Import a statement to get started."}
+                message={filters.q || active ? "Nothing matches these filters." : "Import a statement to get started."}
               />
             </Card>
           ) : null
@@ -601,9 +833,9 @@ export function TransactionsScreen({ navigation, route }: any) {
         visible={showFilters}
         onClose={() => setShowFilters(false)}
         filters={filters}
-        onApply={setFilters}
-        categories={categories.data}
-        accounts={accounts.data}
+        onApply={(next) => changeFilters(next)}
+        categories={categories.data as any[] | null}
+        accounts={financialAccounts.data}
       />
       <BulkSheet
         visible={!!bulk}
@@ -628,7 +860,6 @@ export function TransactionScreen({ navigation, route }: any) {
   const categories = useResource("getCategories", { scope: "main" });
   const accounts = useResource("getAccountNumbers");
   const [editing, setEditing] = useState(false);
-  const [showMeta, setShowMeta] = useState(false);
   const [logoSheet, setLogoSheet] = useState(false);
   const t = tx.data || route.params.item;
   if (!t)
@@ -696,12 +927,33 @@ export function TransactionScreen({ navigation, route }: any) {
     await tx.reload();
   };
   const autoLogo = t.imageSource === "auto" && !!t.imageId;
-  const assistantEntry =
-    t.entrySource === "assistant" &&
-    !!(t.metadata?.classification?.decidedBy || t.metadata?.classification?.assistant || t.metadata?.merchant || t.metadata?.transactionType);
-  const metadata = Object.entries(t.metadata || {}).filter(
-    ([k, v]) => v != null && v !== "" && typeof v !== "object" && !["parserId", ...(assistantEntry ? ["merchant", "transactionType"] : [])].includes(k),
-  );
+  const meta = (t.metadata || {}) as Record<string, any>;
+  const assistantEntry = t.entrySource === "assistant";
+  const toReview = t.reviewStatus === "to_review";
+  const splitOrigin = splitOriginOf(t);
+  const undoSplit = (parentId: string) =>
+    confirm(SPLIT.undo, SPLIT.undoConfirm, async () => {
+      const result = await call("unsplitTransaction", parentId);
+      toast(SPLIT.undone);
+      if (result?.warnings?.length) Alert.alert(SPLIT.undo, result.warnings.join("\n"));
+      navigation.goBack();
+    }, SPLIT.undo);
+  const reasons = toReview ? reviewAttention(t.reviewReasons) : [];
+  const original = originalAmountText(t);
+  const summary = classificationSummary({
+    classification: meta.classification,
+    decision: meta.classification?.assistant,
+    transactionType: assistantEntry ? meta.transactionType : null,
+    merchant: assistantEntry ? meta.merchant : null,
+    metadata: meta,
+    category: t.category?.name ?? null,
+  });
+  const sgdNote = sgdAmountNote({ ...t, sgdEstimate: meta.sgdEstimate });
+  const markReviewed = async () => {
+    await call("setTransactionsReviewStatus", [t.id], "reviewed");
+    toast(REVIEW.markedReviewed);
+    await reload();
+  };
   return (
     <Screen refreshControl={<RefreshControl refreshing={tx.loading && !!tx.data} onRefresh={reload} />}>
       <Card style={{ gap: 8, borderLeftWidth: 4, borderLeftColor: t.account?.color || account?.color || colors.line }}>
@@ -721,9 +973,9 @@ export function TransactionScreen({ navigation, route }: any) {
             <Txt figure size={22} style={{ color: kind === "internal" ? colors.muted : income ? colors.green : colors.red }}>
               {isAmountMissing(t) ? "SGD ?" : `${income ? "+" : "-"}${moneyCode(income ? amountIn : amountOut, t.currency || "SGD")}`}
             </Txt>
-            {!!originalAmountText(t) && (
+            {!!original && (
               <Txt muted size={12}>
-                {originalAmountText(t)}
+                {original}
               </Txt>
             )}
           </View>
@@ -739,192 +991,112 @@ export function TransactionScreen({ navigation, route }: any) {
             </Txt>
           </View>
           {!!t.reimbursementResolvedAt && <Pill tone="purple" label="Resolved manually" />}
-          {kind === "internal" && <Pill tone="blue" label="Internal" />}
-          {kind === "reimbursement" && <Pill tone="green" label="Reimbursement" />}
           {reimbursedBy.length > 0 && <Pill tone="green" label="Reimbursed" />}
-          {t.metadata?.splitFromTransactionId && <Pill tone="amber" label="Split" />}
+          {!!splitOrigin && <Pill tone="amber" label={SPLIT.title} />}
           {!!statementNote(t) && <StatementPill statement={statementNote(t)!} />}
-          {t.reviewStatus === "to_review" && <Pill tone="amber" label={REVIEW.toReview} />}
+          {toReview && <Pill tone="amber" label={REVIEW.toReview} />}
           {isEstimated(t) && <Pill tone="amber" label="Estimated" />}
           {isAmountMissing(t) && <Pill tone="amber" label="No SGD amount" />}
         </View>
       </Card>
-      {!!t.originalCurrency && (
-        <Section title="SGD amount">
-          <Card style={{ gap: 12 }}>
-            <KeyValue label="Charged" mono value={originalAmountText(t)} />
-            {!isAmountMissing(t) && (
-              <KeyValue label={isEstimated(t) ? "SGD (estimated)" : "SGD"} mono value={money(income ? amountIn : amountOut)} />
-            )}
-            {!!sgdAmountNote({ ...t, sgdEstimate: t.metadata?.sgdEstimate }) && (
-              <Txt muted size={12}>
-                {sgdAmountNote({ ...t, sgdEstimate: t.metadata?.sgdEstimate })}
-              </Txt>
-            )}
-            <SgdAmountEditor
-              key={`${t.id}:${t.updatedAt}`}
-              title={isAmountUnknown(t) ? "Enter the SGD amount" : "Change the SGD amount"}
-              initial={income ? amountIn || null : amountOut || null}
-              onSave={async (amount, source) => {
-                await call("correctReviewEntries", {
-                  ids: [t.id],
-                  sgdAmount: amount,
-                  sgdAmountSource: source,
-                  markReviewed: false,
-                });
-                await reload();
-              }}
-            />
-          </Card>
-        </Section>
-      )}
-      <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
-        {t.reviewStatus === "to_review" && (
-          <Button
-            title={REVIEW.markReviewed}
-            compact
-            icon="checkmark-done-outline"
-            onPress={async () => {
-              await call("setTransactionsReviewStatus", [t.id], "reviewed");
-              toast(REVIEW.markedReviewed);
-              await reload();
-            }}
-          />
-        )}
-        <Button title="Edit" compact secondary icon="create-outline" onPress={() => setEditing(true)} />
-        <Button
-          title="Split"
-          compact
-          secondary
-          icon="cut-outline"
-          onPress={() =>
-            kind === "reimbursement" || reimbursedBy.length
-              ? Alert.alert(
-                  "Can’t split this yet",
-                  "Reimbursement transactions cannot be split. Remove the reimbursement links first, then link the split transactions.",
-                )
-              : navigation.navigate("Split", { item: t })
-          }
-        />
-        <Button
-          title={income ? (kind === "reimbursement" ? "Pays back" : "Reimbursement") : "Reimbursed by"}
-          compact
-          secondary
-          icon="link-outline"
-          onPress={() =>
-            income ? (kind === "reimbursement" ? openPicker("expenses") : setKind("reimbursement")) : openPicker("reimbursements")
-          }
-        />
-        <Button
-          title="Delete"
-          compact
-          secondary
-          danger
-          icon="trash-outline"
-          onPress={() =>
-            confirm("Delete transaction?", "This permanently removes the transaction.", async () => {
-              await call("deleteTransaction", t.id);
-              toast("Transaction deleted");
-              navigation.goBack();
-            }, "Delete")
-          }
-        />
-      </View>
-      <Section title="Details">
-        <Card style={{ gap: 12 }}>
-          <KeyValue
-            label="Date"
-            value={typeof t.metadata?.time === "string" ? `${fmtDate(t.date)} · ${t.metadata.time}` : fmtDate(t.date)}
-          />
-          <KeyValue label="Category" value={category?.name || "Uncategorized"} />
-          <KeyValue label="Account" value={accountText} />
-          {t.balance != null && <KeyValue label="Balance" mono value={money(t.balance, t.currency)} />}
-          {!!t.currency && <KeyValue label="Currency" value={t.currency} />}
-          {!!t.entrySource && <KeyValue label="Source" value={entrySourceLabel(t.entrySource)} />}
-          {!assistantEntry && !!classificationLabel(t.metadata?.classification) && (
-            <KeyValue label="Category from" value={classificationLabel(t.metadata?.classification)!} />
-          )}
-          {t.reviewStatus === "to_review" && (
-            <KeyValue
-              label="Review"
-              value={t.reviewReasons?.length ? `${REVIEW.toReview} · ${reviewReasonsText(t.reviewReasons)}` : REVIEW.toReview}
-            />
-          )}
-          {!!t.entrySource && (
-            <KeyValue
-              label="Reconciled"
-              value={
-                t.reconciled
-                  ? t.reconciledAt
-                    ? `Yes · ${fmtDate(t.reconciledAt)}`
-                    : "Yes"
-                  : [statementStatusLabel(t.statementStatus), statementStatusDetail(t.statementStatus)].filter(Boolean).join(" · ")
-              }
-            />
-          )}
-          {!!(t.importBatch?.filename || t.metadata?.sourceFilename) && (
-            <KeyValue label="Statement" value={t.importBatch?.filename || t.metadata?.sourceFilename} />
-          )}
-          {!!(t.importBatch?.parserId || t.metadata?.parserId) && (
-            <KeyValue label="Parser" value={t.importBatch?.parserId || t.metadata?.parserId} />
-          )}
-        </Card>
-      </Section>
-      {assistantEntry && (
-        <Section title="Decision">
-          <Card style={{ gap: 12 }}>
-            <DecisionBlock
-              classification={t.metadata?.classification}
-              decision={t.metadata?.classification?.assistant}
-              merchant={t.metadata?.merchant}
-              transactionType={t.metadata?.transactionType}
-            />
-          </Card>
-        </Section>
-      )}
-      <Section title="Image">
-        {t.imageId ? (
-          <Card style={{ gap: 12 }}>
-            <RemoteImage path={`/api/images/${t.imageId}`} size={160} fallback={null} />
+      <AttentionCard
+        items={[
+          ...reasons.map((item) => ({ key: item.reason, text: item.text })),
+          ...(isAmountUnknown(t)
+            ? [
+                {
+                  key: "sgd",
+                  text: sgdNote || undefined,
+                  body: (
+                    <SgdAmountEditor
+                      key={`${t.id}:${t.updatedAt}`}
+                      title={isAmountMissing(t) ? "Enter the SGD amount" : "Check the SGD amount"}
+                      initial={income ? amountIn || null : amountOut || null}
+                      onSave={async (amount, source) => {
+                        await call("correctReviewEntries", {
+                          ids: [t.id],
+                          sgdAmount: amount,
+                          sgdAmountSource: source,
+                          markReviewed: false,
+                        });
+                        await reload();
+                      }}
+                    />
+                  ),
+                },
+              ]
+            : []),
+          ...(t.statementStatus?.state === "missing"
+            ? [{ key: "statement", text: `${STATEMENT.missing}: ${statementStatusDetail(t.statementStatus)}` }]
+            : []),
+        ]}
+      />
+      <DetailsSection
+        rows={[
+          { key: "account", label: "Account", value: accountText },
+          ...(t.entrySource
+            ? [
+                {
+                  key: "source",
+                  label: "Source",
+                  value: `${entrySourceLabel(t.entrySource)} · ${
+                    t.reconciled
+                      ? `${STATEMENT.reconciled}${t.reconciledAt ? ` ${fmtWhen(t.reconciledAt)}` : ""}`
+                      : statementStatusLabel(t.statementStatus)
+                  }`,
+                },
+              ]
+            : []),
+          ...(t.balance != null ? [{ key: "balance", label: "Balance", value: money(t.balance, t.currency), mono: true }] : []),
+          ...(original
+            ? [{ key: "foreign", label: "Charged", value: isEstimated(t) ? `${original} · SGD estimated` : original, mono: true }]
+            : []),
+          ...(typeof meta.time === "string" ? [{ key: "time", label: "Time", value: meta.time }] : []),
+          ...(splitOrigin ? [{ key: "split", label: SPLIT.splitFrom, value: splitOriginText(splitOrigin) }] : []),
+        ]}
+      >
+        <View style={[styles.row, { gap: 12, alignItems: "flex-start" }]}>
+          <TransactionThumb item={t} size={44} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={[styles.row, { flexWrap: "wrap" }]}>
+              <Button title={t.imageId ? "Change image" : "Add image"} compact secondary icon="image-outline" onPress={chooseImage} />
+              {!!t.imageId && (
+                <Button
+                  title="Remove"
+                  compact
+                  secondary
+                  danger
+                  icon="trash-outline"
+                  onPress={() => confirm("Remove image?", "The category icon shows instead.", () => setImage(null), "Remove")}
+                />
+              )}
+            </View>
             {autoLogo && (
               <Txt muted size={12}>
                 Logo found for this merchant.
               </Txt>
             )}
-            <View style={styles.row}>
-              <Button title="Replace" compact secondary icon="image-outline" onPress={chooseImage} />
+            <View style={[styles.row, { flexWrap: "wrap" }]}>
               <Button
-                title="Remove"
+                title={autoLogo ? "Another website" : "Logo from website"}
                 compact
-                secondary
-                danger
-                icon="trash-outline"
-                onPress={() => confirm("Remove image?", "The category icon shows instead.", () => setImage(null), "Remove")}
+                ghost
+                icon="globe-outline"
+                onPress={() => setLogoSheet(true)}
               />
+              {autoLogo && (
+                <Button
+                  title="No logo"
+                  compact
+                  ghost
+                  icon="close-circle-outline"
+                  onPress={() =>
+                    confirm("No logo for this merchant?", "Its entries show the category icon instead.", () => setMerchantLogo(null), "No logo")
+                  }
+                />
+              )}
             </View>
-          </Card>
-        ) : (
-          <Button title="Add image" compact secondary icon="image-outline" style={{ alignSelf: "flex-start" }} onPress={chooseImage} />
-        )}
-        <View style={[styles.row, { flexWrap: "wrap" }]}>
-          <Button
-            title={autoLogo ? "Another website" : "Logo from website"}
-            compact
-            secondary
-            icon="globe-outline"
-            onPress={() => setLogoSheet(true)}
-          />
-          {autoLogo && (
-            <Button
-              title="No logo for this merchant"
-              compact
-              secondary
-              icon="close-circle-outline"
-              onPress={() =>
-                confirm("No logo for this merchant?", "Its entries show the category icon instead.", () => setMerchantLogo(null), "No logo")
-              }
-            />
-          )}
+          </View>
         </View>
         <Sheet visible={logoSheet} onClose={() => setLogoSheet(false)} title="Merchant logo" subtitle="Used for this merchant's entries with an automatic logo">
           <Form
@@ -933,15 +1105,13 @@ export function TransactionScreen({ navigation, route }: any) {
             onSave={(value) => setMerchantLogo(String(value.domain || "").trim())}
           />
         </Sheet>
-      </Section>
-      {!income && kind === "none" && <ReimbursableSection transaction={t} onChanged={reload} />}
-      <Section title={ENTRY_TYPE.field}>
-        <Segmented
-          values={income ? ["none", "internal", "reimbursement"] : ["none", "internal"]}
-          labels={{ none: ENTRY_TYPE.none, internal: ENTRY_TYPE.internal, reimbursement: ENTRY_TYPE.reimbursement }}
-          value={kind}
-          onChange={(v) => setKind(v as LinkKind)}
-        />
+      </DetailsSection>
+      <TypeSection
+        kind={kind}
+        income={income}
+        onChange={(next) => setKind(next as LinkKind)}
+        note={t.reimbursementResolvedAt ? "Resolved manually" : null}
+      >
         {kind === "reimbursement" && (
           <Card style={{ gap: 10 }}>
             <View style={styles.between}>
@@ -954,10 +1124,11 @@ export function TransactionScreen({ navigation, route }: any) {
             {reimburses.map((r: any) => (
               <LinkedRow key={r.id} item={r} onPress={() => navigation.push("Transaction", { id: r.id })} />
             ))}
-            <Button title={reimburses.length ? "Edit links" : "Choose expenses"} compact secondary icon="link-outline" onPress={() => openPicker("expenses")} />
+            <Button title={reimburses.length ? "Edit links" : "Choose expenses"} secondary icon="link-outline" onPress={() => openPicker("expenses")} />
           </Card>
         )}
-        {!income && (
+        {!income && kind === "none" && <ReimbursableSection transaction={t} onChanged={reload} />}
+        {!income && kind === "none" && (
           <Card style={{ gap: 10 }}>
             <View style={styles.between}>
               <Txt bold>Reimbursed by</Txt>
@@ -969,10 +1140,11 @@ export function TransactionScreen({ navigation, route }: any) {
             {reimbursedBy.map((r: any) => (
               <LinkedRow key={r.id} item={r} onPress={() => navigation.push("Transaction", { id: r.id })} />
             ))}
-            <Button title="Reimbursed by…" compact secondary icon="link-outline" onPress={() => openPicker("reimbursements")} />
+            <Button title={reimbursedByText(reimbursedBy.length)} secondary icon="link-outline" onPress={() => openPicker("reimbursements")} />
           </Card>
         )}
-      </Section>
+      </TypeSection>
+      <ClassifiedSection summary={summary} />
       {(t.tripEntries?.length > 0 || t.tripFundings?.length > 0) && (
         <Section title="Trips">
           <Group>
@@ -988,17 +1160,39 @@ export function TransactionScreen({ navigation, route }: any) {
           </Group>
         </Section>
       )}
-      {metadata.length > 0 && (
-        <Section title="Source data" action={showMeta ? "Hide" : "Show"} onAction={() => setShowMeta(!showMeta)}>
-          {showMeta && (
-            <Card style={{ gap: 10 }}>
-              {metadata.map(([k, v]) => (
-                <KeyValue key={k} label={humanize(k.replace(/([A-Z])/g, " $1").toLowerCase())} value={String(v)} />
-              ))}
-            </Card>
-          )}
-        </Section>
-      )}
+      <StatementDataSection
+        rows={statementDataRows(
+          { ...(t.importBatch?.filename && !meta.sourceFilename ? { sourceFilename: t.importBatch.filename } : {}), ...meta },
+          { omit: ["time", "accountIdentifier"], omitValues: [t.accountIdentifier] },
+        )}
+      />
+      <ActionsSection>
+        {toReview && <Button title={REVIEW.markReviewed} icon="checkmark-done-outline" onPress={() => void markReviewed().catch(notice)} />}
+        <Button title="Edit" secondary icon="create-outline" onPress={() => setEditing(true)} />
+        {splitOrigin ? (
+          <Button title={SPLIT.undo} secondary icon="arrow-undo-outline" onPress={() => undoSplit(splitOrigin.id)} />
+        ) : (
+          <Button
+            title={SPLIT.action}
+            secondary
+            icon="cut-outline"
+            onPress={() => navigation.navigate("Split", { item: t, target: { kind: "saved", id: t.id } })}
+          />
+        )}
+        <Button
+          title="Delete"
+          secondary
+          danger
+          icon="trash-outline"
+          onPress={() =>
+            confirm("Delete transaction?", "This permanently removes the transaction.", async () => {
+              await call("deleteTransaction", t.id);
+              toast("Transaction deleted");
+              navigation.goBack();
+            }, "Delete")
+          }
+        />
+      </ActionsSection>
       <Sheet visible={editing} onClose={() => setEditing(false)} title="Edit transaction">
         <Form
           key={`${t.id}:${t.updatedAt}`}
@@ -1091,89 +1285,233 @@ function LinkedRow({ item, onPress }: any) {
     </Pressable>
   );
 }
+/**
+ * Split an entry into parts (full screen). params.item is the original (a
+ * saved transaction or a staged row's payload); params.target says where the
+ * parts go: { kind: "saved", id, markReviewed } splits it now, { kind:
+ * "staged", draftId, rowId } keeps the parts on the row until it is committed.
+ * Repays… opens the link picker in pick mode, which comes back with params.picked.
+ */
 export function SplitScreen({ navigation, route }: any) {
-  const { item } = route.params;
+  const { item, target } = route.params;
   const { call } = useApi();
   const categories = useResource("getCategories", { scope: "main" });
-  const field = Number(item.amountIn) > 0 ? "amountIn" : "amountOut";
-  const total = Number(item[field]);
-  const [parts, setParts] = useState<any[]>([
-    { description: item.description, label: item.label || "", amount: "", categoryId: item.categoryId || item.category?.id || "" },
-    { description: item.description, label: "", amount: "", categoryId: "" },
-  ]);
+  const existing: SplitPartPayload[] | null = route.params.parts || null;
+  const [parts, setParts] = useState<SplitPartDraft[]>(() => (existing ? partsFromPayload(existing) : initialSplitParts(item)));
   const [busy, setBusy] = useState(false);
-  const first = Number(parts[0].amount || 0);
-  const second = Math.round((total - first) * 100) / 100;
-  const update = (i: number, patch: any) =>
-    setParts((old) => old.map((p, n) => (n === i ? { ...p, ...patch } : p)));
-  const valid = first > 0 && second > 0 && parts.every((p) => p.description.trim());
+  const picked = route.params.picked;
+  useEffect(() => {
+    if (!picked) return;
+    setParts((old) => old.map((p) => (p.key === picked.key ? { ...p, repays: picked.items } : p)));
+  }, [picked]);
+  const update = (key: string, patch: Partial<SplitPartDraft>) =>
+    setParts((old) => old.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+  const left = leftToAssign(item, parts);
+  const problem = splitProblem(item, parts);
+  const net = (Math.abs(Number(item.amountIn || 0) - Number(item.amountOut || 0)) || 0).toFixed(2);
+  const original = `${Number(item.amountIn || 0) > 0 ? "+" : "−"}${money(Number(net))}`;
+  const options = (categories.data || [])
+    .filter((c: any) => !["Internal", "Reimbursement"].includes(c.name))
+    .map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null }));
+  const addPart = () =>
+    setParts((old) => {
+      const rest = leftToAssign(item, old);
+      const part = emptyPart(item, rest > 0 ? "in" : rest < 0 ? "out" : undefined);
+      return [...old, { ...part, amount: rest ? Math.abs(rest).toFixed(2) : "" }];
+    });
+  const saveStaged = async (splitParts: SplitPartPayload[] | null) => {
+    const { draft } = await call("getAgentDraft", target.draftId);
+    const row = draft.rows.find((r: any) => r.id === target.rowId);
+    if (!row) throw new Error("That row is no longer in the import");
+    await call("updateAgentDraftRow", target.draftId, target.rowId, {
+      expectedVersion: row.version,
+      reviewStatus: "edited",
+      currentPayload: {
+        ...row.currentPayload,
+        splitParts,
+        ...(splitParts ? { linkage: null, reimbursable: false, reimbursableAmount: null, reimbursableNote: null } : {}),
+      },
+    });
+  };
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+      navigation.goBack();
+    } catch (err) {
+      notice(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () =>
+    run(async () => {
+      const payload = splitPayload(parts);
+      if (target.kind === "staged") {
+        await saveStaged(payload);
+        toast(SPLIT.stagedNote(payload.length));
+        return;
+      }
+      const result = await call("splitTransaction", target.id, payload, { markReviewed: !!target.markReviewed });
+      toast(SPLIT.done(payload.length));
+      if (result?.warnings?.length) Alert.alert(SPLIT.title, result.warnings.join("\n"));
+    });
   return (
     <Screen
       footer={
-        <Button
-          title={busy ? "Splitting…" : "Confirm split"}
-          icon="cut-outline"
-          loading={busy}
-          disabled={busy || !valid}
-          onPress={async () => {
-            setBusy(true);
-            try {
-              await call(
-                "splitTransaction",
-                item.id,
-                parts.map((p, i) => ({
-                  description: p.description.trim(),
-                  label: p.label.trim() || undefined,
-                  categoryId: p.categoryId || null,
-                  [field]: i === 0 ? first : second,
-                })),
-              );
-              toast("Transaction split in two");
-              navigation.pop(2);
-            } catch (err) {
-              notice(err);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
+        <>
+          {!!problem && parts.every((p) => p.amount) && (
+            <Txt tone="red" size={13}>
+              {problem}
+            </Txt>
+          )}
+          <View style={[styles.row, { gap: 8 }]}>
+            {target.kind === "staged" && existing && (
+              <Button
+                title={SPLIT.removeSplit}
+                secondary
+                style={{ flex: 1 }}
+                disabled={busy}
+                onPress={() => void run(async () => { await saveStaged(null); toast("Split removed"); })}
+              />
+            )}
+            <Button
+              title={busy ? SPLIT.saving : SPLIT.save}
+              icon="cut-outline"
+              style={{ flex: 2 }}
+              loading={busy}
+              disabled={busy || !!problem}
+              onPress={() => void save()}
+            />
+          </View>
+        </>
       }
     >
-      <Heading title="Split transaction" subtitle={item.label || item.description} />
-      <Card style={{ gap: 6 }}>
-        <KeyValue label="Original" mono value={money(total)} />
-        <KeyValue label="Part 1" mono value={money(first)} />
-        <KeyValue label="Part 2" mono value={money(second)} tone={second > 0 ? undefined : "red"} />
+      <Heading title={SPLIT.title} subtitle={item.label || item.description} />
+      <Card style={{ gap: 8 }}>
+        <Txt muted size={13}>
+          {SPLIT.intro}
+        </Txt>
+        <KeyValue label="Original" mono value={original} />
+        <KeyValue
+          label={SPLIT.leftToAssign}
+          mono
+          tone={Math.abs(left) < 0.005 ? "green" : "red"}
+          value={Math.abs(left) < 0.005 ? SPLIT.allAssigned : `${left > 0 ? "+" : "−"}${money(Math.abs(left))}`}
+        />
       </Card>
-      {parts.map((part, i) => (
-        <Card key={i}>
-          <Txt bold size={16}>
-            Part {i + 1}
-          </Txt>
-          <Input label="Description" value={part.description} onChangeText={(v: string) => update(i, { description: v })} />
-          <Input label="Label" value={part.label} placeholder="Optional" onChangeText={(v: string) => update(i, { label: v })} />
-          {i === 0 ? (
+      {parts.map((part, i) => {
+        const income = part.direction === "in";
+        const kinds = entryKindOptions(income);
+        return (
+          <Card key={part.key} style={{ gap: 10 }}>
+            <View style={styles.between}>
+              <Txt bold size={16}>
+                {SPLIT.part(i)}
+              </Txt>
+              {parts.length > 2 && (
+                <IconButton
+                  icon="close"
+                  size={32}
+                  label={`${SPLIT.removePart} ${i + 1}`}
+                  onPress={() => setParts((old) => old.filter((p) => p.key !== part.key))}
+                />
+              )}
+            </View>
+            <Input label="Description" value={part.description} onChangeText={(v: string) => update(part.key, { description: v })} />
+            <Input label="Label" value={part.label} placeholder="Optional" onChangeText={(v: string) => update(part.key, { label: v })} />
+            <Segmented
+              values={["out", "in"]}
+              labels={{ out: "Money out", in: "Money in" }}
+              value={part.direction}
+              onChange={(v) =>
+                update(part.key, {
+                  direction: v as SplitPartDraft["direction"],
+                  ...(v === "out" && part.kind === "reimbursement" ? { kind: "none", repays: [] } : {}),
+                  ...(v === "in" ? { reimbursable: false, owed: "" } : {}),
+                })
+              }
+            />
             <Input
               label="Amount"
               value={part.amount}
               keyboardType="decimal-pad"
-              hint={`Part 2 gets the remaining ${money(Math.max(second, 0))}.`}
-              onChangeText={(v: string) => update(i, { amount: v })}
+              placeholder="0.00"
+              onChangeText={(v: string) => update(part.key, { amount: v })}
             />
-          ) : (
-            <KeyValue label="Amount" mono value={money(second)} />
-          )}
-          <Choice
-            label="Category"
-            value={part.categoryId}
-            options={[
-              { label: "Uncategorized", value: "" },
-              ...(categories.data || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
-            ]}
-            onChange={(v) => update(i, { categoryId: v })}
-          />
-        </Card>
-      ))}
+            <Segmented
+              values={kinds.map((k) => k.value)}
+              labels={Object.fromEntries(kinds.map((k) => [k.value, k.label]))}
+              value={part.kind}
+              onChange={(v) =>
+                update(part.key, {
+                  kind: v as SplitPartDraft["kind"],
+                  ...(v !== "reimbursement" ? { repays: [] } : {}),
+                  ...(v !== "none" ? { reimbursable: false, owed: "" } : {}),
+                })
+              }
+            />
+            {part.kind === "none" && (
+              <Choice
+                label="Category"
+                value={part.categoryId}
+                options={[{ label: "Uncategorized", value: "" }, ...options]}
+                onChange={(v) => update(part.key, { categoryId: v })}
+              />
+            )}
+            {part.kind === "reimbursement" && (
+              <>
+                {part.repays.map((r) => (
+                  <View key={r.transactionId} style={styles.between}>
+                    <Txt size={13} numberOfLines={1} style={{ flex: 1 }}>
+                      {r.label || r.description || "Expense"}
+                      {r.date ? ` · ${fmtDate(r.date)}` : ""}
+                    </Txt>
+                    <Txt mono size={13} tone="green">
+                      {money(Number(r.amount))}
+                    </Txt>
+                  </View>
+                ))}
+                <Button
+                  title={part.repays.length ? SPLIT.repaysCount(part.repays.length) : SPLIT.repays}
+                  secondary
+                  icon="link-outline"
+                  disabled={!(Number(part.amount) > 0)}
+                  onPress={() =>
+                    navigation.navigate("LinkPicker", {
+                      subject: target.kind === "staged" ? { draftRowId: target.rowId } : { transactionId: target.id },
+                      mode: "expenses",
+                      title: part.label || part.description,
+                      pick: { key: part.key, amount: Number(part.amount), selected: part.repays },
+                    })
+                  }
+                />
+              </>
+            )}
+            {part.kind === "none" && part.direction === "out" && (
+              <>
+                <Checkbox checked={part.reimbursable} label={SPLIT.owedBack} onChange={(v) => update(part.key, { reimbursable: v, owed: v ? part.owed : "" })} />
+                {part.reimbursable && (
+                  <Input
+                    label="Amount owed"
+                    value={part.owed}
+                    keyboardType="decimal-pad"
+                    placeholder="All of it"
+                    onChangeText={(v: string) => update(part.key, { owed: v })}
+                  />
+                )}
+              </>
+            )}
+          </Card>
+        );
+      })}
+      <Button
+        title={SPLIT.addPart}
+        secondary
+        icon="add"
+        disabled={parts.length >= 20}
+        onPress={addPart}
+      />
     </Screen>
   );
 }
@@ -1193,6 +1531,9 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const initial: Array<{ transactionId: string; amount: number; date: string; description: string; label: string | null; owed?: number; outstanding: number }> =
     route.params.initial || [];
   const confirmMode: { amountIn: number } | undefined = route.params.confirm;
+  /** Choosing what a split part repays: nothing is saved, the choice goes back to the Split screen. */
+  const pick: { key: string; amount: number; selected: Array<{ transactionId: string; amount: number; description?: string; label?: string | null; date?: string }> } | undefined =
+    route.params.pick;
   const repayment = useConfirmRepayment(subjectIdOf(subject), () => navigation.goBack());
   const { call } = useApi();
   const { colors } = useTheme();
@@ -1206,10 +1547,16 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const [known, setKnown] = useState<Map<string, any>>(
     () =>
       new Map(
-        initial.map((i) => [
-          `t:${i.transactionId}`,
-          { key: `t:${i.transactionId}`, date: i.date, description: i.description, label: i.label, amount: i.owed ?? i.outstanding, available: i.outstanding },
-        ]),
+        [
+          ...initial.map((i): [string, any] => [
+            `t:${i.transactionId}`,
+            { key: `t:${i.transactionId}`, date: i.date, description: i.description, label: i.label, amount: i.owed ?? i.outstanding, available: i.outstanding },
+          ]),
+          ...(pick?.selected || []).map((i): [string, any] => [
+            `t:${i.transactionId}`,
+            { key: `t:${i.transactionId}`, date: i.date, description: i.description, label: i.label ?? null },
+          ]),
+        ],
       ),
   );
   const [selection, setSelection] = useState<Map<string, number>>(new Map());
@@ -1276,20 +1623,21 @@ export function LinkPickerScreen({ navigation, route }: any) {
     if (data) void load(0, query);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrow]);
-  const readOnly = subjectIsSaved ? (data?.subject.linked || []).filter((l: any) => l.key.startsWith("r:")) : [];
+  const readOnly = subjectIsSaved && !pick ? (data?.subject.linked || []).filter((l: any) => l.key.startsWith("r:")) : [];
   useEffect(() => {
     if (!data || initialized) return;
     const start = new Map<string, number>([
-      ...data.subject.linked
+      ...(pick ? [] : data.subject.linked)
         .filter((l: any) => !(subjectIsSaved && l.key.startsWith("r:")))
         .map((l: any): [string, number] => [l.key, Number(l.amount)]),
       ...initial.map((i): [string, number] => [`t:${i.transactionId}`, round2(i.amount)]),
+      ...(pick?.selected || []).map((i): [string, number] => [`t:${i.transactionId}`, round2(i.amount)]),
     ]);
     setSelection(start);
     setInputs(Object.fromEntries([...start].map(([k, v]) => [k, String(v)])));
     setInitialized(true);
   }, [data, initialized, subjectIsSaved]);
-  const subjectAmount = Number(data?.subject.amount || 0);
+  const subjectAmount = pick ? Number(pick.amount) : Number(data?.subject.amount || 0);
   const allocated = round2([...selection.values()].reduce((s, v) => s + v, 0));
   const remaining = round2(subjectAmount - allocated);
   const capFor = (key: string, current = selection.get(key) || 0) => {
@@ -1326,8 +1674,9 @@ export function LinkPickerScreen({ navigation, route }: any) {
   const visible = tab === "saved" ? saved : tab === "import" ? inImport : elsewhere;
   const tabs = ["saved", ...(currentDraftId ? ["import"] : []), "staged"];
   // Confirming marks the money in a Reimbursement, so it needn't be one yet.
-  const roleProblem =
-    confirmMode && /not marked as a reimbursement$/.test(data?.subject.roleProblem || "") ? null : data?.subject.roleProblem;
+  const roleProblem = pick
+    ? null
+    : confirmMode && /not marked as a reimbursement$/.test(data?.subject.roleProblem || "") ? null : data?.subject.roleProblem;
   const overCap = [...selection].some(([k, v]) => {
     const c = known.get(k);
     return c && v > Number(c.available) + EPS;
@@ -1339,11 +1688,30 @@ export function LinkPickerScreen({ navigation, route }: any) {
           {!!error && <Txt tone="red" size={13}>{error}</Txt>}
           {repayment.sheet}
           <Button
-            title={confirmMode ? "Use these links" : "Save links"}
+            title={confirmMode || pick ? "Use these links" : "Save links"}
             icon="link-outline"
             loading={busy || repayment.busy}
             disabled={busy || repayment.busy || !data || !!roleProblem || remaining < -EPS || overCap}
             onPress={async () => {
+              if (pick) {
+                const chosen = [...selection].filter(([, amount]) => amount > 0);
+                if (chosen.some(([key]) => !key.startsWith("t:")))
+                  return setError("A part can only repay saved expenses; untick the staged ones.");
+                return navigation.popTo(
+                  "Split",
+                  {
+                    picked: {
+                      key: pick.key,
+                      nonce: Date.now(),
+                      items: chosen.map(([key, amount]) => {
+                        const c = known.get(key);
+                        return { transactionId: key.slice(2), amount: round2(amount), description: c?.description, label: c?.label ?? null, date: c?.date };
+                      }),
+                    },
+                  },
+                  { merge: true },
+                );
+              }
               if (confirmMode) {
                 const chosen = [...selection].filter(([, amount]) => amount > 0);
                 if (chosen.some(([key]) => !key.startsWith("t:")))
