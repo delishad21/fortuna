@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "../../lib/prisma";
 import { TransactionService, RULE_ORIGINS, type RuleOrigin } from "../transactions/transactions.service";
 import { AssistantEntries, audit, EntryError, type EntryActor } from "../transactions/assistant-entries.service";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * Classification rules, for facts that stay true without upkeep (a card's
@@ -488,6 +489,7 @@ export const Rules = {
     const touched = await prisma.transaction.findMany({
       where: {
         userId,
+        ...ANY_REVIEW,
         OR: [
           { metadata: { path: ["classification", "ruleId"], equals: ruleId } },
           { metadata: { path: ["fixedRuleId"], equals: ruleId } },

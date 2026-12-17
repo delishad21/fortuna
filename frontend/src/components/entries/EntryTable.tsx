@@ -24,6 +24,7 @@ import { ReimbursementLinkPicker } from "@/components/reimbursement/Reimbursemen
 import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { EntryCards } from "./EntryCards";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
+import type { EntryDetailSlots } from "./EntryDetails";
 
 /** A saved transaction as the editable table shows it. */
 export interface EditableEntry {
@@ -73,21 +74,11 @@ export function EntryAvatar({ entry, categories, size = 36 }: { entry: EditableE
   return <TransactionAvatar transaction={{ imageId: entry.imageId, category }} size={size} />;
 }
 
-/** Badges under the description: a foreign charge and whether its SGD amount is a guess. */
-export function ForeignBadges({ entry }: { entry: Pick<EditableEntry, "originalCurrency" | "originalAmount" | "sgdAmountStatus"> }) {
+/** A foreign charge, for a row's meta line: "JPY 5,980 · est. SGD", or null. */
+export function foreignAmountDetail(entry: Pick<EditableEntry, "originalCurrency" | "originalAmount" | "sgdAmountStatus">) {
   const original = originalAmountText(entry);
   if (!original) return null;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-dark-5 dark:text-dark-6">
-      <span className="tabular-nums">{original} charged</span>
-      {isEstimated(entry) ? (
-        <span className="rounded bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300">estimated SGD</span>
-      ) : null}
-      {isAmountMissing(entry) ? (
-        <span className="rounded bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 dark:text-amber-300">SGD amount needed</span>
-      ) : null}
-    </span>
-  );
+  return [original, isEstimated(entry) ? "est. SGD" : null, isAmountMissing(entry) ? "SGD amount needed" : null].filter(Boolean).join(" · ");
 }
 
 /**
@@ -103,6 +94,7 @@ export function EntryTable({
   onSaved,
   onError,
   renderDetails,
+  renderSlots,
   renderBadges,
   renderActions,
   selection,
@@ -112,6 +104,7 @@ export function EntryTable({
   onCategoryCreated,
   linkControls = false,
   onLinked,
+  search,
 }: {
   entries: EditableEntry[];
   pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
@@ -121,8 +114,12 @@ export function EntryTable({
   onError: (err: unknown) => void;
   /** What the expanded row shows besides the cells: questions, who owes it, repayments. */
   renderDetails?: (entry: EditableEntry) => ReactNode;
-  /** Extra badges under the description. */
+  /** What the open entry adds (EntryDetails): what needs attention, more details, type buttons, how it was classified, actions. */
+  renderSlots?: (entry: EditableEntry) => EntryDetailSlots | null | undefined;
+  /** The meta line under the description; by default its foreign charge. */
   renderBadges?: (entry: EditableEntry) => ReactNode;
+  /** The page's search: only rows whose description or label has it show. */
+  search?: string;
   /** At phone width, where rows are cards: buttons shown on the closed card (e.g. Mark reviewed). */
   renderActions?: (entry: EditableEntry) => ReactNode;
   selection?: Selection;
@@ -256,6 +253,12 @@ export function EntryTable({
     : undefined;
   const idsAt = (indices: number[]) => indices.map((index) => rows[index]?.id).filter(Boolean) as string[];
 
+  const metaLine = (entry: EditableEntry) => {
+    if (renderBadges) return renderBadges(entry);
+    const foreign = foreignAmountDetail(entry);
+    return foreign ? <span className="text-xs text-dark-5 dark:text-dark-6">{foreign}</span> : null;
+  };
+
   const addCategoryFor = (index?: number) =>
     onCategoryCreated
       ? setNewCategoryFor(index === undefined ? null : rows[index]?.id ?? null)
@@ -271,13 +274,10 @@ export function EntryTable({
           linkControls={linkControls}
           selection={selection ? { selected: selection.selected, onToggle: selection.onToggle } : undefined}
           initiallyOpen={new Set(defaultOpen ? rows.filter(defaultOpen).map((row) => row.id) : [])}
-          renderBadges={(entry) => (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <ForeignBadges entry={entry} />
-              {renderBadges?.(entry)}
-            </div>
-          )}
+          search={search}
+          renderBadges={metaLine}
           renderDetails={renderDetails}
+          renderSlots={renderSlots}
           renderActions={renderActions}
           onChange={apply}
           onLinkageChange={changeLinkage}
@@ -317,21 +317,15 @@ export function EntryTable({
         onSelectVisible={selection ? (indices) => selection.onSelectAll(idsAt(indices)) : undefined}
         onDeselectVisible={selection ? (indices) => selection.onDeselectAll(idsAt(indices)) : undefined}
         look="cards"
+        layout="review"
+        search={search}
         renderRowLeading={(index) => (rows[index] ? <EntryAvatar entry={rows[index]} categories={categories} /> : null)}
-        renderRowAccessory={(index) => {
-          const entry = rows[index];
-          if (!entry) return null;
-          return (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <ForeignBadges entry={entry} />
-              {renderBadges?.(entry)}
-            </div>
-          );
-        }}
+        renderRowAccessory={(index) => (rows[index] ? metaLine(rows[index]) : null)}
         renderExpandedActions={(index) => {
           const entry = rows[index];
           return entry && renderDetails ? renderDetails(entry) : null;
         }}
+        renderExpandedSlots={renderSlots ? (index) => (rows[index] ? renderSlots(rows[index]) : null) : undefined}
       />
       )}
       {linking ? (

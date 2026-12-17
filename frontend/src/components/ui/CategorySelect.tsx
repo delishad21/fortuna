@@ -536,7 +536,7 @@ export function CategorySelect({
                 }`}
               >
                 {tinted ? (
-                  <CategoryIcon category={null} size={22} className="mr-2.5 rounded-md" />
+                  <CategoryIcon category={null} size={22} className="mr-2.5" />
                 ) : (
                   <div className="w-2.5 h-2.5 rounded-full mr-2 flex-shrink-0 bg-dark-5 dark:bg-dark-6" />
                 )}
@@ -561,7 +561,7 @@ export function CategorySelect({
                   }`}
                 >
                   {tinted ? (
-                    <CategoryIcon category={cat} size={22} className="mr-2.5 rounded-md" />
+                    <CategoryIcon category={cat} size={22} className="mr-2.5" />
                   ) : (
                     <div
                       className="w-2.5 h-2.5 rounded-full mr-2 flex-shrink-0"

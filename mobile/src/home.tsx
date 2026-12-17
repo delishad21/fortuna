@@ -3,10 +3,8 @@ import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useResource } from "./api";
-import { SpentForOthers } from "./reimbursables";
 import {
   RADIUS,
-  SolidCard,
   BRAND,
   Button,
   Card,
@@ -39,15 +37,59 @@ import {
   Txt,
   useTheme,
 } from "./ui";
-import { ColumnChart, Donut, RankBars } from "./charts";
+import {
+  CategoryDonut,
+  ColumnChart,
+  Donut,
+  FlowBars,
+  PaceChart,
+  CompareBars,
+  DivergingBars,
+  RankedList,
+  SmallTag,
+  type DonutSlice,
+  type RankedRow,
+} from "./charts";
+import {
+  OTHER_KEY,
+  REIMBURSEMENT_LEFTOVER_KEY,
+  comparisonWords,
+  otherName,
+  paceRows,
+  splitTop,
+  type FlowPoint,
+} from "../../frontend/shared/analyticsReport";
+import {
+  INSIGHTS_LIMIT,
+  averageName,
+  changeRows,
+  insightsTitle,
+  paceBars,
+  shortMonth,
+  versus,
+  bigSpendings,
+  bigSpendingTags,
+} from "../../frontend/shared/monthInsights";
+import { CalendarRow } from "./calendarRows";
 import { shareCsv } from "./sharing";
-import { TransactionThumb } from "./images";
+import { RemoteImage, TransactionThumb } from "./images";
 import { categoryIonicon } from "../../frontend/shared/categoryIcons";
-import { solidFill, UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
+import { deepFill, UNCATEGORIZED_COLOR } from "../../frontend/shared/tint";
+import {
+  ACCOUNT_KIND_LABEL,
+  accountChange,
+  accountChangeText,
+  accountHasList,
+  accountKind,
+  type AccountKind,
+  type MonthAccount,
+} from "../../frontend/shared/accountCards";
 import { useWorkflow } from "./workflow";
-import { localToday, WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
+import { WORKFLOW_OPTIONS } from "../../frontend/shared/workflow";
+import { userToday } from "./timezone";
 import { cardDisplay } from "../../frontend/shared/accountTypes";
 import { statementDay } from "../../frontend/shared/entrySource";
+import { txFilterParams, UNCATEGORIZED_FILTER, type TxFilters } from "../../frontend/shared/transactionFilters";
 
 /** "2026-10" → "2026-11" */
 const nextMonth = (month: string) => {
@@ -195,14 +237,21 @@ function MonthHeader({
   value,
   onChange,
   partialMonth,
+  titleOf,
+  detail,
 }: {
   months: string[];
   value?: string | null;
   onChange: (month: string) => void;
   /** The running month, labelled "so far". */
   partialMonth?: string | null;
+  /** The title for a month instead of "October 2026"; undefined keeps it. */
+  titleOf?: (month: string) => string | undefined;
+  /** A muted line under the title ("day 17 of 31"). */
+  detail?: string | null;
 }) {
   const title = (m?: string | null) => `${fmtMonth(m)}${m && m === partialMonth ? " (so far)" : ""}`;
+  const heading = (m?: string | null) => (m && titleOf?.(m)) || title(m);
   const { colors } = useTheme();
   const [picking, setPicking] = useState(false);
   const index = value ? months.indexOf(value) : -1;
@@ -242,9 +291,16 @@ function MonthHeader({
         onPress={() => setPicking(true)}
         style={[styles.row, { flex: 1, justifyContent: "center", gap: 6 }]}
       >
-        <Txt bold size={18} numberOfLines={1} adjustsFontSizeToFit>
-          {title(value)}
-        </Txt>
+        <View style={{ alignItems: "center", flexShrink: 1 }}>
+          <Txt bold size={18} numberOfLines={1} adjustsFontSizeToFit>
+            {heading(value)}
+          </Txt>
+          {!!detail && (
+            <Txt muted size={12}>
+              {detail}
+            </Txt>
+          )}
+        </View>
         <Ionicons name="chevron-down" size={16} color={colors.muted} />
       </Pressable>
       {arrow("chevron-forward", newer, "Next month")}
@@ -273,46 +329,68 @@ function MonthCard({
   currency,
   label,
   lines = [],
+  onOpen,
 }: {
   summary: any;
   currency: string;
   label: string;
   lines?: Array<{ text: string; tone?: "red" | "green" }>;
+  /** Opens the figure's entries: spending, income or the whole month. */
+  onOpen?: (type: "expense" | "income" | "") => void;
 }) {
   const { colors } = useTheme();
   const net = Number(summary.totalIn || 0) - Number(summary.totalOut || 0);
   const kept = summary.totalIn > 0 ? Math.round((net / summary.totalIn) * 100) : null;
+  /** A figure that opens its entries when the card links. */
+  const Figure = ({ type, a11y, style, children }: { type: "expense" | "income" | ""; a11y: string; style?: any; children: React.ReactNode }) =>
+    onOpen ? (
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${a11y}. Show its transactions`}
+        onPress={() => onOpen(type)}
+        style={({ pressed }) => [style, { opacity: pressed ? 0.6 : 1 }]}
+      >
+        {children}
+      </Pressable>
+    ) : (
+      <View style={style}>{children}</View>
+    );
   return (
     <Card style={{ gap: 8 }}>
-      <Txt caps muted>
-        {label}
-      </Txt>
-      <Txt figure size={36} tone="red" numberOfLines={1} adjustsFontSizeToFit>
-        {money(summary.totalOut, currency)}
-      </Txt>
-      {lines.map((line) => (
-        <Txt key={line.text} size={13} tone={line.tone} muted={!line.tone}>
-          {line.text}
+      <Figure type="expense" a11y={`${label}: ${money(summary.totalOut, currency)}`} style={{ gap: 8 }}>
+        <View style={styles.between}>
+          <Txt caps muted style={{ flexShrink: 1 }}>
+            {label}
+          </Txt>
+          {onOpen ? <Ionicons name="chevron-forward" size={14} color={colors.faint} /> : null}
+        </View>
+        <Txt figure size={36} tone="red" numberOfLines={1} adjustsFontSizeToFit>
+          {money(summary.totalOut, currency)}
         </Txt>
-      ))}
+        {lines.map((line) => (
+          <Txt key={line.text} size={13} tone={line.tone} muted={!line.tone}>
+            {line.text}
+          </Txt>
+        ))}
+      </Figure>
       <View style={{ height: 1, backgroundColor: colors.line, marginVertical: 6 }} />
       <View style={{ flexDirection: "row", gap: 12 }}>
-        <View style={{ flex: 1, gap: 2 }}>
+        <Figure type="income" a11y={`Income: ${money(summary.totalIn, currency)}`} style={{ flex: 1, gap: 2 }}>
           <Txt caps muted>
             Income
           </Txt>
           <Txt figure size={18} tone="green" numberOfLines={1} adjustsFontSizeToFit>
             {money(summary.totalIn, currency)}
           </Txt>
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
+        </Figure>
+        <Figure type="" a11y={`Net: ${signed(net, currency)}`} style={{ flex: 1, gap: 2 }}>
           <Txt caps muted>
             Net{kept != null ? ` · ${kept}% kept` : ""}
           </Txt>
           <Txt figure size={18} tone={net >= 0 ? "green" : "red"} numberOfLines={1} adjustsFontSizeToFit>
             {signed(net, currency)}
           </Txt>
-        </View>
+        </Figure>
       </View>
     </Card>
   );
@@ -352,11 +430,11 @@ function WorkflowPrompt() {
 }
 
 /** "+$X waiting for review" under a figure, when anything is waiting. */
-function WaitingLine({ waiting, currency, short, onPress }: any) {
+function WaitingLine({ waiting, amount, currency, short, onPress }: any) {
   if (!waiting?.count) return null;
   return (
     <Txt size={12} tone="purple" onPress={onPress}>
-      {waitingForReview(money(waiting.amountOut ?? 0, currency), short)}
+      {waitingForReview(money(amount ?? waiting.amountOut ?? 0, currency), short)}
     </Txt>
   );
 }
@@ -386,8 +464,19 @@ function ReviewBanner({ attention, navigation }: any) {
 }
 
 /** "↑ $136.00 (+7%)" as a small tinted badge: more spending red, less green. */
-function ChangeBadge({ value, previous, currency }: { value: number; previous?: number | null; currency: string }) {
-  const tone = changeTone(value);
+function ChangeBadge({
+  value,
+  previous,
+  currency,
+  invert = false,
+}: {
+  value: number;
+  previous?: number | null;
+  currency: string;
+  /** More is good (income, net flow): up is green. */
+  invert?: boolean;
+}) {
+  const tone = changeTone(value, invert);
   const { colors } = useTheme();
   const t = tone ? toneColors(colors, tone) : { fg: colors.muted, bg: colors.inset };
   return (
@@ -416,33 +505,134 @@ function TickBar({ spent, total, tick, color }: { spent: number; total: number; 
   );
 }
 
+const ACCOUNT_ICON: Record<AccountKind, keyof typeof Ionicons.glyphMap> = {
+  card: "card-outline",
+  bank: "business-outline",
+  wallet: "wallet-outline",
+  transit: "bus-outline",
+};
+const ACCOUNT_CARD_WIDTH = 164;
+const ACCOUNT_CARD_GAP = 10;
+
 /**
- * This month's spending per account: each card filled with a deeper shade of
- * the account's colour, in white text.
+ * This month's spending per account, as the web's: the normal card with a
+ * 3px edge and a round icon in the account's colour, the name and card
+ * digits, the figure, what waits for review, the change against the same
+ * days of last month and when the statement closes. A sideways scroller of
+ * fixed-width cards that snap, the next one peeking in.
  */
-function AccountStrip({ accounts, currency, month }: { accounts: any[]; currency: string; month: string }) {
+function AccountCards({
+  accounts,
+  currency,
+  sameDays,
+  onOpen,
+}: {
+  accounts: MonthAccount[];
+  currency: string;
+  /** "1–17 Nov": last month's same days. */
+  sameDays: string;
+  /** Opens an account's transactions this month. */
+  onOpen?: (accountId: string) => void;
+}) {
   if (!accounts.length) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
-      {accounts.map((a) => {
-        const { ink, soft } = solidFill(a.color);
-        return (
-          <SolidCard key={a.key} color={a.color} style={{ width: 156, paddingHorizontal: 12, paddingVertical: 10, gap: 4 }}>
-            <View style={styles.between}>
-              <Txt bold size={13} numberOfLines={1} style={{ flex: 1, color: ink }}>
-                {a.name}
-              </Txt>
-              <Txt bold size={11} style={{ color: soft }}>
-                {month}
-              </Txt>
-            </View>
-            <Txt figure size={18} numberOfLines={1} style={{ color: ink }}>
-              {money(a.spent, currency)}
-            </Txt>
-          </SolidCard>
-        );
-      })}
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      snapToInterval={ACCOUNT_CARD_WIDTH + ACCOUNT_CARD_GAP}
+      decelerationRate="fast"
+      style={{ marginHorizontal: -16 }}
+      contentContainerStyle={{ gap: ACCOUNT_CARD_GAP, paddingHorizontal: 16, paddingVertical: 2 }}
+    >
+      {accounts.map((a) => (
+        <AccountCard key={a.key} account={a} currency={currency} sameDays={sameDays} onOpen={onOpen} />
+      ))}
     </ScrollView>
+  );
+}
+
+function AccountCard({
+  account: a,
+  currency,
+  sameDays,
+  onOpen,
+}: {
+  account: MonthAccount;
+  currency: string;
+  sameDays: string;
+  onOpen?: (accountId: string) => void;
+}) {
+  const { colors } = useTheme();
+  const kind = accountKind(a.name, a.type);
+  const waiting = a.waiting?.amountOut ?? 0;
+  const change = accountChange(a.spent, a.previousSameDay);
+  const changeTone = change && (change.kind === "up" || change.kind === "down") ? (change.good ? colors.green : colors.red) : colors.muted;
+  const closes = a.statementCloses ? `Closes ~${fmtDate(a.statementCloses, false)}` : "No statement yet";
+  const linked = !!onOpen && accountHasList(a);
+  const label = [
+    `${a.name}: ${money(a.spent, currency)} this month`,
+    waiting > 0 && waitingForReview(money(waiting, currency)),
+    change && `${accountChangeText(change)}${change.kind === "new" ? "" : ` vs ${sameDays}`}`,
+    closes,
+  ]
+    .filter(Boolean)
+    .join(". ");
+  return (
+    <Pressable
+      accessibilityRole={linked ? "link" : undefined}
+      accessibilityLabel={linked ? `${label}. Show its transactions` : label}
+      disabled={!linked}
+      onPress={() => onOpen?.(a.key)}
+      style={({ pressed, hovered, focused }: any) => ({
+        width: ACCOUNT_CARD_WIDTH,
+        padding: 12,
+        paddingLeft: 14,
+        borderRadius: RADIUS.card,
+        borderWidth: 1,
+        borderColor: hovered && linked ? a.color : colors.line,
+        backgroundColor: pressed ? colors.sunken : colors.card,
+        overflow: "hidden",
+        outlineStyle: focused ? "solid" : undefined,
+        outlineWidth: focused ? 2 : undefined,
+        outlineColor: BRAND,
+        outlineOffset: 2,
+      })}
+    >
+      <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, backgroundColor: a.color }} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: deepFill(a.color), alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name={ACCOUNT_ICON[kind]} size={14} color="#FFFFFF" />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt bold size={12} numberOfLines={1} style={{ color: colors.muted, lineHeight: 15 }}>
+            {a.name}
+          </Txt>
+          <Txt size={12} numberOfLines={1} style={{ color: colors.faint, lineHeight: 15, letterSpacing: a.last4 ? 0.5 : 0 }}>
+            {a.last4 ? `·· ${a.last4}` : ACCOUNT_KIND_LABEL[kind]}
+          </Txt>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12 }}>
+        <Txt figure size={20} numberOfLines={1} style={{ flexShrink: 1 }}>
+          {money(a.spent, currency)}
+        </Txt>
+        {linked ? <Ionicons name="chevron-forward" size={14} color={colors.faint} /> : null}
+      </View>
+      <Txt size={12} tone="purple" numberOfLines={1} style={{ height: 16, lineHeight: 16, marginTop: 4 }}>
+        {waiting > 0 ? waitingForReview(money(waiting, currency), true) : ""}
+      </Txt>
+      <Txt size={12} muted numberOfLines={1} style={{ height: 16, lineHeight: 16, marginTop: 8 }}>
+        {change ? (
+          <Txt size={12} bold={change.kind === "up" || change.kind === "down"} style={{ color: changeTone }}>
+            {accountChangeText(change)}
+          </Txt>
+        ) : null}
+        {change && change.kind !== "new" ? ` vs ${sameDays}` : ""}
+      </Txt>
+      <Txt size={12} muted numberOfLines={1} style={{ marginTop: 8 }}>
+        {closes}
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -505,6 +695,10 @@ function DailyView({ data, currency, navigation }: any) {
   const previous = m.previous;
   const waiting = m.waiting;
   const openReview = () => navigation.navigate("Review");
+  // The Transactions tab, filtered: the same params as the web's URL ("at" makes each tap a fresh visit).
+  const openTransactions = (filters: Partial<TxFilters>, place: { entry?: string } = {}) =>
+    navigation.navigate("Transactions", { ...txFilterParams(filters, place), at: String(Date.now()) });
+  const categoryFilter = (key: string) => (key === "uncategorized" ? UNCATEGORIZED_FILTER : key);
   const sameDayLabel = `vs ${fmtDate(previous.sameDay, false)}`;
   const categories = (m.categories || []) as any[];
   const unreconciled = attention.unreconciledPastMonths;
@@ -530,7 +724,7 @@ function DailyView({ data, currency, navigation }: any) {
           .join(", ")}
         value={String(notOnStatement.count)}
         chevron
-        onPress={() => navigation.navigate("Transactions", { filters: { reconciled: "unreconciled" } })}
+        onPress={() => openTransactions({ statement: "unreconciled" })}
       />
     ),
     ...overdue.map((item: any) => (
@@ -557,7 +751,7 @@ function DailyView({ data, currency, navigation }: any) {
         value={String(unreconciled.count)}
         chevron
         onPress={() =>
-          navigation.navigate("Transactions", { filters: { reconciled: "unreconciled", dateTo: dayBefore } })
+          openTransactions({ statement: "unreconciled", to: dayBefore })
         }
       />
     ),
@@ -594,7 +788,12 @@ function DailyView({ data, currency, navigation }: any) {
           </Txt>
         )}
         <WaitingLine waiting={waiting} currency={currency} onPress={openReview} />
-        <CompositionBar data={categories.map((c) => ({ key: c.key, label: c.name, value: c.spent, color: c.color }))} />
+        <CompositionBar
+          data={categories.map((c) => ({ key: c.key, label: c.name, value: c.spent, color: c.color }))}
+          onPressItem={(key) => {
+            if (!key.startsWith("__")) openTransactions({ categories: [categoryFilter(key)], month: m.month });
+          }}
+        />
       </Card>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Stat
@@ -623,7 +822,12 @@ function DailyView({ data, currency, navigation }: any) {
           detail="So far"
         />
       </View>
-      <AccountStrip accounts={m.accounts || []} currency={currency} month={fmtMonth(m.month, true).split(" ")[0]} />
+      <AccountCards
+        accounts={m.accounts || []}
+        currency={currency}
+        sameDays={`1–${fmtDate(previous.sameDay, false)}`}
+        onOpen={(account) => openTransactions({ account, month: m.month })}
+      />
       {items.length > 0 && (
         <Section title="Statements">
           <Group>{items}</Group>
@@ -638,7 +842,13 @@ function DailyView({ data, currency, navigation }: any) {
         >
           <Card style={{ gap: 14 }}>
             {categories.slice(0, 8).map((c) => (
-              <View key={c.key} style={[styles.row, { gap: 12, alignItems: "flex-start" }]}>
+              <Pressable
+                key={c.key}
+                accessibilityRole="button"
+                accessibilityLabel={`${c.name}: ${money(c.spent, currency)}. Show its transactions`}
+                onPress={() => openTransactions({ categories: [categoryFilter(c.key)], month: m.month })}
+                style={({ pressed }) => [styles.row, { gap: 12, alignItems: "flex-start", opacity: pressed ? 0.7 : 1 }]}
+              >
                 <IconBubble solid icon={categoryIonicon(c)} color={c.color} size={34} />
                 <View style={{ gap: 6, flex: 1 }}>
                   <View style={styles.between}>
@@ -666,7 +876,7 @@ function DailyView({ data, currency, navigation }: any) {
                       : plural(c.transactionCount, "transaction")}
                   </Txt>
                 </View>
-              </View>
+              </Pressable>
             ))}
             {categories.length > 8 && (
               <Txt muted size={12} onPress={() => navigation.navigate("Analytics")}>
@@ -684,7 +894,7 @@ function DailyView({ data, currency, navigation }: any) {
               key={item.id}
               item={item}
               currency={currency}
-              onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
+              onPress={() => openTransactions({}, { entry: item.id })}
             />
           ))}
         </Group>
@@ -727,7 +937,7 @@ export function HomeScreen({ navigation }: any) {
   const [chosenTab, setTab] = useState<string | null>(null);
   // Daily trackers open on the month so far, statement uploaders on the last full month.
   const tab = chosenTab ?? HOME_TABS[workflow.mode][0];
-  const todayKey = localToday();
+  const todayKey = userToday();
   const overview = useResource("getDashboardOverview", month, todayKey);
   const daily = useResource("getDailyOverview", todayKey);
   const review = useResource("getDashboardReview");
@@ -741,7 +951,9 @@ export function HomeScreen({ navigation }: any) {
   const r = review.data;
   const currency = user.data?.baseCurrency || "SGD";
   const { colors } = useTheme();
-  const openTransaction = (item: any) => navigation.navigate("Transaction", { id: item.id, item });
+  // The Transactions tab, filtered, as the month tab opens it ("at" makes each tap a fresh visit).
+  const openTransactions = (filters: Partial<TxFilters>, place: { entry?: string } = {}) =>
+    navigation.navigate("Transactions", { ...txFilterParams(filters, place), at: String(Date.now()) });
 
   const months: string[] = (o?.importedMonths || []).map((m: any) => m.month);
   const selected: string | undefined = o?.selectedMonth || undefined;
@@ -817,6 +1029,7 @@ export function HomeScreen({ navigation }: any) {
             summary={o.summary}
             currency={currency}
             label={`Spent in ${fmtMonth(selected)}`}
+            onOpen={(type) => openTransactions({ month: selected, type })}
             lines={
               previous
                 ? [
@@ -857,6 +1070,11 @@ export function HomeScreen({ navigation }: any) {
                   currency={currency}
                   centerLabel="Spent"
                   limit={5}
+                  onSelect={(slice) => {
+                    const key = String(slice.key ?? "");
+                    if (key && !key.startsWith("__"))
+                      openTransactions({ categories: [key === "uncategorized" ? UNCATEGORIZED_FILTER : key], month: selected });
+                  }}
                   data={categoriesSpent.map((c) => {
                     const change = c.totalOut - (c.previousTotalOut || 0);
                     return {
@@ -877,7 +1095,7 @@ export function HomeScreen({ navigation }: any) {
             </Section>
           )}
           {(o.largestExpenses || []).length > 0 && (
-            <Section title="Largest expenses" action="See all" onAction={() => navigation.navigate("Transactions")}>
+            <Section title="Largest expenses" action="See all" onAction={() => openTransactions({ month: selected, type: "expense" })}>
               <Card style={{ paddingVertical: 6, gap: 0 }}>
                 {o.largestExpenses.slice(0, 3).map((item: any) => (
                   <TransactionRow
@@ -885,7 +1103,7 @@ export function HomeScreen({ navigation }: any) {
                     item={{ ...item, accountColor: item.account?.color || accountColors[item.accountIdentifier] }}
                     leading={<TransactionThumb item={item} />}
                     showDate
-                    onPress={() => openTransaction(item)}
+                    onPress={() => openTransactions({}, { entry: item.id })}
                   />
                 ))}
               </Card>
@@ -931,6 +1149,54 @@ const csvCell = (v: any) => JSON.stringify(String(v ?? ""));
 const daysBetween = (from?: string, to?: string) =>
   from && to ? (Date.parse(to) - Date.parse(from)) / 86400000 : Infinity;
 
+type Focus = "spending" | "income" | "net";
+
+/** One figure in the hero card's row under the total. */
+function HeroStat({ label, value, lines = [] }: { label: string; value: string; lines?: string[] }) {
+  return (
+    <View style={{ width: "50%", paddingRight: 12, marginBottom: 12, gap: 2 }}>
+      <Txt caps muted numberOfLines={1}>
+        {label}
+      </Txt>
+      <Txt figure size={17} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Txt>
+      {lines.map((line) => (
+        <Txt key={line} muted size={11} numberOfLines={2}>
+          {line}
+        </Txt>
+      ))}
+    </View>
+  );
+}
+
+/** "↑ 12% vs last month" for the small figures; nothing without a previous figure. */
+const quietChange = (value: number, previous: number, suffix: string) => {
+  if (!(previous > 0)) return null;
+  const percent = Math.round((value / previous) * 100);
+  if (percent === 0) return `Same as ${suffix}`;
+  return `${percent > 0 ? "↑" : "↓"} ${Math.abs(percent)}% vs ${suffix}`;
+};
+
+/** "View transactions →": a report's entries on the Transactions screen. */
+function ViewTransactions({ label, accessibilityLabel, onPress }: { label: string; accessibilityLabel?: string; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={accessibilityLabel ?? label}
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, { gap: 4, minHeight: 32, opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Txt bold size={13} tone="purple">
+        {label}
+      </Txt>
+      <Ionicons name="arrow-forward" size={14} color={colors.purple} />
+    </Pressable>
+  );
+}
+
 function ReportTab({ navigation, currency }: any) {
   const { colors } = useTheme();
   const [period, setPeriod] = useState<Period>("month");
@@ -942,7 +1208,8 @@ function ReportTab({ navigation, currency }: any) {
   const [merchantKey, setMerchantKey] = useState("");
   const [accountId, setAccountId] = useState("");
   const [cardId, setCardId] = useState("");
-  const [breakdown, setBreakdown] = useState("Category");
+  const [rankBy, setRankBy] = useState<"merchant" | "account" | "card">("merchant");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [lastTap, setLastTap] = useState<string | null>(null);
 
   const custom = period === "custom";
@@ -960,67 +1227,75 @@ function ReportTab({ navigation, currency }: any) {
       ...(merchantKey ? { merchantKey } : {}),
       ...(accountId ? { accountId } : {}),
       ...(cardId ? { cardId } : {}),
-      today: localToday(),
+      today: userToday(),
     }),
     [month, period, custom, dateFrom, dateTo, metric, interval, categoryId, merchantKey, accountId, cardId],
   );
   const report = useResource("getAnalyticsReport", params);
+  // With a category filter: the same report without it, so the donut keeps every category.
+  const contextParams = useMemo(() => {
+    const { categoryId: _category, ...rest } = params as any;
+    return rest;
+  }, [params]);
+  const context = useResource(categoryId ? "getAnalyticsReport" : "", contextParams);
   const r = report.data;
 
-  const value = (t: any) =>
-    metric === "income" ? t.totalIn : metric === "net" ? t.totalIn - t.totalOut : t.totalOut;
-  const series = ((r?.timeSeries || r?.chartSeries || []) as any[]).map((t) => ({
-    key: t.key,
-    label: interval === "day" ? fmtDate(t.key, false) : fmtMonth(t.key, true),
-    value: metric === "inOut" ? t.totalOut : value(t),
-    secondary: metric === "inOut" ? t.totalIn : undefined,
-  }));
-  const metricColor = metric === "income" ? colors.green : metric === "net" ? colors.purple : colors.red;
-
   /** First tap reads a bar; tapping it again zooms in (month → days, day → that day). */
-  const onBar = (d: any) => {
-    if (lastTap !== d.key) {
-      setLastTap(d.key);
+  const onBar = (key: string) => {
+    if (lastTap !== key) {
+      setLastTap(key);
       return;
     }
     setLastTap(null);
     if (interval === "month") {
       setPeriod("month");
-      setMonth(d.key);
+      setMonth(key);
     } else {
       setPeriod("custom");
-      setDateFrom(d.key);
-      setDateTo(d.key);
+      setDateFrom(key);
+      setDateTo(key);
     }
   };
-
-  const total = r ? value(r.summary) : 0;
-  const prev = r?.previousPeriod?.summary;
-  const prevTotal = prev ? value(prev) : null;
-  const hasPrev = !!prev && prev.transactionCount > 0;
-  const invert = metric === "income" || metric === "net";
-  const breakdownRows: Record<string, any[] | undefined> = {
-    Category: r?.categoryBreakdown || r?.breakdown,
-    Merchant: r?.merchantBreakdown,
-    Account: r?.accountBreakdown,
-    Card: r?.cardBreakdown,
+  const clearFilters = () => {
+    setCategoryId("");
+    setMerchantKey("");
+    setAccountId("");
+    setCardId("");
   };
-  const rows = (breakdownRows[breakdown] || []).filter((b: any) => Math.abs(Number(b.metricValue)) > 0.004);
-  const partial = r?.partial;
+
   // The server's calendar days; the raw dates can shift a day across timezones.
   const periodFrom = r ? r.period.from ?? String(r.period.start).slice(0, 10) : "";
   const periodTo = r ? r.period.to ?? String(r.period.end).slice(0, 10) : "";
-  const comparedWith = r?.previousPeriod?.sameDays
-    ? period === "month"
-      ? "vs the same days last month"
-      : "vs the same days of the previous period"
-    : "vs previous period";
-  const merchantName = r?.merchants?.find((m: any) => m.key === merchantKey)?.name;
-  const transactions = (r?.transactions || []) as any[];
+  const activeFilters = [
+    categoryId && {
+      key: "category",
+      label: r?.categories?.find((c: any) => c.id === categoryId)?.name || "Category",
+      clear: () => setCategoryId(""),
+    },
+    merchantKey && {
+      key: "merchant",
+      label: r?.merchants?.find((m: any) => m.key === merchantKey)?.name || "Merchant",
+      clear: () => setMerchantKey(""),
+    },
+    accountId && {
+      key: "account",
+      label: r?.accounts?.find((a: any) => a.id === accountId)?.name || "Account",
+      clear: () => {
+        setAccountId("");
+        setCardId("");
+      },
+    },
+    cardId && {
+      key: "card",
+      label: cardId === "none" ? "No card" : r?.cards?.find((c: any) => c.id === cardId)?.name || "Card",
+      clear: () => setCardId(""),
+    },
+  ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
+  const sheetFilters = [categoryId, accountId, cardId].filter(Boolean).length;
 
-  return (
+  const filters = (
     <>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={[styles.row, { gap: 8 }]}>
         <View style={{ flex: 1 }}>
           <Choice
             compact
@@ -1046,6 +1321,32 @@ function ReportTab({ navigation, currency }: any) {
             onChange={setMetric}
           />
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={sheetFilters ? `Filters, ${sheetFilters} on` : "Filters"}
+          onPress={() => setFiltersOpen(true)}
+          style={({ pressed }) => [
+            styles.row,
+            {
+              gap: 6,
+              minHeight: 44,
+              minWidth: 44,
+              justifyContent: "center",
+              paddingHorizontal: 11,
+              borderRadius: RADIUS.control,
+              borderWidth: 1,
+              borderColor: sheetFilters ? colors.purple : colors.line,
+              backgroundColor: sheetFilters ? colors.tint : pressed ? colors.sunken : colors.card,
+            },
+          ]}
+        >
+          <Ionicons name="options-outline" size={20} color={sheetFilters ? colors.purple : colors.muted} />
+          {sheetFilters > 0 && (
+            <Txt bold size={13} style={{ color: colors.purple }}>
+              {sheetFilters}
+            </Txt>
+          )}
+        </Pressable>
       </View>
       {period === "month" && r?.importedMonths?.length > 0 && (
         <MonthHeader months={r.importedMonths} value={r.selectedMonth} onChange={setMonth} partialMonth={r.currentMonth} />
@@ -1060,182 +1361,527 @@ function ReportTab({ navigation, currency }: any) {
           </View>
         </View>
       )}
-      <Choice
-        compact
-        label="Category"
-        value={categoryId}
-        options={[
-          { label: "All categories", value: "" },
-          ...(r?.categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color || "#9ca3af", icon: c.icon ?? null })),
-        ]}
-        onChange={(id) => setCategoryId(id || "")}
-      />
-      {(r?.accounts || []).length > 0 && (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Choice
-              compact
-              label="Account"
-              value={accountId}
-              options={[
-                { label: "All accounts", value: "" },
-                ...(r?.accounts || []).map((a: any) => ({ label: a.name, value: a.id, color: a.color })),
-              ]}
-              onChange={(id) => {
-                setAccountId(id || "");
-                setCardId("");
+      {activeFilters.length > 0 && (
+        <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
+          {activeFilters.map((filter) => (
+            <Pressable
+              key={filter.key}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove filter ${filter.label}`}
+              onPress={() => {
+                tap();
+                filter.clear();
               }}
-            />
-          </View>
-          {(r?.cards || []).length > 0 && (
-            <View style={{ flex: 1 }}>
-              <Choice
-                compact
-                label="Card"
-                value={cardId}
-                options={[
-                  { label: "All cards", value: "" },
-                  ...(r?.cards || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
-                  { label: "No card", value: "none" },
-                ]}
-                onChange={(id) => setCardId(id || "")}
-              />
-            </View>
+              hitSlop={6}
+            >
+              <Pill label={filter.label} tone="purple" icon="close" />
+            </Pressable>
+          ))}
+          {activeFilters.length > 1 && (
+            <Txt bold size={13} tone="purple" onPress={clearFilters} style={{ paddingVertical: 6 }}>
+              Clear filters
+            </Txt>
           )}
         </View>
       )}
-      {!!merchantKey && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Remove merchant filter" onPress={() => setMerchantKey("")} style={{ alignSelf: "flex-start" }}>
-          <Pill label={merchantName || "Merchant"} tone="purple" icon="close" />
-        </Pressable>
-      )}
-      <State {...report} />
-      {r && (
-        <>
-          <Card style={{ gap: 4 }}>
-            <Txt caps muted>
-              {metric === "inOut" ? "Spending" : METRICS[metric]} · {fmtDate(periodFrom, false)} – {fmtDate(periodTo)}
-            </Txt>
-            <Txt figure size={36} tone={metric === "income" ? "green" : metric === "net" ? (total >= 0 ? "green" : "red") : "red"}>
-              {metric === "net" ? signed(total, currency) : money(total, currency)}
-            </Txt>
-            <Txt size={13} tone={hasPrev ? changeTone(total - (prevTotal || 0), invert) : undefined} muted={!hasPrev}>
-              {hasPrev ? `${changeText(total - (prevTotal || 0), prevTotal, currency)} ${comparedWith}` : "No previous period to compare"}
-            </Txt>
-            {metric !== "income" && (
-              <WaitingLine waiting={r.waiting} currency={currency} onPress={() => navigation.navigate("Review")} />
-            )}
-            {partial && (
-              <Txt muted size={12}>
-                Day {partial.elapsedDays} of {partial.totalDays}
-              </Txt>
-            )}
-            <Txt muted size={12}>
-              {r.summary.transactionCount} transactions · in {money(r.summary.totalIn, currency)} · out {money(r.summary.totalOut, currency)}
-            </Txt>
-          </Card>
-          <Card>
-            <View style={styles.between}>
-              <Txt bold size={16}>
-                By {interval}
-              </Txt>
-              <Txt muted size={12}>
-                {interval === "month" ? "Tap twice to open a month" : series.length > 1 ? "Tap twice to open a day" : ""}
-              </Txt>
-            </View>
-            {series.every((d) => !d.value && !d.secondary) ? (
-              <Empty title="No transactions in this period" />
-            ) : (
-              <ColumnChart
-                data={series}
-                currency={currency}
-                color={metric === "inOut" ? colors.red : metricColor}
-                secondaryColor={colors.green}
-                primaryLabel={metric === "inOut" ? "Spending" : undefined}
-                secondaryLabel={metric === "inOut" ? "Income" : undefined}
-                onSelect={onBar}
-                showLatest={false}
+      <Sheet
+        visible={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        footer={
+          <View style={styles.row}>
+            {sheetFilters > 0 && (
+              <Button
+                title="Clear"
+                secondary
+                style={{ flex: 1 }}
+                onPress={() => {
+                  setCategoryId("");
+                  setAccountId("");
+                  setCardId("");
+                }}
               />
             )}
-          </Card>
-          <Section title="Breakdown">
-            <Card>
-              <Segmented values={["Category", "Merchant", "Account", "Card"]} value={breakdown} onChange={setBreakdown} />
-              {rows.length === 0 ? (
-                <Empty title="Nothing to break down" />
-              ) : (
-                <RankBars
-                  currency={currency}
-                  limit={8}
-                  data={rows.map((b: any) => ({
-                    key: b.key,
-                    label: `${b.name} · ${b.percentOfTotal}%`,
-                    value: Math.abs(Number(b.metricValue)),
-                    color: b.color,
-                  }))}
-                  onSelect={(d) => {
-                    if (breakdown === "Category") setCategoryId(d.key === categoryId ? "" : d.key || "");
-                    else if (breakdown === "Account") {
-                      setAccountId(d.key === accountId ? "" : d.key || "");
-                      setCardId("");
-                    } else if (breakdown === "Card") setCardId(d.key === cardId ? "" : d.key || "");
-                    else setMerchantKey(d.key === merchantKey ? "" : d.key || "");
-                  }}
-                />
-              )}
-            </Card>
-          </Section>
-          <SpentForOthers summary={r.reimbursable} />
-          <Button
-            title={EXPORT.csv}
-            icon="share-outline"
-            secondary
-            compact
-            disabled={transactions.length === 0}
-            onPress={() =>
-              void shareCsv(
-                "fortuna-report.csv",
-                [
-                  "Date,Label,Description,Category,Merchant,In,Out",
-                  ...transactions.map((t: any) =>
-                    [String(t.date).slice(0, 10), t.label, t.description, t.category?.name, t.merchant, t.amountIn || 0, t.amountOut || 0]
-                      .map(csvCell)
-                      .join(","),
-                  ),
-                ].join("\n"),
-              )
-            }
+            <Button title="Done" style={{ flex: 2 }} onPress={() => setFiltersOpen(false)} />
+          </View>
+        }
+      >
+        <Choice
+          label="Category"
+          value={categoryId}
+          options={[
+            { label: "All categories", value: "" },
+            ...(r?.categories || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color || "#9ca3af", icon: c.icon ?? null })),
+          ]}
+          onChange={(id) => setCategoryId(id || "")}
+        />
+        {(r?.accounts || []).length > 0 && (
+          <Choice
+            label="Account"
+            value={accountId}
+            options={[
+              { label: "All accounts", value: "" },
+              ...(r?.accounts || []).map((a: any) => ({ label: a.name, value: a.id, color: a.color })),
+            ]}
+            onChange={(id) => {
+              setAccountId(id || "");
+              setCardId("");
+            }}
           />
-        </>
-      )}
+        )}
+        {(r?.cards || []).length > 0 && (
+          <Choice
+            label="Card"
+            value={cardId}
+            options={[
+              { label: "All cards", value: "" },
+              ...(r?.cards || []).map((c: any) => ({ label: c.name, value: c.id, color: c.color })),
+              { label: "No card", value: "none" },
+            ]}
+            onChange={(id) => setCardId(id || "")}
+          />
+        )}
+      </Sheet>
+    </>
+  );
+
+  if (!r) return (
+    <>
+      {filters}
+      <State {...report} />
+    </>
+  );
+
+  const oneMonth = period === "month";
+  const today: string = r.today ?? userToday();
+  const partial = r.partial;
+  const previous = r.previousPeriod?.summary;
+  const hasPrevious = !!previous && previous.transactionCount > 0;
+  const words = comparisonWords({ sameDays: r.previousPeriod?.sameDays, oneMonth });
+
+  /** Income for "Income", net flow for "Net flow", else spending. */
+  const focus: Focus = metric === "income" ? "income" : metric === "net" ? "net" : "spending";
+  const flowOf = (point: { totalIn: number; totalOut: number }) => (focus === "income" ? point.totalIn : point.totalOut);
+  const netOf = (totals: any) => Number(totals.net ?? Number(totals.totalIn || 0) - Number(totals.totalOut || 0));
+  const heroValue = (totals: any) => (focus === "income" ? totals.totalIn : focus === "net" ? netOf(totals) : totals.totalOut);
+  const heroLabel = focus === "income" ? "Income" : focus === "net" ? "Net flow" : "Spending";
+  const current = heroValue(r.summary);
+  const before = previous ? heroValue(previous) : 0;
+  // Nothing in yet is not a fall: no income by mid-month says nothing.
+  const showDelta = hasPrevious && !(partial && current === 0 && focus !== "spending") && (focus === "net" || before > 0);
+  const waitingAmount = focus === "income" ? r.waiting?.amountIn ?? 0 : r.waiting?.amountOut ?? 0;
+
+  // Days (or months) after today are still to come: left off the bars.
+  const upTo = interval === "day" ? today : today.slice(0, 7);
+  const series: FlowPoint[] = r.timeSeries ?? r.chartSeries ?? [];
+  const pastSeries = series.filter((point) => point.key <= upTo);
+  const previousSeries: FlowPoint[] = r.previousPeriod?.series ?? [];
+  const showPace = series.length > 1 && previousSeries.length > 1;
+  const monthName = (key: string) => fmtMonth(key).split(" ")[0];
+  const currentName = oneMonth ? monthName(r.selectedMonth) : "This period";
+  const previousName = oneMonth && previousSeries[0] ? monthName(previousSeries[0].key.slice(0, 7)) : "Previous period";
+
+  // Category icons from the entries, as the breakdown has none.
+  const transactions = (r.transactions || []) as any[];
+  const icons = new Map<string, string | null | undefined>();
+  for (const tx of [...transactions, ...((categoryId && context.data?.transactions) || [])]) {
+    if (tx.category && !icons.has(tx.category.id)) icons.set(tx.category.id, tx.category.icon);
+  }
+  const donutSource = (categoryId && context.data) || r;
+  const categoryRows = ((donutSource.categoryBreakdown ?? donutSource.breakdown ?? []) as any[])
+    // A reimbursement's unlinked rest is not in the income total: kept off the donut so it adds up.
+    .filter((row) => row.key !== REIMBURSEMENT_LEFTOVER_KEY)
+    .map((row) => ({ ...row, value: flowOf(row) }))
+    .filter((row) => row.value > 0.004)
+    .sort((a, b) => b.value - a.value);
+  const { shown: donutHead, rest } = splitTop(categoryRows, categoryId);
+  const donutRows: DonutSlice[] = [
+    ...donutHead.map((row) => ({
+      key: row.key,
+      name: row.name,
+      color: row.color || UNCATEGORIZED_COLOR,
+      icon: icons.get(row.key),
+      value: row.value,
+      transactionCount: row.transactionCount,
+    })),
+    ...(rest.length
+      ? [
+          {
+            key: OTHER_KEY,
+            name: otherName(rest),
+            color: colors.faint,
+            value: rest.reduce((sum, row) => sum + row.value, 0),
+            transactionCount: rest.reduce((sum, row) => sum + row.transactionCount, 0),
+            other: true,
+          },
+        ]
+      : []),
+  ];
+
+  // Logos and account images from the entries.
+  const merchantLook = new Map<string, any>();
+  const accountLook = new Map<string, { color: string; imageId?: string | null }>();
+  const cardLook = new Map<string, { color: string; imageId?: string | null }>();
+  for (const tx of transactions) {
+    const seen = merchantLook.get(tx.merchantKey);
+    if (!seen || (!seen.imageId && tx.imageId)) merchantLook.set(tx.merchantKey, { imageId: tx.imageId, category: seen?.category ?? tx.category });
+    if (tx.account && !accountLook.has(tx.account.id)) accountLook.set(tx.account.id, tx.account);
+    if (tx.card && !cardLook.has(tx.card.id))
+      cardLook.set(tx.card.id, { color: tx.account?.color ?? UNCATEGORIZED_COLOR, imageId: tx.card.imageId ?? tx.account?.imageId });
+  }
+  const rankSource = ({ merchant: r.merchantBreakdown, account: r.accountBreakdown, card: r.cardBreakdown }[rankBy] ?? []) as any[];
+  const rankedRows: RankedRow[] = rankSource
+    .map((row) => ({ ...row, value: flowOf(row) }))
+    .filter((row) => row.value > 0.004)
+    .sort((a, b) => b.value - a.value)
+    .map((row) => {
+      const look = (rankBy === "account" ? accountLook : cardLook).get(row.key);
+      const avatar =
+        rankBy === "merchant" ? (
+          <TransactionThumb item={merchantLook.get(row.key) ?? {}} size={32} />
+        ) : (
+          <RemoteImage
+            path={look?.imageId ? `/api/images/${look.imageId}` : null}
+            size={32}
+            fallback={<IconBubble icon={rankBy === "account" ? "wallet-outline" : "card-outline"} color={look?.color ?? row.color ?? UNCATEGORIZED_COLOR} size={32} />}
+          />
+        );
+      return { key: row.key, name: row.name, value: row.value, transactionCount: row.transactionCount, avatar };
+    });
+  const selectedRanked = { merchant: merchantKey, account: accountId, card: cardId }[rankBy];
+  const selectRanked = (key: string) => {
+    const next = key === selectedRanked ? "" : key;
+    if (rankBy === "merchant") setMerchantKey(next);
+    else if (rankBy === "account") {
+      setAccountId(next);
+      setCardId("");
+    } else setCardId(next);
+  };
+
+  // The report's entries on the Transactions screen, as the web's "View
+  // transactions": the same period and filters, and the type it counts.
+  const merchantName = merchantKey ? (r.merchants?.find((m: any) => m.key === merchantKey)?.name ?? "") : "";
+  const reportFilters: Partial<TxFilters> = {
+    ...(oneMonth && r.selectedMonth ? { month: r.selectedMonth } : { from: periodFrom, to: periodTo }),
+    type: focus === "income" ? "income" : focus === "spending" ? "expense" : "",
+    account: accountId,
+    card: cardId,
+    q: merchantName,
+    categories: categoryId && !categoryId.startsWith("__") ? [categoryId] : [],
+  };
+  const openReport = (patch: Partial<TxFilters> = {}) =>
+    navigation.navigate("Main", { screen: "Transactions", params: { ...txFilterParams({ ...reportFilters, ...patch }), at: String(Date.now()) } });
+  const openRanked = (key: string) =>
+    rankBy === "merchant"
+      ? openReport({ q: rankSource.find((row) => row.key === key)?.name ?? "" })
+      : rankBy === "account"
+        ? openReport({ account: key, card: "" })
+        : openReport({ card: key });
+  const categoryName = categoryId ? categoryRows.find((row) => row.key === categoryId)?.name : null;
+
+  const flowWord = focus === "income" ? "Income" : "Spending";
+  const barsMode = metric === "inOut" ? "inOut" : focus;
+  const barsTitle = `${metric === "inOut" ? "Income and spending" : heroLabel} by ${interval}`;
+  const average = pastSeries.length ? pastSeries.reduce((sum, point) => sum + flowOf(point), 0) / pastSeries.length : 0;
+  const barsShown = (point: FlowPoint) =>
+    barsMode === "income" ? point.totalIn : barsMode === "spending" ? point.totalOut : point.totalIn || point.totalOut;
+  const withAverage = (barsMode === "spending" || barsMode === "income") && average > 0 && pastSeries.length > 1;
+
+  const summary = r.summary;
+  const reimbursable = r.reimbursable;
+  const savingsRate = summary.totalIn > 0 ? Math.round((netOf(summary) / summary.totalIn) * 100) : null;
+  const heroStats = [
+    focus !== "income" && (
+      <HeroStat
+        key="income"
+        label="Income"
+        value={money(summary.totalIn, currency)}
+        lines={[
+          summary.totalIn === 0
+            ? partial
+              ? "None yet"
+              : "None in this period"
+            : hasPrevious
+              ? quietChange(summary.totalIn - previous.totalIn, previous.totalIn, words.short)
+              : null,
+        ].filter(Boolean) as string[]}
+      />
+    ),
+    focus !== "spending" && (
+      <HeroStat
+        key="spending"
+        label="Spending"
+        value={money(summary.totalOut, currency)}
+        lines={[hasPrevious ? quietChange(summary.totalOut - previous.totalOut, previous.totalOut, words.short) : null].filter(Boolean) as string[]}
+      />
+    ),
+    focus !== "net" && (
+      <HeroStat
+        key="net"
+        label="Net flow"
+        value={savingsRate === null ? "—" : signed(netOf(summary), currency)}
+        lines={[
+          savingsRate === null
+            ? partial
+              ? "No income yet"
+              : "No income in this period"
+            : savingsRate >= 0
+              ? `${savingsRate}% of income kept`
+              : "More out than in",
+        ]}
+      />
+    ),
+    reimbursable && reimbursable.spentFor > 0 && (
+      <HeroStat
+        key="others"
+        label="Spent for others"
+        value={money(reimbursable.spentFor, currency)}
+        lines={[
+          reimbursable.outstanding > 0 ? `${money(reimbursable.outstanding, currency)} outstanding` : "All repaid",
+          reimbursable.countsAsOwn ? "Counted in your spending" : "Not in your spending",
+        ]}
+      />
+    ),
+  ].filter(Boolean);
+
+  return (
+    <>
+      {filters}
+      <State {...report} />
+      <Card style={{ gap: 6 }}>
+        <Txt caps muted>
+          {heroLabel}
+        </Txt>
+        <Txt figure size={36} numberOfLines={1} adjustsFontSizeToFit>
+          {focus === "net" ? signed(current, currency) : money(current, currency)}
+        </Txt>
+        <Txt muted size={12}>
+          {fmtDate(periodFrom, false)} – {fmtDate(periodTo)}
+          {partial ? ` · day ${partial.elapsedDays} of ${partial.totalDays}` : ""}
+        </Txt>
+        {showDelta ? (
+          <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
+            <ChangeBadge value={current - before} previous={focus === "net" ? null : before} currency={currency} invert={focus !== "spending"} />
+            <Txt muted size={12}>
+              {words.suffix}
+            </Txt>
+          </View>
+        ) : !hasPrevious ? (
+          <Txt muted size={12}>
+            No previous period to compare
+          </Txt>
+        ) : before === 0 && current > 0 ? (
+          <Txt muted size={12}>
+            {words.none}
+          </Txt>
+        ) : null}
+        <WaitingLine waiting={r.waiting} amount={waitingAmount} currency={currency} onPress={() => navigation.navigate("Review")} />
+        {showPace && (
+          <View style={{ marginTop: 10 }}>
+            <PaceChart
+              rows={paceRows(series, previousSeries, focus === "net" ? (point) => point.net : flowOf, upTo)}
+              currentName={currentName}
+              previousName={previousName}
+              currency={currency}
+            />
+          </View>
+        )}
+        {heroStats.length > 0 && (
+          <>
+            <View style={{ height: 1, backgroundColor: colors.line, marginVertical: 8 }} />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: -12 }}>{heroStats}</View>
+          </>
+        )}
+      </Card>
+
+      <Card style={{ gap: 12 }}>
+        <View style={styles.between}>
+          <Txt bold size={16} style={{ flexShrink: 1 }}>
+            {flowWord} by category
+          </Txt>
+          <ViewTransactions
+            label="View transactions"
+            accessibilityLabel={categoryName ? `View ${categoryName} transactions` : "View transactions"}
+            onPress={() => openReport()}
+          />
+        </View>
+        {donutRows.length === 0 ? (
+          <Txt muted size={14} style={{ paddingVertical: 12 }}>
+            {`No ${flowWord.toLowerCase()} in this period`}
+          </Txt>
+        ) : (
+          <CategoryDonut
+            rows={donutRows}
+            selectedKey={categoryId}
+            currency={currency}
+            onSelect={(key) => setCategoryId(key === categoryId ? "" : key)}
+          />
+        )}
+      </Card>
+
+      <Card style={{ gap: 12 }}>
+        <View style={styles.between}>
+          <Txt bold size={16} style={{ flexShrink: 1 }}>
+            {rankBy === "merchant" ? "Top merchants" : rankBy === "account" ? "Top accounts" : "Top cards"}
+          </Txt>
+          {selectedRanked ? (
+            <ViewTransactions
+              label="View transactions"
+              accessibilityLabel={`View ${rankedRows.find((row) => row.key === selectedRanked)?.name ?? ""} transactions`}
+              onPress={() => openRanked(selectedRanked)}
+            />
+          ) : null}
+        </View>
+        <Segmented
+          values={["merchant", "account", "card"]}
+          labels={{ merchant: "Merchant", account: "Account", card: "Card" }}
+          value={rankBy}
+          onChange={(next) => setRankBy(next as typeof rankBy)}
+        />
+        {rankedRows.length === 0 ? (
+          <Txt muted size={14} style={{ paddingVertical: 12 }}>
+            {`No ${flowWord.toLowerCase()} in this period`}
+          </Txt>
+        ) : (
+          <RankedList key={rankBy} rows={rankedRows} selectedKey={selectedRanked} onSelect={selectRanked} currency={currency} />
+        )}
+      </Card>
+
+      <Card style={{ gap: 12 }}>
+        <Txt bold size={16}>
+          {barsTitle}
+        </Txt>
+        {pastSeries.some(barsShown) ? (
+          <FlowBars
+            data={pastSeries}
+            mode={barsMode}
+            currency={currency}
+            average={withAverage ? average : undefined}
+            averageLabel={withAverage ? `Average ${money(average, currency)} a ${interval}` : undefined}
+            onSelect={periodFrom === periodTo ? undefined : onBar}
+          />
+        ) : (
+          <Txt muted size={14} style={{ paddingVertical: 12 }}>
+            {`No ${metric === "inOut" ? "income or spending" : heroLabel.toLowerCase()} in this period`}
+          </Txt>
+        )}
+      </Card>
+
+      <Button
+        title={EXPORT.csv}
+        icon="share-outline"
+        secondary
+        compact
+        disabled={transactions.length === 0}
+        onPress={() =>
+          void shareCsv(
+            "fortuna-report.csv",
+            [
+              "Date,Label,Description,Category,Merchant,In,Out",
+              ...transactions.map((t: any) =>
+                [String(t.date).slice(0, 10), t.label, t.description, t.category?.name, t.merchant, t.amountIn || 0, t.amountOut || 0]
+                  .map(csvCell)
+                  .join(","),
+              ),
+            ].join("\n"),
+          )
+        }
+      />
     </>
   );
 }
 
-function ChangeList({ rows, currency }: any) {
-  if (!rows?.length) return <Empty title="No changes" />;
+/** The month's spending against last month and the three-month average, with income and net flow under it. */
+function PaceCard({ insights, currency, navigation }: any) {
+  const { colors } = useTheme();
+  const s = insights.monthlySummary;
+  const partial = insights.partial;
+  const previousName = s.previousMonth ? shortMonth(s.previousMonth) : null;
+  const averageMonths: string[] = s.threeMonthMonths ?? [];
+  // One earlier month makes the average last month again: shown once.
+  const showAverage = s.threeMonthAverage != null && s.threeMonthDelta != null && averageMonths.length > 1;
+  const averageWords = averageName(averageMonths);
+  const bars = paceBars(insights.selectedMonth, s);
+  const savingsRate = s.totalIn > 0 ? Math.round((s.net / s.totalIn) * 100) : null;
   return (
-    <Group>
-      {rows.map((row: any) => (
-        <ListItem
-          key={row.key}
-          color={row.color || "#9ca3af"}
-          title={row.name}
-          subtitle={`${money(row.previousTotalOut, currency)} → ${money(row.totalOut, currency)}`}
-          value={row.previousTotalOut ? changeText(row.delta, row.previousTotalOut, currency) : "New"}
-          valueTone={row.delta > 0 ? "red" : "green"}
+    <Card style={{ gap: 6 }}>
+      <Txt caps muted>
+        {partial ? "Spent so far" : "Spending"}
+      </Txt>
+      <Txt figure size={36} numberOfLines={1} adjustsFontSizeToFit>
+        {money(s.totalOut, currency)}
+      </Txt>
+      {s.spendingDelta != null && previousName ? (
+        s.previousTotalOut ? (
+          <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
+            <ChangeBadge value={s.spendingDelta} previous={s.previousTotalOut} currency={currency} />
+            <Txt muted size={12}>
+              {versus(previousName, partial)}
+            </Txt>
+          </View>
+        ) : (
+          <Txt muted size={12}>
+            None in {partial ? `the same days of ${previousName}` : previousName}
+          </Txt>
+        )
+      ) : (
+        <Txt muted size={12}>
+          No earlier month to compare
+        </Txt>
+      )}
+      {showAverage && (
+        <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
+          <ChangeBadge value={s.threeMonthDelta} previous={s.threeMonthAverage} currency={currency} />
+          <Txt muted size={12}>
+            {partial ? `vs ${averageWords}, same days` : `vs ${averageWords}`}
+          </Txt>
+        </View>
+      )}
+      <WaitingLine waiting={insights.waiting} currency={currency} onPress={() => navigation.navigate("Review")} />
+      {bars.length > 1 && (
+        <View style={{ marginTop: 10, gap: 10 }}>
+          <Txt muted size={12}>
+            {partial ? `Days 1–${partial.elapsedDays} of each month` : "Whole months"}
+          </Txt>
+          <CompareBars bars={bars} currency={currency} />
+        </View>
+      )}
+      <View style={{ height: 1, backgroundColor: colors.line, marginVertical: 8 }} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: -12 }}>
+        <HeroStat
+          label="Income"
+          value={money(s.totalIn, currency)}
+          lines={s.totalIn === 0 ? [partial ? "None yet" : "None this month"] : []}
         />
-      ))}
-    </Group>
+        <HeroStat
+          label="Net flow"
+          value={savingsRate === null ? "—" : signed(s.net, currency)}
+          lines={[
+            savingsRate === null
+              ? partial
+                ? "No income yet"
+                : "No income this month"
+              : savingsRate >= 0
+                ? `${savingsRate}% of income kept`
+                : "More out than in",
+          ]}
+        />
+      </View>
+    </Card>
   );
 }
 
 function InsightsTab({ navigation, currency }: any) {
+  const { colors } = useTheme();
   const [month, setMonth] = useState<string | undefined>();
-  const insights = useResource("getAnalyticsInsights", month, localToday());
+  const [allBig, setAllBig] = useState(false);
+  const insights = useResource("getAnalyticsInsights", month, userToday());
   const i = insights.data;
   const s = i?.monthlySummary;
-  const changes = (i?.categoryChanges || []).filter((c: any) => Math.abs(c.delta) > 0.004).slice(0, 5);
+  const changes = changeRows(i?.categoryChanges || []);
+  const big = bigSpendings<any>(i?.bigSpendings);
+  const previousName = s?.previousMonth ? shortMonth(s.previousMonth) : null;
+  const heading = i?.selectedMonth ? insightsTitle(i.selectedMonth, i.partial) : null;
   return (
     <>
       <State {...insights} />
@@ -1244,90 +1890,79 @@ function InsightsTab({ navigation, currency }: any) {
           <Empty title="No insights yet" message="Import a few months of statements to compare." />
         </Card>
       )}
-      {i?.hasTransactions && s && (
+      {i?.hasTransactions && s && i.selectedMonth && heading && (
         <>
-          <MonthHeader months={i.importedMonths} value={i.selectedMonth} onChange={setMonth} partialMonth={i.currentMonth} />
-          <MonthCard
-            summary={s}
-            currency={currency}
-            label={i.partial ? `Spent so far in ${fmtMonth(i.selectedMonth)}` : `Spent in ${fmtMonth(i.selectedMonth)}`}
-            lines={[
-              ...(i.partial
-                ? [
-                    { text: `Day ${i.partial.elapsedDays} of ${i.partial.totalDays}` },
-                  ]
-                : []),
-              ...(s.spendingDelta != null && s.previousMonth
-                ? [
-                    {
-                      text: `${changeText(s.spendingDelta, s.previousTotalOut, currency)} vs ${fmtMonth(s.previousMonth, true)}${i.partial ? " to the same day" : ""}`,
-                      tone: changeTone(s.spendingDelta),
-                    },
-                  ]
-                : []),
-              ...(s.threeMonthDelta != null
-                ? [
-                    {
-                      text: `${changeText(s.threeMonthDelta, s.threeMonthAverage, currency)} vs 3-month average${i.partial ? " to the same day" : ""}`,
-                      tone: changeTone(s.threeMonthDelta),
-                    },
-                  ]
-                : []),
-            ]}
+          <MonthHeader
+            months={i.importedMonths}
+            value={i.selectedMonth}
+            onChange={(next) => {
+              setAllBig(false);
+              setMonth(next);
+            }}
+            partialMonth={i.currentMonth}
+            titleOf={(m) => (m === i.selectedMonth ? heading.title : undefined)}
+            detail={heading.detail}
           />
-          {!!i.waiting?.count && (
-            <WaitingLine waiting={i.waiting} currency={currency} onPress={() => navigation.navigate("Review")} />
-          )}
-          {changes.length > 0 && (
-            <Section title={s.previousMonth ? `What changed since ${fmtMonth(s.previousMonth, true).split(" ")[0]}` : "What changed"}>
-              <ChangeList rows={changes} currency={currency} />
-            </Section>
-          )}
-          {(i.merchantInsights?.topMerchants || []).length > 0 && (
-            <Section title="Top merchants">
+          <PaceCard insights={i} currency={currency} navigation={navigation} />
+          <Card style={{ gap: 8 }}>
+            <View style={{ gap: 2 }}>
+              <Txt bold size={16}>
+                {previousName ? `What changed since ${previousName}` : "What changed"}
+              </Txt>
+              {previousName && changes.length > 0 && (
+                <Txt muted size={12}>
+                  {i.partial
+                    ? `1–${i.partial.elapsedDays} ${shortMonth(i.selectedMonth)} vs 1–${i.partial.elapsedDays} ${previousName}`
+                    : `${shortMonth(i.selectedMonth)} vs ${previousName}`}
+                </Txt>
+              )}
+            </View>
+            {changes.length === 0 ? (
+              <Txt muted size={13}>
+                {previousName ? "Category spending is the same as last month." : "Needs an earlier month to compare."}
+              </Txt>
+            ) : (
+              <DivergingBars key={i.selectedMonth} rows={changes} currency={currency} limit={INSIGHTS_LIMIT} />
+            )}
+          </Card>
+          <Section title="Big Spendings">
+            {big.length === 0 ? (
               <Card>
-                <RankBars
-                  currency={currency}
-                  limit={5}
-                  data={i.merchantInsights.topMerchants
-                    .filter((m: any) => m.totalOut > 0)
-                    .map((m: any) => ({ key: m.key, label: m.name, value: m.totalOut }))}
-                  onSelect={(d) => navigation.navigate("Transactions", { search: d.label })}
-                />
+                <Txt muted size={13}>
+                  No spending this month.
+                </Txt>
               </Card>
-            </Section>
-          )}
-          {(i.merchantInsights?.newMerchants || []).length > 0 && (
-            <Section title="First time this month">
+            ) : (
               <Group>
-                {i.merchantInsights.newMerchants.slice(0, 5).map((m: any) => (
-                  <ListItem
-                    key={m.key}
-                    icon="sparkles-outline"
-                    title={m.name}
-                    value={m.totalOut ? `-${money(m.totalOut, currency)}` : undefined}
-                    valueTone="red"
-                    onPress={() => navigation.navigate("Transactions", { search: m.name })}
-                  />
-                ))}
+                {(allBig ? big : big.slice(0, INSIGHTS_LIMIT)).map((entry) => {
+                  const tags = bigSpendingTags(entry, (amount) => money(amount, currency));
+                  return (
+                    <CalendarRow
+                      key={entry.id}
+                      item={{ ...entry, accountLabel: entry.account?.name || entry.accountIdentifier, accountColor: entry.account?.color }}
+                      showDate
+                      extra={tags.length ? tags.map((tag) => <SmallTag key={tag} label={tag} />) : null}
+                      onPress={() => navigation.navigate("Transaction", { id: entry.id, item: entry })}
+                    />
+                  );
+                })}
+                {big.length > INSIGHTS_LIMIT && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      tap();
+                      setAllBig(!allBig);
+                    }}
+                    style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14 }}
+                  >
+                    <Txt bold size={14} style={{ color: colors.purple }}>
+                      {allBig ? "Show fewer" : `Show all ${big.length}`}
+                    </Txt>
+                  </Pressable>
+                )}
               </Group>
-            </Section>
-          )}
-          {(i.anomalies || []).length > 0 && (
-            <Section title="Unusually large">
-              <Card style={{ paddingVertical: 6, gap: 0 }}>
-                {i.anomalies.slice(0, 3).map((item: any) => (
-                  <TransactionRow
-                    key={item.id}
-                    item={item}
-                    leading={<TransactionThumb item={item} />}
-                    showDate
-                    onPress={() => navigation.navigate("Transaction", { id: item.id, item })}
-                  />
-                ))}
-              </Card>
-            </Section>
-          )}
+            )}
+          </Section>
         </>
       )}
     </>

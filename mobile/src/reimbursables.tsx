@@ -1,17 +1,102 @@
-import { EMPTY } from "../../frontend/shared/glossary";
-import React, { useEffect, useState } from "react";
-import { RefreshControl, View } from "react-native";
+import { EMPTY, ENTRY_TYPE, REIMBURSEMENTS, amountInEntriesWaiting } from "../../frontend/shared/glossary";
+import React, { useEffect, useMemo, useState } from "react";
+import { Pressable, RefreshControl, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useApi, useResource } from "./api";
+import { TransactionThumb } from "./images";
 import {
-  Button, Card, Checkbox, Choice, DateField, fmtDate, Input, money, notice, Screen, Section, Segmented, Sheet, State, styles, toast, Txt,
+  ActionMenu, Button, Card, Checkbox, Choice, DateField, fmtDate, Group, IconBubble, Input, money, notice, Screen, Section, Segmented, Sheet,
+  StatGrid, State, styles, tap, toast, Txt, useTheme,
 } from "./ui";
 import {
-  flagFromRow, linksTotal, MATCH_LABELS, MATCH_ORDERS, proposalSummary, reimbursementInput, type MatchOrder, type ReimbursableFlag,
-  type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch, type RepaymentProposal,
+  cleanOwedBy, flagFromRow, groupOwed, initialOf, linksTotal, MATCH_LABELS, MATCH_ORDERS, OWED_BY_MAX, owedByKey, owedBySuggestions, owedSummary,
+  proposalFromSuggestion, proposalSummary, reimbursementInput, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
+  type OwedGroup, type ReimbursableFlag, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
+  type RepaymentProposal,
 } from "../../frontend/shared/reimbursables";
 
 const EPS = 0.005;
 const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** A field's label with a muted "Optional" on its right. */
+function OptionalLabel({ label }: { label: string }) {
+  return (
+    <View style={[styles.between, { alignItems: "baseline" }]}>
+      <Txt bold size={13}>{label}</Txt>
+      <Txt muted size={12}>{REIMBURSEMENTS.optional}</Txt>
+    </View>
+  );
+}
+
+/** A person's initial in a circle. */
+export function PersonInitial({ name, size = 20, active = false }: { name: string; size?: number; active?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: active ? colors.purple : colors.tint }}>
+      <Txt bold size={Math.round(size * 0.48)} style={{ color: active ? "#FFFFFF" : colors.purple }}>{initialOf(name)}</Txt>
+    </View>
+  );
+}
+
+/** Who owes it, on a row's meta line: the initial circle, the name and what is owed. */
+export function PersonChip({ name, amount }: { name: string; amount?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View accessibilityLabel={`${REIMBURSEMENTS.owedBy} ${name}${amount ? `, ${amount}` : ""}`}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", maxWidth: "100%", borderRadius: 999, paddingLeft: 2, paddingRight: 8, paddingVertical: 2, backgroundColor: colors.sunken }}>
+      <PersonInitial name={name} size={16} />
+      <Txt bold size={11} numberOfLines={1} style={{ flexShrink: 1 }}>{name}</Txt>
+      {!!amount && <Txt muted size={11}>{amount}</Txt>}
+    </View>
+  );
+}
+
+/**
+ * The Owed by field: free text with the names used before as chips under it
+ * (the most recent when empty, the matching ones while typing). Tapping a
+ * chip fills it in; tapping it again clears it. Optional.
+ */
+export function OwedByInput({ value, onChange, visible = true, placeholder = "Who owes it?", hint }: {
+  value: string;
+  onChange: (value: string) => void;
+  /** Load the names only while shown. */
+  visible?: boolean;
+  placeholder?: string;
+  hint?: string;
+}) {
+  const { colors } = useTheme();
+  const names = useResource<OwedByName[]>(visible ? "getOwedByNames" : "");
+  const list = names.data ?? [];
+  const typed = owedByKey(value);
+  const exact = list.find((entry) => owedByKey(entry.name) === typed);
+  const recent = owedBySuggestions(list, "");
+  const chips = exact ? (recent.includes(exact.name) ? recent : [exact.name, ...recent.slice(0, 5)]) : owedBySuggestions(list, value);
+  return (
+    <View style={{ gap: 7 }}>
+      <OptionalLabel label={REIMBURSEMENTS.owedBy} />
+      <Input value={value} onChangeText={onChange} placeholder={placeholder} maxLength={OWED_BY_MAX} autoCapitalize="words" autoCorrect={false}
+        accessibilityLabel={REIMBURSEMENTS.owedBy} hint={hint} />
+      {!!chips.length && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {chips.map((name) => {
+            const on = owedByKey(name) === typed;
+            return (
+              <Pressable key={name} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: on }}
+                onPress={() => { tap(); onChange(on ? "" : name); }}
+                style={({ pressed }) => ({
+                  flexDirection: "row", alignItems: "center", gap: 6, minHeight: 34, borderRadius: 999, paddingLeft: 5, paddingRight: 12,
+                  borderWidth: 1, borderColor: on ? colors.purple : colors.line, backgroundColor: on ? colors.tint : pressed ? colors.sunken : colors.card,
+                })}>
+                <PersonInitial name={name} size={22} active={on} />
+                <Txt bold size={13} numberOfLines={1} style={{ color: on ? colors.purple : colors.text, flexShrink: 1 }}>{name}</Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
 
 export function ReimbursableSheet({ visible, ids, current, amountOut, onClose, onSaved }: {
   visible: boolean;
@@ -24,17 +109,21 @@ export function ReimbursableSheet({ visible, ids, current, amountOut, onClose, o
   const { call } = useApi();
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [owedBy, setOwedBy] = useState("");
   const [saving, setSaving] = useState(false);
+  const several = ids.length > 1;
   useEffect(() => {
     setAmount(current && current.owed !== amountOut ? current.owed.toFixed(2) : "");
     setNote(current?.note || "");
-  }, [visible, current?.owed, current?.note, amountOut]);
+    setOwedBy(current?.owedBy || "");
+  }, [visible, current?.owed, current?.note, current?.owedBy, amountOut]);
   const save = async (clear = false) => {
     setSaving(true);
     try {
       if (clear) await call("clearTransactionsReimbursable", ids);
       else {
-        const result = await call("setTransactionsReimbursable", { ids, ...reimbursementInput(amount, note, amountOut) });
+        const input = reimbursementInput(amount, note, amountOut, { name: owedBy, keepWhenEmpty: several });
+        const result = await call("setTransactionsReimbursable", { ids, ...input });
         if (result.skipped.length) toast(result.skipped.length + " skipped");
       }
       onClose();
@@ -47,12 +136,53 @@ export function ReimbursableSheet({ visible, ids, current, amountOut, onClose, o
   };
   return (
     <Sheet visible={visible} title="Reimbursable" onClose={onClose}>
-      <Txt>Amount owed{ids.length > 1 ? " per expense" : ""} (optional)</Txt>
-      <Input value={amount} onChangeText={setAmount} placeholder="Full amount" keyboardType="decimal-pad" />
-      <Txt>Note (optional)</Txt>
-      <Input value={note} onChangeText={setNote} placeholder="Who owes it?" maxLength={500} />
+      <OwedByInput value={owedBy} onChange={setOwedBy} visible={visible} placeholder={several ? "Who owes them?" : "Who owes it?"}
+        hint={several ? "Left empty, each keeps who it's owed by." : undefined} />
+      <OptionalLabel label={several ? "Amount owed per expense" : "Amount owed"} />
+      <Input value={amount} onChangeText={setAmount} placeholder="Full amount" keyboardType="decimal-pad" accessibilityLabel="Amount owed" />
+      <OptionalLabel label="Note" />
+      <Input value={note} onChangeText={setNote} placeholder="What it was for" maxLength={500} accessibilityLabel="Note" />
       <Button title={current ? "Save" : "Mark reimbursable"} loading={saving} onPress={() => void save()} />
       {!!current && <Button secondary title="Unmark" disabled={saving} onPress={() => void save(true)} />}
+    </Sheet>
+  );
+}
+
+/** Who owes one or more owed items: the Owed by field in a sheet. Empty takes the name off. */
+export function AssignSheet({ rows, onClose, onSaved }: {
+  rows: Array<{ id: string; label: string | null; description: string; outstanding: number; owedBy?: string | null }> | null;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const { call } = useApi();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const shared = rows?.length && rows.every((row) => row.owedBy && row.owedBy === rows[0].owedBy) ? rows[0].owedBy ?? "" : "";
+  useEffect(() => setName(shared), [rows, shared]);
+  if (!rows) return null;
+  const total = money(linksTotal(rows.map((row) => ({ amount: row.outstanding }))));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const result = await call("setReimbursableOwedBy", rows.map((row) => row.id), cleanOwedBy(name) || null);
+      const count = rows.length - result.skipped.length;
+      toast(`${itemCount(count)} ${result.owedBy ? `owed by ${result.owedBy}` : "not assigned"}`);
+      onClose();
+      await onSaved();
+    } catch (error) {
+      notice(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Sheet visible title={rows.length === 1 ? "Who owes this?" : "Who owes these?"} onClose={onClose}>
+      <Txt muted numberOfLines={1}>
+        {rows.length === 1 ? `${rows[0].label || rows[0].description} · ${total}` : `${itemCount(rows.length)} · ${total}`}
+      </Txt>
+      <OwedByInput value={name} onChange={setName} placeholder="Name"
+        hint={shared && !cleanOwedBy(name) ? `Saving with no name moves ${rows.length === 1 ? "it" : "them"} to ${REIMBURSEMENTS.unassigned}.` : undefined} />
+      <Button title="Save" loading={saving} disabled={!shared && !cleanOwedBy(name)} onPress={() => void save()} />
     </Sheet>
   );
 }
@@ -62,7 +192,15 @@ export function ReimbursableSection({ transaction, onChanged }: { transaction: a
   const flag = flagFromRow(transaction);
   return (
     <View style={{ gap: 8 }}>
-      {flag && <Txt>Reimbursable · {money(flag.owed)} {flag.note}</Txt>}
+      {flag && (
+        <View style={[styles.row, { gap: 8 }]}>
+          {!!flag.owedBy && <PersonInitial name={flag.owedBy} size={24} />}
+          <View style={{ flex: 1, gap: 1 }}>
+            <Txt bold>{owedSummary(flag, money)}</Txt>
+            {!!flag.note && <Txt muted size={12} numberOfLines={2}>{flag.note}</Txt>}
+          </View>
+        </View>
+      )}
       <Button title={flag ? "Edit reimbursable" : "Reimbursable…"} secondary onPress={() => setVisible(true)} />
       <ReimbursableSheet visible={visible} ids={[transaction.id]} current={flag} amountOut={Number(transaction.amountOut)}
         onClose={() => setVisible(false)} onSaved={onChanged} />
@@ -94,7 +232,7 @@ export function RestSheet({ visible, amountIn, linked, busy, onSave, onClose }: 
       <Txt>Linking {money(linked)}. What is the other {money(round2(amountIn - linked))} of {money(amountIn)}?</Txt>
       <Choice label="Category" value={categoryId} options={usable.map((c) => ({ label: c.name, value: c.id, color: c.color, icon: (c as { icon?: string | null }).icon ?? null }))} onChange={setCategoryId} />
       <Button title="Save" loading={busy} disabled={!categoryId} onPress={() => onSave(categoryId)} />
-      <Button secondary title="Leave as unused money in" disabled={busy} onPress={() => onSave(null)} />
+      <Button secondary title="Leave unmatched" disabled={busy} onPress={() => onSave(null)} />
     </Sheet>
   );
 }
@@ -138,18 +276,25 @@ export function useConfirmRepayment(transactionId: string, onDone: () => void | 
  * Review… (the link picker with the suggestion ticked), Not a repayment (never
  * suggested again) and Later (left for the Reimbursements tab).
  */
-export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed }: {
+export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed, bare = false, summary, onLater, markReviewed = true }: {
   proposal: RepaymentProposal;
   title: string;
   navigation: any;
   onConfirmed: () => Promise<void>;
+  /** Inside a box that already frames it (an entry's Needs attention): no card of its own. */
+  bare?: boolean;
+  /** Shown instead of "Looks like it pays back…" and the match (the Reimbursements screen says it its own way). */
+  summary?: React.ReactNode;
+  /** Later without saving anything (the Reimbursements screen, where it is already a Reimbursement): just set it aside. */
+  onLater?: () => void;
+  markReviewed?: boolean;
 }) {
   const { call } = useApi();
   const [saving, setSaving] = useState(false);
   const total = proposal.total ?? linksTotal(proposal.links);
   const available = proposal.available ?? total + proposal.unallocated;
   const amountIn = proposal.amountIn ?? available;
-  const { choose, busy, sheet } = useConfirmRepayment(proposal.transactionId, onConfirmed);
+  const { choose, busy, sheet } = useConfirmRepayment(proposal.transactionId, onConfirmed, markReviewed);
   const act = async (operation: string, message: string) => {
     setSaving(true);
     try {
@@ -162,28 +307,48 @@ export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed
       setSaving(false);
     }
   };
+  const Frame = bare ? View : Card;
   return (
-    <Card>
-      <Txt bold>{proposalSummary(total, proposal.links.length, money)}</Txt>
-      <Txt muted size={12}>
-        {MATCH_LABELS[proposal.match]}
-        {available - total > EPS ? ` · ${money(available - total)} of ${money(available)} isn't matched` : ""}
-      </Txt>
-      <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
-        <Button compact title="Accept" loading={busy} disabled={saving}
+    <Frame style={bare ? { gap: 8 } : undefined}>
+      {summary ?? (
+        <>
+          <Txt bold>{proposalSummary(total, proposal.links.length, money)}</Txt>
+          <Txt muted size={12}>
+            {MATCH_LABELS[proposal.match]}
+            {available - total > EPS ? ` · ${money(available - total)} of ${money(available)} isn't matched` : ""}
+          </Txt>
+        </>
+      )}
+      {!!summary && available - total > EPS && <Txt muted size={12}>{`${money(available - total)} of ${money(available)} isn't matched`}</Txt>}
+      {/* Accept and Review… side by side; Not a repayment and Later quieter, under them. */}
+      <View style={[styles.row, { gap: 8 }]}>
+        <Button compact title="Accept" loading={busy} disabled={saving} style={{ flex: 1 }}
           onPress={() => choose(proposal.links.map(({ transactionId, amount }) => ({ transactionId, amount })), available)} />
-        <Button compact secondary title="Review…" disabled={saving || busy}
+        <Button compact secondary title="Review…" disabled={saving || busy} style={{ flex: 1 }}
           onPress={() => navigation.navigate("LinkPicker", {
             subject: { transactionId: proposal.transactionId }, mode: "expenses", title,
             initial: proposal.links, confirm: { amountIn },
           })} />
-        <Button compact secondary title="Not a repayment" disabled={saving || busy}
+      </View>
+      <View style={[styles.row, { gap: 20, marginTop: -2 }]}>
+        <QuietButton title="Not a repayment" disabled={saving || busy}
           onPress={() => void act("dismissRepaymentSuggestion", "Won't be suggested again")} />
-        <Button compact ghost title="Later" disabled={saving || busy}
-          onPress={() => void act("deferRepaymentSuggestion", "Left for Reimbursements")} />
+        <QuietButton title="Later" disabled={saving || busy}
+          onPress={() => (onLater ? onLater() : void act("deferRepaymentSuggestion", "Left for Reimbursements"))} />
       </View>
       {sheet}
-    </Card>
+    </Frame>
+  );
+}
+
+/** A text button for the quieter choices: muted, no box, a full-height tap target. */
+function QuietButton({ title, onPress, disabled }: { title: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} hitSlop={6}
+      onPress={() => { tap(); onPress(); }}
+      style={({ pressed }) => ({ minHeight: 32, justifyContent: "center", opacity: disabled ? 0.4 : pressed ? 0.6 : 1 })}>
+      <Txt bold size={13} muted>{title}</Txt>
+    </Pressable>
   );
 }
 
@@ -268,67 +433,314 @@ export function SpentForOthers({ summary }: { summary?: ReimbursableSummary | nu
     <Txt>{money(summary.repaid)} repaid · {money(summary.outstanding)} outstanding</Txt></Card>;
 }
 
+
+type OwedRow = ReimbursementOverview["owed"][number];
+type MoneyIn = ReimbursementOverview["unused"][number];
+
+const THIS_YEAR = String(new Date().getFullYear());
+/** "12 Dec", with the year when it isn't this year's. */
+const shortDay = (date: string) => fmtDate(date, !date.startsWith(THIS_YEAR));
+const itemCount = (count: number) => (count === 1 ? "1 item" : `${count} items`);
+
+/**
+ * Reimbursements, as on the web in one column: the two totals, the matches
+ * Fortuna suggests, what is owed grouped by who owes it (Not assigned last;
+ * tap a person to open them; long-press an item, or Select, to tick several
+ * for the bar below, which can mark them resolved or assign them),
+ * then the money in not yet matched.
+ */
 export function ReimbursementsScreen({ navigation }: any) {
   const { call } = useApi();
   const data = useResource<ReimbursementOverview>("getOutstandingReimbursements");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const [matching, setMatching] = useState<string | null>(null);
-  const resolve = async (id: string, resolved: boolean, rest = false) => {
+  const [later, setLater] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [editing, setEditing] = useState<OwedRow | null>(null);
+  const [assigning, setAssigning] = useState<OwedRow[] | null>(null);
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const overview = data.data;
+  const groups = useMemo(() => groupOwed(overview?.owed ?? []), [overview?.owed]);
+
+  const run = async (task: () => Promise<string | void>) => {
     setBusy(true);
     try {
-      if (rest) await call("setReimbursementRemainder", id, null);
-      else await call("resolveReimbursement", id, resolved);
+      const text = await task();
       await data.reload();
+      if (text) toast(text);
     } catch (error) {
       notice(error);
     } finally {
       setBusy(false);
     }
   };
-  const overview = data.data;
+  const resolve = (ids: string[], resolved = true) =>
+    run(async () => {
+      await call("resolveReimbursement", ids, resolved);
+      setSelected((old) => old.filter((id) => !ids.includes(id)));
+      return resolved ? (ids.length === 1 ? "Marked resolved" : `Marked ${ids.length} resolved`) : "Open again";
+    });
+  const toggle = (id: string) => setSelected((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]));
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected([]);
+  };
+  const reimbursedBy = (row: OwedRow) =>
+    navigation.navigate("LinkPicker", { subject: { transactionId: row.id }, title: row.label || row.description, mode: "reimbursements" });
+
+  if (!overview) return <Screen><State {...data} /></Screen>;
+  const named = groups.filter((group) => group.person).length;
+  const oldest = overview.owed.reduce<string | null>((min, row) => (!min || row.date < min ? row.date : min), null);
+  const suggestions = overview.unused
+    .map((row) => ({ row, proposal: proposalFromSuggestion(row) }))
+    .filter((item): item is { row: MoneyIn; proposal: RepaymentProposal } => !!item.proposal && !later.includes(item.row.id));
+  const picked = overview.owed.filter((row) => selected.includes(row.id));
+  const openByDefault = groups.length <= 3;
+
+  const footer = selecting ? (
+    <View style={{ gap: 10 }}>
+      <Txt bold>
+        {picked.length ? `${picked.length} selected · ${money(linksTotal(picked.map((row) => ({ amount: row.outstanding }))))}` : "Tick items owed"}
+      </Txt>
+      <View style={[styles.row, { gap: 8, flexWrap: "wrap" }]}>
+        <Button compact title="Mark resolved" disabled={!picked.length || busy} onPress={() => void resolve(picked.map((row) => row.id))} />
+        <Button compact secondary title={REIMBURSEMENTS.assign} disabled={!picked.length || busy} onPress={() => setAssigning(picked)} />
+        {picked.length === 1 && <Button compact secondary title={ENTRY_TYPE.reimbursedBy} onPress={() => reimbursedBy(picked[0])} />}
+        <Button compact ghost title={picked.length ? "Clear selection" : "Done"} onPress={() => (picked.length ? setSelected([]) : stopSelecting())} />
+      </View>
+    </View>
+  ) : null;
+
   return (
-    <Screen refreshControl={<RefreshControl refreshing={data.loading && !!overview} onRefresh={data.reload} />}>
-      <State {...data} />
-      {overview && (["owed", "unused"] as const).map(side => (
-        <Section key={side} title={(side === "owed" ? "Owed to me" : "Unused money in") + " · " + money(overview.totals[side])}>
-          {!overview[side].length && <Txt muted>{EMPTY.reimbursements}</Txt>}
-          {overview[side].map(row => (
-            <Card key={row.id}>
-              <View style={styles.between}>
-                <Txt bold style={{ flex: 1 }} onPress={() => navigation.navigate("Transaction", { id: row.id })}>{row.label || row.description}</Txt>
-                <Txt figure size={17}>{money(row.outstanding)}</Txt>
-              </View>
-              <Txt muted>{fmtDate(row.date)} {"note" in row && row.note}</Txt>
-              {row.links.map(link => <Txt key={link.transactionId} muted>Linked: {link.label || link.description} · {money(link.amount)}</Txt>)}
-              {"suggestion" in row && row.suggestion && matching !== row.id && (
-                <Txt tone="purple">{proposalSummary(linksTotal(row.suggestion.links), row.suggestion.links.length, money)} · {MATCH_LABELS[row.suggestion.match]}</Txt>
-              )}
-              {matching === row.id && (
-                <RepaymentMatchPanel transactionId={row.id} onClose={() => setMatching(null)}
-                  onDone={async () => { setMatching(null); await data.reload(); }} />
-              )}
-              {side === "unused" && matching !== row.id && <Button compact secondary title="Match…" onPress={() => setMatching(row.id)} />}
-              <View style={styles.between}>
-                <Button compact secondary title={side === "owed" ? "Reimbursed by…" : "Link expenses…"}
-                  onPress={() => navigation.navigate("LinkPicker", {
-                    subject: { transactionId: row.id }, title: row.label || row.description,
-                    mode: side === "owed" ? "reimbursements" : "expenses",
-                  })} />
-                <Button compact title={side === "unused" && row.links.length ? "Mark the rest resolved" : "Mark resolved"} disabled={busy} onPress={() => void resolve(row.id, true)} />
-              </View>
-            </Card>
-          ))}
+    <Screen footer={footer} refreshControl={<RefreshControl refreshing={data.loading} onRefresh={data.reload} />}>
+      <StatGrid>
+        <Figure
+          label={REIMBURSEMENTS.owed}
+          value={money(overview.totals.owed)}
+          detail={overview.owed.length
+            ? [itemCount(overview.owed.length), named ? (named === 1 ? "1 person" : `${named} people`) : "", oldest ? `oldest ${shortDay(oldest)}` : ""].filter(Boolean).join(" · ")
+            : EMPTY.reimbursements}
+        />
+        <Figure
+          label={REIMBURSEMENTS.unmatched}
+          value={money(overview.totals.unused)}
+          detail={overview.unused.length ? (overview.unused.length === 1 ? "1 payment" : `${overview.unused.length} payments`) : EMPTY.reimbursements}
+        />
+      </StatGrid>
+
+      {!!suggestions.length && (
+        <Section title={REIMBURSEMENTS.suggested}>
+          {suggestions.map(({ row, proposal }) => {
+            const names = suggestionPeople(proposal.links, overview.owed);
+            return (
+              <Card key={row.id}>
+                <MoneyInLine row={row} figure={row.amountIn}
+                  detail={row.amountIn - row.outstanding > EPS ? `${shortDay(row.date)} · ${money(row.outstanding)} not yet matched` : shortDay(row.date)} />
+                <RepaymentProposalCard bare proposal={proposal} title={row.label || row.description} navigation={navigation} markReviewed={false}
+                  onConfirmed={data.reload} onLater={() => setLater((old) => [...old, row.id])}
+                  summary={
+                    <View style={{ gap: 2 }}>
+                      <Txt bold>{settlesSummary(proposal.total ?? 0, proposal.links.length, money)}</Txt>
+                      <Txt muted size={12}>{[MATCH_LABELS[proposal.match], names.length ? `Owed by ${names.join(", ")}` : ""].filter(Boolean).join(" · ")}</Txt>
+                    </View>
+                  } />
+              </Card>
+            );
+          })}
         </Section>
-      ))}
-      {!!overview?.resolved.length && <Button secondary title={"Resolved manually (" + overview.resolved.length + ")"} onPress={() => setHistory(!history)} />}
-      {history && overview?.resolved.map(row => (
-        <Card key={row.id + (row.kind ?? "")}>
-          <Txt>{fmtDate(row.date)} · {row.label || row.description} · {money(row.amount)}
-            {row.kind === "rest" && row.restCategory ? ` · the rest (${money(row.outstanding ?? 0)}) is ${row.restCategory.name}` : ""}</Txt>
-          <Button compact title="Undo" disabled={busy} onPress={() => void resolve(row.id, false, row.kind === "rest")} />
-        </Card>
-      ))}
+      )}
+
+      <Section title={REIMBURSEMENTS.owed} action={overview.owed.length ? (selecting ? "Done" : "Select") : undefined}
+        onAction={() => (selecting ? stopSelecting() : setSelecting(true))}>
+        {/* Owed items still in To review: left out of the lists and totals until reviewed. */}
+        {!!overview.waiting?.count && (
+          <Txt size={12} muted accessibilityRole="link" style={{ marginTop: -6, paddingHorizontal: 4 }} onPress={() => navigation.navigate("Review")}>
+            {amountInEntriesWaiting(money(overview.waiting.owed), overview.waiting.count)}
+          </Txt>
+        )}
+        {!overview.owed.length && <Card><Txt muted>{EMPTY.reimbursements}</Txt></Card>}
+        {groups.map((group) => (
+          <PersonGroup key={group.key} group={group} open={toggled[group.key] ?? openByDefault}
+            onToggle={() => setToggled((old) => ({ ...old, [group.key]: !(old[group.key] ?? openByDefault) }))}
+            selecting={selecting} selected={selected}
+            onPress={(row) => (selecting ? toggle(row.id) : navigation.navigate("Transaction", { id: row.id }))}
+            onLongPress={(row) => {
+              if (!selecting) {
+                setSelecting(true);
+                setSelected([row.id]);
+              } else toggle(row.id);
+            }}
+            actions={(row) => [
+              { label: ENTRY_TYPE.reimbursedBy, icon: "link-outline", onPress: () => reimbursedBy(row) },
+              { label: REIMBURSEMENTS.assign, icon: "person-add-outline", onPress: () => setAssigning([row]) },
+              { label: "Mark resolved", icon: "checkmark-circle-outline", onPress: () => void resolve([row.id]) },
+              { label: "Edit…", icon: "create-outline", onPress: () => setEditing(row) },
+            ]} />
+        ))}
+      </Section>
+
+      <Section title={REIMBURSEMENTS.unmatched}>
+        {!overview.unused.length && <Card><Txt muted>{EMPTY.reimbursements}</Txt></Card>}
+        {overview.unused.map((row) => (
+          <Card key={row.id}>
+            <MoneyInLine row={row} figure={row.outstanding}
+              detail={`${shortDay(row.date)}${row.amountIn - row.outstanding > EPS ? ` · of ${money(row.amountIn)}` : ""}`}
+              suggested={!!row.suggestion?.links.length && later.includes(row.id) ? () => setLater((old) => old.filter((id) => id !== row.id)) : undefined}
+              menu={<ActionMenu title={row.label || row.description} trigger={(open) => <MoreButton onPress={open} />}
+                actions={[{ label: row.links.length ? "Mark the rest resolved" : "Mark resolved", icon: "checkmark-circle-outline", onPress: () => void resolve([row.id]) }]} />} />
+            {!!row.links.length && <Txt muted size={12}>Linked to {itemCount(row.links.length)} · {money(linksTotal(row.links))}</Txt>}
+            {matching === row.id ? (
+              <RepaymentMatchPanel transactionId={row.id} onClose={() => setMatching(null)}
+                onDone={async () => { setMatching(null); await data.reload(); }} />
+            ) : (
+              <View style={[styles.row, { gap: 8 }]}>
+                <Button compact secondary title="Match…" disabled={busy} onPress={() => setMatching(row.id)} />
+                <Button compact secondary title="Link expenses…" disabled={busy}
+                  onPress={() => navigation.navigate("LinkPicker", { subject: { transactionId: row.id }, title: row.label || row.description, mode: "expenses" })} />
+              </View>
+            )}
+          </Card>
+        ))}
+      </Section>
+
+      {!!overview.resolved.length && (
+        <Button secondary title={`${REIMBURSEMENTS.resolved} (${overview.resolved.length})`} onPress={() => setHistory(!history)} />
+      )}
+      {history && (
+        <Group>
+          {overview.resolved.map((row) => (
+            <View key={row.id + (row.kind ?? "")} style={[styles.row, { paddingHorizontal: 14, paddingVertical: 10, minHeight: 52 }]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Txt numberOfLines={1}>{row.label || row.description}</Txt>
+                <Txt muted size={12}>
+                  {shortDay(row.date)} · {money(row.amount)}
+                  {row.kind === "rest" && row.restCategory ? ` · the rest (${money(row.outstanding ?? 0)}) is ${row.restCategory.name}` : ""}
+                </Txt>
+              </View>
+              <Button compact ghost title="Undo" disabled={busy}
+                onPress={() => void (row.kind === "rest"
+                  ? run(async () => { await call("setReimbursementRemainder", row.id, null); return "The rest is unmatched again"; })
+                  : resolve([row.id], false))} />
+            </View>
+          ))}
+        </Group>
+      )}
+
+      <ReimbursableSheet visible={!!editing} ids={editing ? [editing.id] : []}
+        current={editing ? { owed: editing.owed, note: editing.note, owedBy: editing.owedBy } : null}
+        amountOut={editing?.amountOut} onClose={() => setEditing(null)} onSaved={data.reload} />
+      <AssignSheet rows={assigning} onClose={() => setAssigning(null)}
+        onSaved={async () => { stopSelecting(); await data.reload(); }} />
     </Screen>
+  );
+}
+
+/** A person's header (initial, name, items, since when, total) and, open, one row per item. */
+function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLongPress, actions }: {
+  group: OwedGroup<OwedRow>;
+  open: boolean;
+  onToggle: () => void;
+  selecting: boolean;
+  selected: string[];
+  onPress: (row: OwedRow) => void;
+  onLongPress: (row: OwedRow) => void;
+  actions: (row: OwedRow) => Array<{ label: string; icon: string; onPress: () => void }>;
+}) {
+  const { colors } = useTheme();
+  const name = group.person ?? REIMBURSEMENTS.unassigned;
+  return (
+    <Group>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${money(group.total)}`}
+        onPress={() => { tap(); onToggle(); }}
+        style={({ pressed }) => [styles.row, { paddingHorizontal: 14, paddingVertical: 12, minHeight: 60, backgroundColor: pressed ? colors.sunken : "transparent" }]}>
+        {group.person ? <PersonInitial name={group.person} size={36} /> : (
+          <View style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderStyle: "dashed", borderColor: colors.faint, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="person-outline" size={17} color={colors.muted} />
+          </View>
+        )}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt bold numberOfLines={1} muted={!group.person}>{name}</Txt>
+          <Txt muted size={12}>{itemCount(group.items.length)} · since {shortDay(group.since)}</Txt>
+        </View>
+        <Txt figure size={16}>{money(group.total)}</Txt>
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
+      </Pressable>
+      {open && group.items.map((row) => {
+        const on = selected.includes(row.id);
+        const partOf = Math.abs(row.outstanding - row.amountOut) > EPS;
+        return (
+          <View key={row.id} style={[styles.row, { gap: 0, paddingRight: selecting ? 0 : 6, backgroundColor: on ? colors.tint : "transparent" }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${row.label || row.description}, ${money(row.outstanding)}`}
+              accessibilityState={selecting ? { selected: on } : undefined}
+              onPress={() => { tap(); onPress(row); }} onLongPress={() => onLongPress(row)}
+              style={({ pressed }) => [styles.row, {
+                flex: 1, paddingLeft: 14, paddingRight: selecting ? 14 : 4, paddingVertical: 8, minHeight: 56, gap: 10,
+                backgroundColor: pressed ? colors.sunken : "transparent",
+              }]}>
+              {selecting && <Checkbox checked={on} />}
+              <TransactionThumb item={row} size={32} />
+              <View style={{ flex: 1, gap: 1 }}>
+                <Txt numberOfLines={1}>{withoutPerson(row.label || row.description, group.person)}</Txt>
+                <Txt muted size={12}>{shortDay(row.date)}</Txt>
+              </View>
+              <View style={{ alignItems: "flex-end" }}>
+                <Txt mono size={14}>{money(row.outstanding)}</Txt>
+                {partOf && <Txt muted size={12}>of {money(row.amountOut)}</Txt>}
+              </View>
+            </Pressable>
+            {!selecting && <ActionMenu title={row.label || row.description} actions={actions(row)} trigger={(open) => <MoreButton onPress={open} />} />}
+          </View>
+        );
+      })}
+    </Group>
+  );
+}
+
+/** A money in's line: icon, name, detail (and "Suggested" when its suggestion was set aside), the amount, its menu. */
+function MoneyInLine({ row, figure, detail, suggested, menu }: {
+  row: MoneyIn;
+  figure: number;
+  detail: string;
+  suggested?: () => void;
+  menu?: React.ReactNode;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.row}>
+      <IconBubble tone="neutral" icon="arrow-down" size={36} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt bold numberOfLines={1}>{row.label || row.description}</Txt>
+        <Txt muted size={12}>
+          {detail}
+          {suggested ? <Txt size={12} style={{ color: colors.purple }} onPress={suggested}> · Show suggestion</Txt> : null}
+        </Txt>
+      </View>
+      <Txt figure size={16}>{money(figure)}</Txt>
+      {menu}
+    </View>
+  );
+}
+
+/** A total over its label (the label may take two lines), with a line of detail. */
+function Figure({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return (
+    <Card style={{ flex: 1, minWidth: "45%", gap: 6 }}>
+      <Txt caps muted numberOfLines={2}>{label}</Txt>
+      <Txt figure size={20} numberOfLines={1} adjustsFontSizeToFit>{value}</Txt>
+      <Txt muted size={12} numberOfLines={2}>{detail}</Txt>
+    </Card>
+  );
+}
+
+/** A row's "…": the icon alone, with a full-size tap target, so a long list isn't a column of boxes. */
+function MoreButton({ onPress }: { onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="More actions" hitSlop={6} onPress={() => { tap(); onPress(); }}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colors.sunken : "transparent" })}>
+      <Ionicons name="ellipsis-horizontal" size={18} color={colors.muted} />
+    </Pressable>
   );
 }

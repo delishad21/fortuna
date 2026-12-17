@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { withTransactionClient } from "../../../lib/database-context";
+import { ANY_REVIEW } from "../../../lib/ledger-scope";
 import { TransactionService } from "../../transactions/transactions.service";
 import { ChatError, idSchema } from "../contracts";
 import { internalCategoryIds, withSuggestedLinkage } from "../internal-mark";
@@ -126,8 +127,9 @@ export class TransactionActions implements ActionHandler {
     input: z.infer<typeof editSchema>,
   ) {
     const [transactions, categories, accounts] = await Promise.all([
+      // Every entry, waiting for review too: an edit can target any of them by id.
       tx.transaction.findMany({
-        where: { userId },
+        where: { userId, ...ANY_REVIEW },
         orderBy: { id: "asc" },
         include: { category: { select: { name: true } } },
       }),

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
+import { MOVEMENT_ROWS } from "../../lib/ledger-scope";
 import { DATE_THRESHOLD_DAYS } from "../duplicates/duplicate-scoring";
 import { pickSource, scoreChannelPair, type ParsedExternalId, type SourceRow } from "../sources/sources";
 
@@ -178,6 +179,8 @@ export async function findChannelCounterpart(
   const candidates = await prisma.transaction.findMany({
     where: {
       userId,
+      // A split purchase is the original the other channel reported, not its parts.
+      ...MOVEMENT_ROWS,
       accountId: entry.accountId,
       entrySource: "assistant",
       date: { gte: from, lte: to },

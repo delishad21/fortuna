@@ -10,6 +10,7 @@ import {
   AutoCategorizationStrategy,
   AutoSuggestion,
 } from "../types";
+import { ANY_REVIEW } from "../../../../lib/ledger-scope";
 
 type Outcome = {
   categoryId?: string;
@@ -90,6 +91,8 @@ export class HistoricalMatcherStrategy implements AutoCategorizationStrategy {
     const history = await prisma.transaction.findMany({
       where: {
         userId,
+        // Precedents: entries waiting for review count too, as before.
+        ...ANY_REVIEW,
         OR: [{ amountIn: { gt: 0 } }, { amountOut: { gt: 0 } }],
       },
       select: {

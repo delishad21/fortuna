@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { identifierDigits } from "./assistant-entries";
 import type { StructuralResult } from "./entry-decision";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * Structural detection for entries without a parser (assistant entries):
@@ -168,6 +169,8 @@ async function candidates(
   const rows = await prisma.transaction.findMany({
     where: {
       userId,
+      // The other side of a transfer may still be waiting for review.
+      ...ANY_REVIEW,
       accountId: { in: accountIds },
       date: window(entry.date, days),
       ...(entry.id ? { id: { not: entry.id } } : {}),

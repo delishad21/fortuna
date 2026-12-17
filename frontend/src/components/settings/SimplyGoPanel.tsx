@@ -1,4 +1,5 @@
 "use client";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 
 import { useEffect, useRef, useState } from "react";
 import { Bus, RefreshCw } from "lucide-react";
@@ -65,6 +66,7 @@ function linkOf(choice: string): SimplyGoLink | null {
  * terms-of-use warning behind "Show details".
  */
 export function SimplyGoPanel() {
+  const zone = useTimeZone();
   const [status, setStatus] = useState<SimplyGoStatus | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [journeys, setJourneys] = useState<SimplyGoJourney[]>([]);
@@ -118,7 +120,7 @@ export function SimplyGoPanel() {
       </Card>
     );
 
-  const summary = simplyGoSummary(status);
+  const summary = simplyGoSummary(status, zone);
   const signIn = simplyGoNeedsSignIn(status);
   const answerBusMrt = (internal: boolean) =>
     act("busmrt", () => setSimplyGoBusMrt(internal), (data) => {
@@ -346,7 +348,7 @@ export function SimplyGoPanel() {
                 <dd className="text-dark dark:text-white">
                   {status.lastError ? (
                     <>
-                      {status.lastError.message} <span className={muted}>({sgWhen(status.lastError.at)})</span>
+                      {status.lastError.message} <span className={muted}>({sgWhen(status.lastError.at, zone)})</span>
                       {status.lastError.said ? <span className={cn("block", muted)}>SimplyGo said: {status.lastError.said}</span> : null}
                       {status.lastError.shape ? <code className={cn("block break-all text-xs", muted)}>{status.lastError.shape}</code> : null}
                     </>

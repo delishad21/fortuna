@@ -43,6 +43,7 @@ export async function POST(request: Request) {
           0,
           [
             "getTransactions",
+            "getTransactionPosition",
             "bulkUpdateTransactionsByFilter",
             "bulkDeleteTransactionsByFilter",
             "exportTransactionsCsv",

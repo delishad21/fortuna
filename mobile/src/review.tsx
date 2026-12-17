@@ -9,17 +9,17 @@ import {
   Card,
   Checkbox,
   Choice,
-  Chips,
   confirm,
-  Empty,
+  DateField,
   Group,
   Input,
   ListItem,
   money,
   notice,
-  Pill,
   plural,
+  RADIUS,
   Screen,
+  SearchBar,
   Section,
   Segmented,
   Sheet,
@@ -31,7 +31,7 @@ import {
   useTheme,
 } from "./ui";
 import { TransactionThumb } from "./images";
-import { ReimbursableSheet, RepaymentProposalCard } from "./reimbursables";
+import { PersonChip, ReimbursableSheet } from "./reimbursables";
 import { AccountThumb } from "./accounts";
 import type { Account } from "../../frontend/shared/accountTypes";
 import { autoCreatedFromDisplay } from "../../frontend/shared/accountTypes";
@@ -39,9 +39,11 @@ import { isOpenDraft, stagedSummary } from "../../frontend/shared/stagedDrafts";
 import {
   ENTRY_SOURCE_LABELS,
   ENTRY_SOURCES,
-  NEEDS_YOU_REASONS,
-  REVIEW_REASON_LABELS,
-  reviewReasonsText,
+  NEEDS_YOU_GROUP_REASONS,
+  isNeedsYouReason,
+  needsYouReasons,
+  reviewReasonCount,
+  reviewReasonLabel,
 } from "../../frontend/shared/entrySource";
 import {
   REVIEW_REASONS,
@@ -51,8 +53,8 @@ import {
   type ReviewEntry,
   type ReviewQueue,
 } from "../../frontend/shared/reviewTypes";
-import { DecisionBlock } from "./decision";
-import { EntryCard, entryOfReview, useEntryChoices, type EntryData } from "./entry";
+import { ReviewEntryDetails } from "./reviewEntryDetails";
+import { EntryCard, entryOfReview, foreignAmountDetail, useEntryChoices, type EntryData } from "./entry";
 
 /**
  * To review: entries the assistant logged (and anything put back in the
@@ -353,40 +355,206 @@ function StagedImports({ navigation }: any) {
     </Card>
   );
 }
+const PAGE = 50;
+/** The width of the dot between the summary line's reasons. */
+const SEPARATOR = 14;
+
+/** A needs-you reason on a row: a small chip in the primary tint. */
+function ReasonChip({ label }: { label: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ borderRadius: RADIUS.chip, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: colors.tint }}>
+      <Txt bold size={11} style={{ color: colors.purple }}>
+        {label}
+      </Txt>
+    </View>
+  );
+}
+
+/**
+ * A row's one meta line under its name: what needs a decision, as chips, then
+ * quiet details (the card when the account is in question, a foreign charge,
+ * who owes it). The routine reasons stay off the row.
+ */
+function reviewMeta(item: ReviewEntry, account?: Account) {
+  const reasons = item.reviewStatus === "to_review" ? needsYouReasons(item.reviewReasons) : [];
+  const accountInQuestion = reasons.includes("new_account") || reasons.includes("unknown_account");
+  const details = [
+    // The card's edge is the account's colour; name it only when there is none.
+    account && !account.color ? account.name : null,
+    accountInQuestion && item.card?.last4 ? `Card ·· ${item.card.last4}` : null,
+    foreignAmountDetail(item),
+    // Who owes it gets a chip of its own (below).
+    item.reimbursable && !item.reimbursable.owedBy ? `Reimbursable ${money(item.reimbursable.owed)}` : null,
+    item.reimbursementResolvedAt ? "Resolved manually" : null,
+  ].filter(Boolean);
+  const chips = [...reasons.map(reviewReasonLabel), ...(item.reimbursementProposal ? ["Looks like a repayment"] : [])];
+  const owedBy = item.reimbursable?.owedBy;
+  if (!chips.length && !details.length && !owedBy) return null;
+  return (
+    <>
+      {chips.map((chip) => (
+        <ReasonChip key={chip} label={chip} />
+      ))}
+      {!!owedBy && !!item.reimbursable && <PersonChip name={owedBy} amount={money(item.reimbursable.owed)} />}
+      {details.length > 0 && (
+        <Txt muted size={12} style={{ flexShrink: 1 }}>
+          {details.join(" · ")}
+        </Txt>
+      )}
+    </>
+  );
+}
+
+/** A reason to filter by, with its count; several can be on at once. */
+function ReasonToggle({ label, count, on, onPress }: { label: string; count: number; on: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        minHeight: 40,
+        borderRadius: RADIUS.control,
+        paddingHorizontal: 12,
+        backgroundColor: on ? colors.tint : colors.card,
+        borderWidth: 1,
+        borderColor: on ? colors.purple : colors.line,
+      }}
+    >
+      <Txt bold size={13} style={{ color: on ? colors.purple : colors.text }}>
+        {label}
+      </Txt>
+      <Txt size={12} style={{ color: on ? colors.purple : colors.muted, fontVariant: ["tabular-nums"] }}>
+        {count}
+      </Txt>
+    </Pressable>
+  );
+}
+
+/** More filters: the routine reasons, source, account and dates. Each change applies at once. */
+function FiltersSheet({
+  visible,
+  onClose,
+  reasons,
+  counts,
+  onToggleReason,
+  source,
+  onSource,
+  account,
+  onAccount,
+  accounts,
+  dateFrom,
+  onDateFrom,
+  dateTo,
+  onDateTo,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  reasons: string[];
+  counts: Record<string, number> | undefined;
+  onToggleReason: (reason: string) => void;
+  source: string;
+  onSource: (value: string) => void;
+  account: string;
+  onAccount: (value: string) => void;
+  accounts: Account[];
+  dateFrom: string;
+  onDateFrom: (value: string) => void;
+  dateTo: string;
+  onDateTo: (value: string) => void;
+}) {
+  const routine = REVIEW_REASONS.filter((r) => !isNeedsYouReason(r) && ((counts?.[r] ?? 0) > 0 || reasons.includes(r)));
+  return (
+    <Sheet visible={visible} onClose={onClose} title="More filters" footer={<Button title="Done" onPress={onClose} />}>
+      {routine.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <Txt muted size={13} bold>
+            Reason
+          </Txt>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {routine.map((r) => (
+              <ReasonToggle key={r} label={reviewReasonLabel(r)} count={counts?.[r] ?? 0} on={reasons.includes(r)} onPress={() => onToggleReason(r)} />
+            ))}
+          </View>
+        </View>
+      )}
+      <Choice
+        label="Source"
+        value={source}
+        options={[{ label: "All sources", value: "" }, ...ENTRY_SOURCES.map((s) => ({ label: ENTRY_SOURCE_LABELS[s], value: s }))]}
+        onChange={(v) => onSource(v || "")}
+      />
+      <Choice
+        label="Account"
+        value={account}
+        options={[{ label: "All accounts", value: "" }, ...accounts.map((a) => ({ label: a.name, value: a.id, color: a.color }))]}
+        onChange={(v) => onAccount(v || "")}
+      />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <DateField label="From" value={dateFrom} onChange={onDateFrom} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <DateField label="To" value={dateTo} onChange={onDateTo} />
+        </View>
+      </View>
+    </Sheet>
+  );
+}
+
 export function ReviewScreen({ navigation }: any) {
   const { call } = useApi();
   const { colors } = useTheme();
   const [status, setStatus] = useState("to_review");
+  const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const [reason, setReason] = useState("");
+  const [needsYou, setNeedsYou] = useState(false);
+  const [reasons, setReasons] = useState<string[]>([]);
   const [source, setSource] = useState("");
   const [account, setAccount] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [reimbursing, setReimbursing] = useState(false);
-  const [open, setOpen] = useState<string[]>([]);
   const pendingEdits = useRef(new Map<string, Promise<boolean>>());
   const accounts = useResource<Account[]>("getAccounts", { includeArchived: false });
   const choices = useEntryChoices();
+  // A date only once it is a whole day (the web build types it).
+  const day = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "");
   const base = {
     status,
     ...(source ? { entrySource: [source] } : {}),
     ...(account ? { account } : {}),
+    ...(day(dateFrom) ? { dateFrom } : {}),
+    ...(day(dateTo) ? { dateTo } : {}),
   };
-  // Reason counts ignore the reason filter, so the chips show what each holds.
+  // Reason and Needs you counts and new rules; the counts leave the reason
+  // filter out, so each says what it holds.
   const counts = useResource<ReviewQueue>("getReviewQueue", { ...base, limit: 1 });
-  const filters = { ...base, ...(reason ? { reasons: [reason] } : {}) };
+  const filters = { ...base, ...(reasons.length ? { reasons } : {}), ...(needsYou ? { group: "needs_you" } : {}) };
+  // One list in date order; the Needs you filter narrows it.
   const queue = usePaged<ReviewEntry>(
     "getReviewQueue",
     (offset, limit) => [{ ...filters, offset, limit: Math.min(limit, 200) }],
-    (data) => ({ items: data.transactions || [], total: data.total || 0 }),
+    (data) => ({ items: data?.transactions || [], total: data?.total || 0 }),
     [filters],
-    50,
+    PAGE,
   );
-  useEffect(() => { setSelected([]); setSelecting(false); }, [status, reason, source, account]);
+  useEffect(() => { setSelected([]); setSelecting(false); }, [status, needsYou, reasons.join(","), source, account, dateFrom, dateTo]);
   const byId = useMemo(() => new Map((accounts.data || []).map((a) => [a.id, a])), [accounts.data]);
-  const chosen = queue.items.filter((e) => selected.includes(e.id));
+  // The search narrows what is loaded, as on the web.
+  const needle = search.trim().toLowerCase();
+  const matches = (e: ReviewEntry) => !needle || `${e.description} ${e.label ?? ""}`.toLowerCase().includes(needle);
+  const shown = queue.items.filter(matches);
+  const chosen = shown.filter((e) => selected.includes(e.id));
   const toggle = (id: string) =>
     setSelected((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
   /** A reimbursement's expenses, or the money in that paid an expense back. */
@@ -415,11 +583,191 @@ export function ReviewScreen({ navigation }: any) {
     setSelected([]);
     setSelecting(false);
   };
-  const reasonCounts = counts.data?.reasons;
-  // Reasons that need a decision are chips; the routine ones (the AI chose
-  // the category, no rule matched) are under More filters.
-  const isNeedsYou = (r: string) => (NEEDS_YOU_REASONS as readonly string[]).includes(r);
-  const shownReasons: string[] = REVIEW_REASONS.filter((r) => ((reasonCounts as Record<string, number> | undefined)?.[r] ?? 0) > 0 || r === reason);
+  const countOf = (r: string) => (counts.data?.reasons as Record<string, number> | undefined)?.[r] ?? 0;
+  const needsYouCount = counts.data?.groups?.needs_you ?? 0;
+  const toggleReason = (r: string) => setReasons((now) => (now.includes(r) ? now.filter((x) => x !== r) : [...now, r]));
+  // The reasons that need a decision are the summary line; the routine ones are under More filters.
+  const summaryReasons = NEEDS_YOU_GROUP_REASONS.filter((r) => countOf(r) > 0 || reasons.includes(r));
+  const showSummary = needsYouCount > 0 || needsYou || summaryReasons.length > 0;
+  const moreActive = Boolean(source || account || dateFrom || dateTo || reasons.some((r) => !isNeedsYouReason(r)));
+  const filtersActive = Boolean(needle || needsYou || reasons.length || moreActive || status !== "to_review");
+  const clearFilters = () => {
+    setSearch("");
+    setNeedsYou(false);
+    setReasons([]);
+    setSource("");
+    setAccount("");
+    setDateFrom("");
+    setDateTo("");
+    setStatus("to_review");
+  };
+  const autoCreated = (accounts.data || []).filter((a) => a.autoCreated);
+  const newRules = counts.data?.newRules || [];
+  const hasDecisions = autoCreated.length > 0 || newRules.length > 0;
+  // Mark all reviewed covers the loaded entries waiting for review that the
+  // search shows; with more to load (or hidden by the search), it says how many.
+  const toReview = shown.filter((e) => e.reviewStatus === "to_review");
+  const coversAll =
+    queue.items.length >= queue.total && toReview.length === queue.items.filter((e) => e.reviewStatus === "to_review").length;
+
+  const renderEntry = (item: ReviewEntry) => {
+    const entryAccount = item.accountId ? byId.get(item.accountId) : undefined;
+    return (
+      <EntryCard
+        key={item.id}
+        entry={entryOfReview(item)}
+        categories={choices.categories}
+        accounts={choices.accounts}
+        onSaved={reload}
+        pendingEdits={pendingEdits}
+        linkControls
+        onPickExpenses={(entry) => pickLinks(entry, "expenses")}
+        onPickReimbursedBy={(entry) => pickLinks(entry, "reimbursements")}
+        tone={item.reimbursementProposal ? "purple" : undefined}
+        accountColor={entryAccount?.color}
+        selecting={selecting}
+        selected={selected.includes(item.id)}
+        onToggle={() => toggle(item.id)}
+        badges={reviewMeta(item, entryAccount)}
+      >
+        {(controls) => (
+          <ReviewEntryDetails
+            item={item}
+            account={entryAccount}
+            controls={controls}
+            navigation={navigation}
+            selecting={selecting}
+            onReload={reload}
+            onMarkReviewed={() => void markReviewed([item.id])}
+          />
+        )}
+      </EntryCard>
+    );
+  };
+
+  const toolbar = (
+    <Card style={{ gap: 12 }}>
+      <SearchBar value={search} onChangeText={setSearch} placeholder="Search label or description" />
+      <Segmented values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
+      <View style={[styles.row, { gap: 4, marginHorizontal: -8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="More filters"
+          onPress={() => setShowFilters(true)}
+          style={[styles.row, { gap: 6, minHeight: 44, paddingHorizontal: 8 }]}
+        >
+          <Ionicons name="options-outline" size={18} color={colors.purple} />
+          <Txt bold size={14} style={{ color: colors.purple }}>
+            More filters{moreActive ? " · on" : ""}
+          </Txt>
+        </Pressable>
+        {filtersActive && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear filters"
+            onPress={clearFilters}
+            style={[styles.row, { gap: 4, minHeight: 44, paddingHorizontal: 8 }]}
+          >
+            <Ionicons name="close" size={18} color={colors.muted} />
+            <Txt bold size={14} muted>
+              Clear
+            </Txt>
+          </Pressable>
+        )}
+        <View style={{ flex: 1 }} />
+        {!selecting && shown.length > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Select entries"
+            onPress={() => setSelecting(true)}
+            style={[styles.row, { gap: 6, minHeight: 44, paddingHorizontal: 8 }]}
+          >
+            <Ionicons name="checkbox-outline" size={18} color={colors.purple} />
+            <Txt bold size={14} style={{ color: colors.purple }}>
+              Select
+            </Txt>
+          </Pressable>
+        )}
+      </View>
+      {showSummary && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 6 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${REVIEW.needsYou}, ${needsYouCount}`}
+            accessibilityState={{ selected: needsYou }}
+            onPress={() => setNeedsYou((on) => !on)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 34,
+              paddingHorizontal: 12,
+              borderRadius: RADIUS.chip,
+              borderWidth: 1,
+              borderColor: needsYou ? colors.purple : colors.line,
+              backgroundColor: needsYou ? colors.tint : "transparent",
+            }}
+          >
+            <Txt bold size={14} style={{ color: needsYou ? colors.purple : colors.text }}>
+              {REVIEW.needsYou}
+            </Txt>
+            <Txt size={13} style={{ color: needsYou ? colors.purple : colors.muted, fontVariant: ["tabular-nums"] }}>
+              {needsYouCount}
+            </Txt>
+          </Pressable>
+          {summaryReasons.length > 0 && (
+            // Each reason carries the dot before it; the dot of a reason that
+            // starts a line falls outside the box and is clipped.
+            <View style={{ flexGrow: 1, flexBasis: 240, overflow: "hidden" }}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", rowGap: 2, marginLeft: -SEPARATOR }}>
+                {summaryReasons.map((r) => {
+                  const on = reasons.includes(r);
+                  return (
+                    <View key={r} style={{ flexDirection: "row", alignItems: "center" }}>
+                      <Txt muted size={14} accessibilityElementsHidden importantForAccessibility="no" style={{ width: SEPARATOR, textAlign: "center" }}>
+                        ·
+                      </Txt>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${reviewReasonLabel(r)}, ${countOf(r)}`}
+                        accessibilityState={{ selected: on }}
+                        hitSlop={{ top: 8, bottom: 8 }}
+                        onPress={() => toggleReason(r)}
+                        style={{ borderRadius: RADIUS.chip, paddingHorizontal: 5, paddingVertical: 4, backgroundColor: on ? colors.tint : "transparent" }}
+                      >
+                        <Txt size={14} bold={on} style={{ color: on ? colors.purple : colors.muted, fontVariant: ["tabular-nums"] }}>
+                          {reviewReasonCount(r, countOf(r))}
+                        </Txt>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+    </Card>
+  );
+
+  const empty = (
+    <Card style={{ alignItems: "center", gap: 10, paddingVertical: 36 }}>
+      {!filtersActive && (
+        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.greenTint, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="checkmark-done" size={28} color={colors.green} />
+        </View>
+      )}
+      <Txt bold size={18}>
+        {filtersActive ? "No entries match these filters" : REVIEW.allCaughtUp}
+      </Txt>
+      {!filtersActive && (
+        <Txt muted size={14}>
+          {REVIEW.nothingWaiting}.
+        </Txt>
+      )}
+    </Card>
+  );
+
   return (
     <Screen
       refreshControl={<RefreshControl refreshing={queue.loading && queue.loaded} onRefresh={() => void reload()} />}
@@ -451,10 +799,10 @@ export function ReviewScreen({ navigation }: any) {
             <View style={{ flexDirection: "row", gap: 8 }}>
               <View style={{ flex: 1 }}>
                 <Button
-                  title={selected.length === queue.items.length ? "Select none" : "Select all shown"}
+                  title={chosen.length === shown.length ? "Select none" : "Select all shown"}
                   compact
                   ghost
-                  onPress={() => setSelected(selected.length === queue.items.length ? [] : queue.items.map((e) => e.id))}
+                  onPress={() => setSelected(chosen.length === shown.length ? [] : shown.map((e) => e.id))}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -466,190 +814,59 @@ export function ReviewScreen({ navigation }: any) {
       }
     >
       <StagedImports navigation={navigation} />
-      <NewRules rules={counts.data?.newRules || []} onChanged={reload} />
-      <NewAccounts accounts={accounts.data || []} onChanged={reload} />
-      <Card style={{ gap: 12 }}>
-        <View style={styles.between}>
-          <View>
-            <Txt figure size={36}>
-              {queue.loaded ? queue.total : "–"}
-            </Txt>
-            <Txt caps muted style={{ marginTop: 6 }}>
-              {status === "to_review" ? REVIEW.waiting : status === "reviewed" ? REVIEW.reviewed.toLowerCase() : "entries"}
-            </Txt>
-          </View>
-          {!selecting && queue.items.length > 0 && (
-            <View style={{ gap: 6, alignItems: "flex-end" }}>
-              {status !== "reviewed" && queue.items.some((e) => e.reviewStatus === "to_review") && (
-                <Button
-                  title={REVIEW.markAllReviewed}
-                  compact
-                  icon="checkmark-done"
-                  onPress={() => void markReviewed(queue.items.filter((e) => e.reviewStatus === "to_review").map((e) => e.id))}
-                />
-              )}
-              <Button title="Select" compact ghost icon="checkbox-outline" onPress={() => setSelecting(true)} />
+      {hasDecisions && (
+        <>
+          <NewRules rules={newRules} onChanged={reload} />
+          <NewAccounts accounts={accounts.data || []} onChanged={reload} />
+        </>
+      )}
+      {toolbar}
+      {!queue.loaded || queue.error ? (
+        <State loading={queue.loading} error={queue.error} reload={reload} data={queue.loaded || null} />
+      ) : !shown.length ? (
+        empty
+      ) : (
+        <View style={{ gap: 12 }}>
+          {!selecting && toReview.length > 0 && (
+            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+              <Button
+                // Only what's loaded and shown: otherwise say how many.
+                title={coversAll ? REVIEW.markAllReviewed : `Mark ${toReview.length} reviewed`}
+                compact
+                secondary
+                icon="checkmark-done"
+                onPress={() => void markReviewed(toReview.map((e) => e.id))}
+              />
             </View>
           )}
+          {shown.map(renderEntry)}
+          {queue.items.length < queue.total && (
+            <Button
+              title={`Load more (${queue.total - queue.items.length} left)`}
+              secondary
+              compact
+              loading={queue.loadingMore}
+              onPress={queue.loadMore}
+            />
+          )}
         </View>
-        <Segmented values={Object.keys(STATUS_LABELS)} labels={STATUS_LABELS} value={status} onChange={setStatus} />
-        <Chips
-          values={["", ...shownReasons.filter(isNeedsYou)]}
-          labels={{ "": "All", ...REVIEW_REASON_LABELS }}
-          counts={reasonCounts ? { "": counts.data?.total, ...reasonCounts } : undefined}
-          value={reason}
-          onChange={setReason}
-        />
-        <Pressable accessibilityRole="button" onPress={() => setShowFilters(!showFilters)} style={[styles.row, { gap: 6 }]}>
-          <Ionicons name="options-outline" size={16} color={colors.purple} />
-          <Txt bold size={13} style={{ color: colors.purple }}>
-            {showFilters ? "Hide filters" : `More filters${source || account || (reason && !isNeedsYou(reason)) ? " · on" : ""}`}
-          </Txt>
-        </Pressable>
-        {showFilters && shownReasons.some((r) => !isNeedsYou(r)) && (
-          <Chips
-            values={shownReasons.filter((r) => !isNeedsYou(r))}
-            labels={REVIEW_REASON_LABELS}
-            counts={reasonCounts}
-            value={reason}
-            onChange={(v) => setReason(v === reason ? "" : v)}
-          />
-        )}
-        {showFilters && (
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Choice
-                compact
-                label="Source"
-                value={source}
-                options={[
-                  { label: "All sources", value: "" },
-                  ...ENTRY_SOURCES.map((s) => ({ label: ENTRY_SOURCE_LABELS[s], value: s })),
-                ]}
-                onChange={(v) => setSource(v || "")}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Choice
-                compact
-                label="Account"
-                value={account}
-                options={[
-                  { label: "All accounts", value: "" },
-                  ...(accounts.data || []).map((a) => ({ label: a.name, value: a.id, color: a.color })),
-                ]}
-                onChange={(v) => setAccount(v || "")}
-              />
-            </View>
-          </View>
-        )}
-      </Card>
-      <State loading={queue.loading} error={queue.error} reload={queue.reload} data={queue.loaded || null} />
-      {queue.loaded &&
-        (queue.items.length === 0 ? (
-          <Card style={{ alignItems: "center", gap: 10, paddingVertical: 36 }}>
-            <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.greenTint, alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="checkmark-done" size={28} color={colors.green} />
-            </View>
-            <Txt bold size={18}>
-              {status === "to_review" && !reason && !source && !account ? REVIEW.allCaughtUp : "No entries match these filters"}
-            </Txt>
-            {status === "to_review" && !reason && !source && !account && (
-              <Txt muted size={14}>
-                {REVIEW.nothingWaiting}.
-              </Txt>
-            )}
-          </Card>
-        ) : (
-          <View style={{ gap: 12 }}>
-            {queue.items.map((item) => {
-              const entryAccount = item.accountId ? byId.get(item.accountId) : undefined;
-              // The card's stripe is the account's colour; name the account only without one. The card stays.
-              const accountText = [entryAccount?.color ? null : entryAccount?.name || item.account, item.card?.last4 ? `Card ·· ${item.card.last4}` : null]
-                .filter(Boolean)
-                .join(" · ");
-              const why = item.reviewStatus === "to_review" ? reviewReasonsText(item.reviewReasons) : "";
-              const hasDecision = !!(item.decision || item.classification?.decidedBy || item.precedents?.length);
-              const showing = hasDecision && open.includes(item.id);
-              return (
-                <EntryCard
-                  key={item.id}
-                  entry={entryOfReview(item)}
-                  categories={choices.categories}
-                  accounts={choices.accounts}
-                  onSaved={reload}
-                  pendingEdits={pendingEdits}
-                  linkControls
-                  onPickExpenses={(entry) => pickLinks(entry, "expenses")}
-                  onPickReimbursedBy={(entry) => pickLinks(entry, "reimbursements")}
-                  tone={item.reimbursementProposal ? "purple" : undefined}
-                  accountColor={entryAccount?.color}
-                  selecting={selecting}
-                  selected={selected.includes(item.id)}
-                  onToggle={() => toggle(item.id)}
-                  badges={
-                    <>
-                      {!!(accountText || item.reimbursable || item.reimbursementResolvedAt) && (
-                        <Txt muted size={12} style={{ width: "100%" }}>
-                          {[
-                            accountText || null,
-                            item.reimbursable ? `Reimbursable · ${money(item.reimbursable.owed)}${item.reimbursable.note ? ` ${item.reimbursable.note}` : ""}` : null,
-                            item.reimbursementResolvedAt ? "Resolved manually" : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </Txt>
-                      )}
-                      {!!why && (
-                        <Txt muted size={12} style={{ width: "100%" }}>
-                          <Txt bold size={12}>Why: </Txt>
-                          {why}
-                        </Txt>
-                      )}
-                      {!!item.reimbursementProposal && <Pill tone="purple" label="Looks like a repayment" />}
-                    </>
-                  }
-                >
-                  {!!item.reimbursementProposal && !selecting && (
-                    <RepaymentProposalCard proposal={item.reimbursementProposal} title={item.label || item.description} navigation={navigation} onConfirmed={reload} />
-                  )}
-                  {showing && (
-                    <DecisionBlock
-                      classification={item.classification}
-                      decision={item.decision}
-                      merchant={item.merchant}
-                      transactionType={item.transactionType}
-                      precedents={item.precedents}
-                    />
-                  )}
-                  {!selecting && (
-                    <View style={[styles.between, { gap: 8 }]}>
-                      {hasDecision ? (
-                        <Button
-                          title={showing ? "Hide decision" : "How it was decided"}
-                          label={showing ? "Hide decision" : "Show decision"}
-                          compact
-                          ghost
-                          onPress={() =>
-                            setOpen((now) => (now.includes(item.id) ? now.filter((x) => x !== item.id) : [...now, item.id]))
-                          }
-                        />
-                      ) : (
-                        <View />
-                      )}
-                      {item.reviewStatus === "to_review" && (
-                        <Button title={REVIEW.markReviewed} compact icon="checkmark" onPress={() => void markReviewed([item.id])} />
-                      )}
-                    </View>
-                  )}
-                </EntryCard>
-              );
-            })}
-            {queue.items.length < queue.total && (
-              <Button title={`Load more (${queue.total - queue.items.length})`} secondary compact loading={queue.loadingMore} onPress={queue.loadMore} />
-            )}
-          </View>
-        ))}
+      )}
+      <FiltersSheet
+        visible={showFilters}
+        onClose={() => setShowFilters(false)}
+        reasons={reasons}
+        counts={counts.data?.reasons as Record<string, number> | undefined}
+        onToggleReason={toggleReason}
+        source={source}
+        onSource={setSource}
+        account={account}
+        onAccount={setAccount}
+        accounts={accounts.data || []}
+        dateFrom={dateFrom}
+        onDateFrom={setDateFrom}
+        dateTo={dateTo}
+        onDateTo={setDateTo}
+      />
       <CorrectSheet
         entries={chosen}
         accounts={accounts.data || []}

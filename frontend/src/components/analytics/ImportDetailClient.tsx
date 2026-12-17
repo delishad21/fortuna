@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
+import { formatDay } from "@/lib/dates";
+import { formatDayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import {
   ArrowLeft,
   CalendarDays,
@@ -79,8 +82,8 @@ const formatCurrency = (value: number) =>
     maximumFractionDigits: 2,
   }).format(value || 0);
 
-const formatDate = (date: string | null | undefined) =>
-  date ? format(parseISO(date), "d MMM yyyy") : "Unknown";
+/** A statement's first or last day (a calendar day). */
+const formatDate = (date: string | null | undefined) => (date ? formatDay(date) : "Unknown");
 
 const formatDateRange = (startDate: string | null, endDate: string | null) => {
   if (!startDate && !endDate) return "No transaction dates";
@@ -130,7 +133,7 @@ function BreakdownList({ items, metric, tiles = false }: { items: BreakdownItem[
               <div className="mb-1 flex items-center justify-between gap-3 text-sm">
                 <div className="flex min-w-0 items-center gap-2">
                   {tiles ? (
-                    <CategoryIcon category={{ name: item.name, color: item.color }} size={24} className="rounded-md" />
+                    <CategoryIcon category={{ name: item.name, color: item.color }} size={24} />
                   ) : (
                     <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#5750F1" }} />
                   )}
@@ -171,6 +174,7 @@ const toCardTransactions = (transactions: ImportTransaction[]): TransactionCardT
   }));
 
 export function ImportDetailClient({ importDetail }: { importDetail: ImportDetail }) {
+  const zone = useTimeZone();
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4">
@@ -181,7 +185,7 @@ export function ImportDetailClient({ importDetail }: { importDetail: ImportDetai
           <div className="min-w-0">
             <h1 className="break-words font-display text-3xl font-bold text-dark dark:text-white">{importDetail.filename}</h1>
             <p className="mt-2 text-sm text-dark-5 dark:text-dark-6">
-              Imported {formatDate(importDetail.importedAt)} · {formatDateRange(importDetail.startDate, importDetail.endDate)} · {importDetail.parserId || "Unknown parser"}
+              Imported {importDetail.importedAt ? formatDayIn(importDetail.importedAt, zone) : "Unknown"} · {formatDateRange(importDetail.startDate, importDetail.endDate)} · {importDetail.parserId || "Unknown parser"}
             </p>
           </div>
           <Link href={`/transactions?search=${encodeURIComponent(importDetail.filename)}`}>

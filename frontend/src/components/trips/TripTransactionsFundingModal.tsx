@@ -1,6 +1,6 @@
 "use client";
 
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { ExistingTransactionsSelector } from "@/components/ui/ExistingTransactionsSelector";
@@ -287,7 +287,7 @@ export function TripTransactionsFundingModal({
                   </p>
                   <p className="text-sm font-medium text-dark dark:text-white">
                     {suggestedReviewCandidate
-                      ? `${format(new Date(suggestedReviewCandidate.date), "d MMM yyyy")} • ${formatCurrencyValue(
+                      ? `${formatDay(suggestedReviewCandidate.date)} • ${formatCurrencyValue(
                           Number(
                             suggestedReviewCandidate.amountOut ??
                               suggestedReviewCandidate.amountIn ??

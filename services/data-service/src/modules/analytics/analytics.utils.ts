@@ -206,6 +206,25 @@ export const buildMonthSeries = (start: Date, end: Date) => {
   return months;
 };
 
+/**
+ * Money in and out per day or month key, in the order of `keys` (from
+ * buildDailySeries or buildMonthSeries). Rows outside the keys are left out.
+ */
+export const buildFlowSeries = (keys: string[], transactions: AnalyticsTransaction[], by: "day" | "month") => {
+  const series = new Map(
+    keys.map((key) => [key, { key, label: key, totalIn: 0, totalOut: 0, net: 0, transactionCount: 0 }]),
+  );
+  for (const tx of transactions) {
+    const item = series.get(by === "day" ? formatDayKey(tx.date) : formatMonthKey(tx.date));
+    if (!item) continue;
+    item.totalIn += getEffectiveIn(tx);
+    item.totalOut += getEffectiveOut(tx);
+    item.net = item.totalIn - item.totalOut;
+    item.transactionCount += 1;
+  }
+  return Array.from(series.values());
+};
+
 export const isImportedMonth = (transactions: Array<{ date: Date }>) =>
   transactions.some((tx) => tx.date.getDate() > 15);
 

@@ -2,7 +2,7 @@
 
 import { auth } from "@/lib/actionAuth";
 import { dataServiceRequest } from "@/lib/dataService";
-import type { MatchOrder, ReimbursableInput, ReimbursementOverview, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
+import type { MatchOrder, OwedByName, ReimbursableInput, ReimbursementOverview, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
 
 async function userId() {
   const session = await auth();
@@ -20,12 +20,23 @@ export async function getOutstandingReimbursements() {
   return call<ReimbursementOverview>("/overview");
 }
 
-export async function resolveReimbursement(id: string, resolved: boolean) {
-  return call("/resolve", "POST", { ids: [id], resolved });
+/** Marks one row, or several, resolved (or open again with resolved false). */
+export async function resolveReimbursement(id: string | string[], resolved: boolean) {
+  return call("/resolve", "POST", { ids: Array.isArray(id) ? id : [id], resolved });
 }
 
 export async function setTransactionsReimbursable(input: ReimbursableInput & { ids: string[] }) {
   return call<{ owed: number; skipped: Array<{ id: string; description: string; reason: string }> }>("/set", "POST", input);
+}
+
+/** The names already used in Owed by, most recently used first (for suggestions). */
+export async function getOwedByNames() {
+  return (await call<{ names: OwedByName[] }>("/owed-by")).names;
+}
+
+/** Sets who owes these reimbursable expenses (null clears it); what is owed and the note stay. */
+export async function setReimbursableOwedBy(ids: string[], owedBy: string | null) {
+  return call<{ owedBy: string | null; skipped: Array<{ id: string; description: string; reason: string }> }>("/owed-by", "POST", { ids, owedBy });
 }
 
 export async function clearTransactionsReimbursable(ids: string[]) {

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { question } from "./entry-decision";
 import type { EntryQuestion } from "./entry-review";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * Foreign-currency transactions. amountIn/amountOut always hold the local
@@ -107,6 +108,8 @@ export async function impliedRateFor(
   const rows = await prisma.transaction.findMany({
     where: {
       userId,
+      // Rates from every entry the user has, waiting for review or not.
+      ...ANY_REVIEW,
       originalCurrency: currency,
       sgdAmountStatus: "known",
       originalAmount: { gt: 0 },
@@ -275,6 +278,8 @@ export async function refreshEstimates(userId: string, currency: string, now = n
   const rows = await prisma.transaction.findMany({
     where: {
       userId,
+      // Mostly entries still waiting for review.
+      ...ANY_REVIEW,
       originalCurrency: currency,
       sgdAmountStatus: { in: ["estimated", "missing"] },
       // Rows with links or trip records change only through an answer, which keeps those in step.

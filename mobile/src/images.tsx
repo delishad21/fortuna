@@ -117,27 +117,31 @@ export async function pickImage({ square = false } = {}) {
   return base64;
 }
 
-/** A server image on a white tile (so transparent logos stay visible in dark mode), or `fallback` when there is none or it fails to load. */
+/** A server image in a white circle (so transparent logos stay visible in dark mode), or `fallback` when there is none or it fails to load. */
 export function RemoteImage({
   path,
   size = 40,
   fallback,
-  round = false,
+  round = true,
 }: {
   path?: string | null;
   size?: number;
   fallback: React.ReactNode;
-  /** A circle instead of the rounded square. */
+  /** False for a rounded square: a large preview of the image rather than an icon. */
   round?: boolean;
 }) {
   const { uri, failed: loadFailed } = useAuthedImage(path);
   const [failed, setFailed] = useState<string | null>(null);
   if (!uri || loadFailed || failed === path) return <>{fallback}</>;
+  const radius = round ? size / 2 : RADIUS.control;
+  // The white stops 1px short of the edge: under the image's antialiased rim it would show as a
+  // light fringe on a dark screen.
   return (
-    <View style={{ width: size, height: size, borderRadius: round ? size / 2 : RADIUS.control, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
+    <View style={{ width: size, height: size }}>
+      <View style={{ position: "absolute", top: 1, right: 1, bottom: 1, left: 1, borderRadius: Math.max(radius - 1, 0), backgroundColor: "#FFFFFF" }} />
       <Image
         source={{ uri }}
-        style={{ width: size, height: size }}
+        style={{ width: size, height: size, borderRadius: radius }}
         resizeMode="cover"
         accessibilityIgnoresInvertColors
         onError={() => setFailed(path ?? null)}
@@ -149,16 +153,14 @@ export function RemoteImage({
 /** The tile colour for an uncategorised entry: deepened, it becomes a neutral grey. */
 const UNCATEGORIZED_COLOR = "#9CA3AF";
 
-/** A saved transaction's image, else its category's icon in white on a solid tile in the category's colour. */
-export function TransactionThumb({ item, size = 36, round = false }: { item: any; size?: number; round?: boolean }) {
+/** A saved transaction's image, else its category's icon in white on a solid circle in the category's colour. */
+export function TransactionThumb({ item, size = 36 }: { item: any; size?: number }) {
   const category = item.category || { name: "Uncategorized" };
-  const tile = <IconBubble solid icon={categoryIonicon(category)} color={item.category?.color || UNCATEGORIZED_COLOR} size={size} />;
   return (
     <RemoteImage
       path={item.imageId ? `/api/images/${item.imageId}` : null}
       size={size}
-      round={round}
-      fallback={round ? <View style={{ borderRadius: size / 2, overflow: "hidden" }}>{tile}</View> : tile}
+      fallback={<IconBubble solid icon={categoryIonicon(category)} color={item.category?.color || UNCATEGORIZED_COLOR} size={size} />}
     />
   );
 }

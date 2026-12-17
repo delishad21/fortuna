@@ -1,6 +1,8 @@
 import { knownAmountPatch, refreshEstimates, type SgdAmountSource } from "./foreign-amounts";
 import { statementFilterWhere, type StatementFilter } from "../statements/statement-filter";
+import type { EntryOrigin, EntryTypeFilter } from "./transaction-filters";
 import { TransactionRepository, transactionDisplayInclude } from "./transactions.repository";
+import { removeEmptySplitParents, splitParentIdsOf, splitPartIds } from "./split-parts";
 import {
   DuplicateDetector,
   ImportTransactionInput,
@@ -8,6 +10,7 @@ import {
   TransactionLinkage,
 } from "../duplicates/duplicate-detector";
 import prisma from "../../lib/prisma";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 import { Prisma } from "@prisma/client";
 import {
   buildClassificationPatternsFromTransactions,
@@ -141,6 +144,14 @@ export interface ClassificationPatternUpdatePayload {
   categoryId?: string | null;
   markInternal?: boolean;
 }
+
+/** The list filters beyond the plain columns (see transaction-filters.ts). */
+type ListFilterInput = {
+  accountId?: string;
+  cardId?: string;
+  entryType?: EntryTypeFilter;
+  origin?: EntryOrigin;
+};
 
 export class TransactionService {
   private static readonly PAYLAH_INTERNAL_RULE_NAMES = [
@@ -658,8 +669,9 @@ export class TransactionService {
     });
 
     const [transactions, existingPatterns] = await Promise.all([
+      // Learned as before, from every entry, waiting for review too (lib/ledger-scope.ts).
       prisma.transaction.findMany({
-        where: { userId },
+        where: { userId, ...ANY_REVIEW },
         select: {
           description: true,
           label: true,
@@ -817,7 +829,7 @@ export class TransactionService {
 
   static async getAppliedClassificationSummary(userId: string) {
     const transactions = await prisma.transaction.findMany({
-      where: { userId },
+      where: { userId, ...ANY_REVIEW },
       select: { description: true, date: true, metadata: true },
       orderBy: { date: "desc" },
       take: 10000,
@@ -1045,6 +1057,7 @@ export class TransactionService {
     const candidates = await prisma.transaction.findMany({
       where: {
         userId,
+        ...ANY_REVIEW,
         importBatch: {
           is: {
             parserId: {
@@ -1578,10 +1591,28 @@ export class TransactionService {
       statement?: StatementFilter;
       limit?: number;
       offset?: number;
-    },
+      includeSummary?: boolean;
+    } & ListFilterInput,
   ) {
     const { statement, ...rest } = filters ?? {};
     return TransactionRepository.findMany(userId, {
+      ...rest,
+      ...(statement ? { statementWhere: await statementFilterWhere(userId, statement) } : {}),
+    });
+  }
+
+  /**
+   * Where an entry sits in the list under these filters: its offset (null
+   * when the filters leave it out), its review status and whether it is a
+   * hidden split original. Null when the user has no such entry.
+   */
+  static async getTransactionPosition(
+    userId: string,
+    id: string,
+    filters?: Omit<NonNullable<Parameters<typeof TransactionService.getTransactions>[1]>, "limit" | "offset" | "includeSummary">,
+  ) {
+    const { statement, ...rest } = filters ?? {};
+    return TransactionRepository.findPosition(userId, id, {
       ...rest,
       ...(statement ? { statementWhere: await statementFilterWhere(userId, statement) } : {}),
     });
@@ -1726,165 +1757,19 @@ export class TransactionService {
     });
   }
 
-  static async splitTransaction(
-    id: string,
-    userId: string,
-    children: Array<{
-      description: string;
-      label?: string | null;
-      categoryId?: string | null;
-      amountIn?: number | null;
-      amountOut?: number | null;
-    }>,
-  ) {
-    const existing = await TransactionRepository.findById(id, userId);
-    if (!existing) {
-      throw new Error("Transaction not found");
-    }
-
-    const existingLinkage = existing.linkage as TransactionLinkage | null;
-    const linkCount = await prisma.reimbursementLink.count({
-      where: {
-        userId,
-        OR: [{ reimbursementTransactionId: id }, { expenseTransactionId: id }],
-      },
-    });
-    if (existingLinkage?.type === "reimbursement" || linkCount > 0) {
-      throw new Error(
-        "Reimbursement transactions cannot be split. To split this transaction, first remove the reimbursements, then redo the reimbursements on the split transactions.",
-      );
-    }
-
-    if (children.length !== 2) {
-      throw new Error(
-        "A transaction must be split into exactly two transactions",
-      );
-    }
-
-    const originalNet = Number(
-      (
-        (existing.amountIn !== null ? Number(existing.amountIn) : 0) -
-        (existing.amountOut !== null ? Number(existing.amountOut) : 0)
-      ).toFixed(2),
-    );
-    const childNet = Number(
-      children
-        .reduce(
-          (sum, child) =>
-            sum + Number(child.amountIn || 0) - Number(child.amountOut || 0),
-          0,
-        )
-        .toFixed(2),
-    );
-    if (Math.abs(originalNet - childNet) > 0.01) {
-      throw new Error(
-        "Split transactions must add up to the original net amount",
-      );
-    }
-
-    for (const child of children) {
-      const amountIn = Number(child.amountIn || 0);
-      const amountOut = Number(child.amountOut || 0);
-      if (!child.description?.trim()) {
-        throw new Error("Each split transaction needs a description");
-      }
-      if (
-        (amountIn > 0 && amountOut > 0) ||
-        (amountIn <= 0 && amountOut <= 0)
-      ) {
-        throw new Error(
-          "Each split transaction must have either amount in or amount out",
-        );
-      }
-    }
-
-    const isInternal = existingLinkage?.type === "internal";
-    const { internal } = isInternal
-      ? await this.ensureReservedCategories(userId)
-      : { internal: null as any };
-
-    const categoryIds = children
-      .map((child) => child.categoryId || existing.categoryId)
-      .filter((categoryId): categoryId is string => !!categoryId);
-    if (categoryIds.length > 0) {
-      const validCategoryCount = await prisma.category.count({
-        where: { userId, id: { in: Array.from(new Set(categoryIds)) } },
-      });
-      if (validCategoryCount !== new Set(categoryIds).size) {
-        throw new Error("One or more split categories were not found");
-      }
-    }
-
-    return prisma.$transaction(async (tx) => {
-      const created = [];
-      for (let index = 0; index < children.length; index++) {
-        const child = children[index];
-        const metadata = {
-          ...((existing.metadata && typeof existing.metadata === "object"
-            ? existing.metadata
-            : {}) as Record<string, unknown>),
-          splitFromTransactionId: existing.id,
-          splitFromDescription: existing.description,
-          splitChildIndex: index + 1,
-        };
-
-        created.push(
-          await tx.transaction.create({
-            data: {
-              userId,
-              date: existing.date,
-              description: child.description.trim(),
-              label: child.label?.trim() || null,
-              categoryId: isInternal
-                ? internal.id
-                : child.categoryId || existing.categoryId,
-              amountIn: child.amountIn || null,
-              amountOut: child.amountOut || null,
-              balance: index === children.length - 1 ? existing.balance : null,
-              accountIdentifier: existing.accountIdentifier,
-              accountId: existing.accountId,
-              cardId: existing.cardId,
-              imageId: existing.imageId,
-              imageSource: existing.imageSource,
-              source: existing.source,
-              entrySource: existing.entrySource,
-              reconciled: existing.reconciled,
-              reconciledAt: existing.reconciledAt,
-              reviewStatus: existing.reviewStatus,
-              reviewReasons: existing.reviewReasons,
-              reviewedAt: existing.reviewedAt,
-              currency: existing.currency,
-              metadata: metadata as Prisma.InputJsonValue,
-              linkage: isInternal
-                ? ({
-                    type: "internal",
-                    autoDetected: false,
-                    detectionReason: "Inherited from split transaction",
-                  } as Prisma.InputJsonValue)
-                : Prisma.DbNull,
-              importBatchId: existing.importBatchId,
-              createdAt: new Date(existing.createdAt.getTime() + index),
-            },
-            include: transactionDisplayInclude,
-          }),
-        );
-      }
-
-      await TripRepository.detachBankTransactionsTx(tx, userId, [id], "split");
-      await tx.transaction.delete({ where: { id, userId } });
-      return created;
-    });
-  }
-
   /**
    * Delete transaction. Its links cascade away; the other ends' caches are rebuilt.
    */
   static async deleteTransaction(id: string, userId: string) {
     return runInTransaction(async (db) => {
-      await TripRepository.detachBankTransactionsTx(db, userId, [id], "deleted");
-      const counterparts = await counterpartsOf(db, userId, [id]);
+      // A split parent goes with its parts; a split parent left with no parts goes too.
+      const ids = [id, ...(await splitPartIds(db, userId, [id]))];
+      const parents = await splitParentIdsOf(db, userId, [id]);
+      await TripRepository.detachBankTransactionsTx(db, userId, ids, "deleted");
+      const counterparts = await counterpartsOf(db, userId, ids);
       const result = await TransactionRepository.delete(id, userId);
       await refreshAfterDelete(db, userId, counterparts);
+      await removeEmptySplitParents(db, userId, parents);
       return result;
     });
   }
@@ -1894,10 +1779,13 @@ export class TransactionService {
    */
   static async deleteTransactions(ids: string[], userId: string) {
     return runInTransaction(async (db) => {
-      await TripRepository.detachBankTransactionsTx(db, userId, ids, "deleted");
-      const counterparts = await counterpartsOf(db, userId, ids);
+      const all = [...new Set([...ids, ...(await splitPartIds(db, userId, ids))])];
+      const parents = await splitParentIdsOf(db, userId, ids);
+      await TripRepository.detachBankTransactionsTx(db, userId, all, "deleted");
+      const counterparts = await counterpartsOf(db, userId, all);
       const result = await TransactionRepository.deleteMany(ids, userId);
       await refreshAfterDelete(db, userId, counterparts);
+      await removeEmptySplitParents(db, userId, parents);
       return result;
     });
   }
@@ -2001,6 +1889,7 @@ export class TransactionService {
   ) {
     return runInTransaction(async (db) => {
       const ids = await TransactionRepository.findIdsByFilter(userId, filters, excludeIds);
+      const parents = await splitParentIdsOf(db, userId, ids);
       await TripRepository.detachBankTransactionsTx(db, userId, ids, "deleted");
       const counterparts = await counterpartsOf(db, userId, ids);
       const result = await TransactionRepository.deleteManyByFilter(
@@ -2009,6 +1898,7 @@ export class TransactionService {
         excludeIds,
       );
       await refreshAfterDelete(db, userId, counterparts);
+      await removeEmptySplitParents(db, userId, parents);
       return result;
     });
   }

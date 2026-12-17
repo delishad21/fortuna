@@ -296,6 +296,8 @@ test("the tab lists what is owed and unused money in, and Mark resolved takes ro
         [r1.id, 40, 27, 13],
       ]);
       assert.deepEqual(tab.totals, { owed: 23.5, unused: 19 });
+      // Each row carries what its icon needs: the category, and the image when it has one.
+      assert.deepEqual([tab.owed[0].category, tab.owed[0].imageId, tab.unused[0].imageId], [null, null, null]);
       assert.deepEqual(tab.owed[1].links.map((item) => [item.transactionId, item.amount]), [[r1.id, 10], [r2.id, 5]]);
 
       // Resolved whatever the amounts, shown with the resolved rows, and undone.

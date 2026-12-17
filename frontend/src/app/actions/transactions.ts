@@ -161,10 +161,12 @@ export async function getTransactions(filters?: {
   reconciled?: boolean;
   /** reconciled | waiting (for a statement not issued yet) | unreconciled. */
   statement?: "reconciled" | "waiting" | "unreconciled";
-  reviewStatus?: "to_review" | "reviewed";
+  reviewStatus?: "to_review" | "reviewed" | "all";
   limit?: number;
   offset?: number;
-}) {
+  /** Adds `summary` ({ count, totalIn, totalOut, ownSpending }) over every page. */
+  includeSummary?: boolean;
+} & ListFilterExtras) {
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
@@ -172,6 +174,8 @@ export async function getTransactions(filters?: {
 
   const params = new URLSearchParams({
     userId: session.user.id,
+    ...listFilterExtraParams(filters),
+    ...(filters?.includeSummary && { includeSummary: "true" }),
     ...(filters?.dateFrom && { dateFrom: filters.dateFrom.toISOString() }),
     ...(filters?.dateTo && { dateTo: filters.dateTo.toISOString() }),
     ...(filters?.categoryIds && {
@@ -309,16 +313,33 @@ export async function updateTransaction(
   return response.json();
 }
 
+/** One part of a split (see the data service's transactions/split.service.ts). */
+export interface SplitPart {
+  description: string;
+  label?: string | null;
+  categoryId?: string | null;
+  amountIn?: number | null;
+  amountOut?: number | null;
+  /** Expense or income (by its direction), internal, or reimbursement (money in). */
+  type?: "expense" | "income" | "internal" | "reimbursement" | null;
+  /** A reimbursement part: the saved expenses it pays back. */
+  repays?: Array<{ transactionId: string; amount: number }> | null;
+  /** An expense part someone owes back: in full unless reimbursableAmount says less. */
+  reimbursable?: boolean | null;
+  reimbursableAmount?: number | null;
+  reimbursableNote?: string | null;
+}
+
+/**
+ * Splits a saved transaction into two or more parts adding up to it. The
+ * original stays, hidden, so a resent message or a statement still finds it.
+ * From To review, markReviewed reviews the parts.
+ */
 export async function splitTransaction(
   id: string,
-  children: Array<{
-    description: string;
-    label?: string;
-    categoryId?: string | null;
-    amountIn?: number | null;
-    amountOut?: number | null;
-  }>,
-) {
+  children: SplitPart[],
+  options: { markReviewed?: boolean } = {},
+): Promise<{ parentId: string; transactions: Array<{ id: string }>; warnings?: string[] }> {
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
@@ -334,6 +355,7 @@ export async function splitTransaction(
       body: JSON.stringify({
         userId: session.user.id,
         children,
+        ...(options.markReviewed ? { markReviewed: true } : {}),
       }),
     },
   );
@@ -346,7 +368,84 @@ export async function splitTransaction(
   return response.json();
 }
 
-export interface TransactionFilterPayload {
+/** Undoes a split, given the original or any part: the parts go and the original comes back. */
+export async function unsplitTransaction(id: string): Promise<{ transaction: { id: string } | null; warnings?: string[] }> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+  const response = await fetch(`${DATA_SERVICE_URL}/api/transactions/${id}/unsplit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: session.user.id }),
+  });
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || "Failed to undo the split");
+  }
+  return response.json();
+}
+
+/** The list filters beyond the columns: account, card, type and where the entry came from. */
+export type ListFilterExtras = {
+  accountId?: string;
+  /** A card id, or "none" for entries without a card. */
+  cardId?: string;
+  entryType?: "expense" | "income" | "internal" | "reimbursement";
+  origin?: "statement" | "assistant" | "email" | "simplygo" | "manual" | "mobile";
+};
+
+function listFilterExtraParams(filters?: ListFilterExtras): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (filters?.accountId) out.accountId = filters.accountId;
+  if (filters?.cardId) out.cardId = filters.cardId;
+  if (filters?.entryType) out.type = filters.entryType;
+  if (filters?.origin) out.origin = filters.origin;
+  return out;
+}
+
+/**
+ * Where an entry sits in the Transactions list under these filters: its
+ * offset from the top (null when the filters leave it out), its review status
+ * and whether it is a hidden split original. Null when there's no such entry.
+ */
+export async function getTransactionPosition(
+  id: string,
+  filters?: Omit<NonNullable<Parameters<typeof getTransactions>[0]>, "limit" | "offset" | "includeSummary">,
+): Promise<{ id: string; date: string; reviewStatus: string; split: boolean; matches: boolean; offset: number | null } | null> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    throw new Error("Unauthorized");
+  }
+  const params = new URLSearchParams({
+    userId: session.user.id,
+    ...(filters?.dateFrom && { dateFrom: filters.dateFrom.toISOString() }),
+    ...(filters?.dateTo && { dateTo: filters.dateTo.toISOString() }),
+    ...(filters?.categoryIds?.length && { categoryIds: filters.categoryIds.join(",") }),
+    ...(filters?.search && { search: filters.search }),
+    ...(filters?.minAmount !== undefined && { minAmount: filters.minAmount.toString() }),
+    ...(filters?.maxAmount !== undefined && { maxAmount: filters.maxAmount.toString() }),
+    ...(filters?.transactionType && { transactionType: filters.transactionType }),
+    ...(filters?.dateOrder && { dateOrder: filters.dateOrder }),
+    ...(filters?.accountIdentifier && { accountIdentifier: filters.accountIdentifier }),
+    ...(filters?.entrySource?.length && { entrySource: filters.entrySource.join(",") }),
+    ...(filters?.statement && { statement: filters.statement }),
+    ...(filters?.reviewStatus && { reviewStatus: filters.reviewStatus }),
+    ...listFilterExtraParams(filters),
+  });
+  const response = await fetch(
+    `${DATA_SERVICE_URL}/api/transactions/${encodeURIComponent(id)}/position?${params}`,
+    { cache: "no-store" },
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || "Failed to find the transaction");
+  }
+  return response.json();
+}
+
+export interface TransactionFilterPayload extends ListFilterExtras {
   dateFrom?: Date;
   dateTo?: Date;
   categoryIds?: string[];
@@ -359,7 +458,7 @@ export interface TransactionFilterPayload {
   entrySource?: string[];
   reconciled?: boolean;
   statement?: "reconciled" | "waiting" | "unreconciled";
-  reviewStatus?: "to_review" | "reviewed";
+  reviewStatus?: "to_review" | "reviewed" | "all";
 }
 
 /** Marks transactions reviewed, or puts them back in the review queue. */

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, RefreshCw } from "lucide-react";
+import { BookOpen, Mail, RefreshCw } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ConnectionCard, DetailBlock, field, muted } from "@/components/settings/ConnectionCard";
+import { GmailSetupGuide } from "@/components/settings/GmailSetupGuide";
 import {
   checkEmailNow,
   getEmailReaderStatus,
@@ -15,6 +16,7 @@ import {
   setEmailSenderIgnored,
 } from "@/app/actions/email";
 import { chatApi } from "@/lib/chat/client";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import { emailBanksText, emailRunText, emailSummary, connectionWhen, type ConnectionAction } from "@/lib/connections";
 import {
   aiCostText,
@@ -50,6 +52,7 @@ function Pill({ status }: { status: EmailTemplateRow["status"] }) {
  * "Show details".
  */
 export function EmailReaderPanel() {
+  const zone = useTimeZone();
   const router = useRouter();
   const [status, setStatus] = useState<EmailReaderStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,6 +61,8 @@ export function EmailReaderPanel() {
   const [formOpen, setFormOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
+  const [guideOpen, setGuideOpen] = useState(false);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const refresh = async () => {
@@ -92,7 +97,7 @@ export function EmailReaderPanel() {
       </Card>
     );
 
-  const summary = emailSummary(status);
+  const summary = emailSummary(status, new Date(), zone);
   const connected = status.connection.connected;
   const showForm = !connected || formOpen;
   const current = status.templates.filter((template) => ["active", "candidate", "broken"].includes(template.status));
@@ -178,12 +183,12 @@ export function EmailReaderPanel() {
                   </>
                 ) : null}
                 <dt className={muted}>Last worked</dt>
-                <dd className="text-dark dark:text-white">{connectionWhen(status.lastSuccessAt)}</dd>
+                <dd className="text-dark dark:text-white">{connectionWhen(status.lastSuccessAt, zone)}</dd>
                 {status.lastError ? (
                   <>
                     <dt className={muted}>Last error</dt>
                     <dd className="text-dark dark:text-white">
-                      {status.lastError} <span className={muted}>({connectionWhen(status.lastErrorAt)})</span>
+                      {status.lastError} <span className={muted}>({connectionWhen(status.lastErrorAt, zone)})</span>
                     </dd>
                   </>
                 ) : null}
@@ -280,7 +285,7 @@ export function EmailReaderPanel() {
                         <tr key={row.id}>
                           <td className="py-2 pr-4 align-top">
                             <span className="block text-dark dark:text-white">{row.sender}</span>
-                            <span className={muted}>{connectionWhen(row.receivedAt)}</span>
+                            <span className={muted}>{connectionWhen(row.receivedAt, zone)}</span>
                           </td>
                           <td className="py-2 pr-4 align-top text-dark dark:text-white">
                             {row.facts?.amount != null
@@ -342,6 +347,23 @@ export function EmailReaderPanel() {
             );
           }}
         >
+          {!connected ? (
+            <div className="flex flex-col items-start gap-2 rounded-lg bg-primary/5 p-3 dark:bg-primary/10">
+              <span className="text-dark dark:text-white">
+                Fortuna needs a Google app password. Setting one up takes a few steps in your Google Account.
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<BookOpen className="h-4 w-4" />}
+                aria-expanded={guideOpen}
+                onClick={() => setGuideOpen(true)}
+              >
+                How to set this up
+              </Button>
+            </div>
+          ) : null}
           <label className="block">
             Gmail address
             <input
@@ -353,9 +375,20 @@ export function EmailReaderPanel() {
               className={field}
             />
           </label>
-          <label className="block">
-            App password
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="gmail-app-password">App password</label>
+              <button
+                type="button"
+                aria-expanded={guideOpen}
+                className="text-xs font-medium text-primary hover:underline"
+                onClick={() => setGuideOpen(true)}
+              >
+                How to set this up
+              </button>
+            </div>
             <input
+              id="gmail-app-password"
               ref={passwordRef}
               type="password"
               autoComplete="off"
@@ -364,11 +397,11 @@ export function EmailReaderPanel() {
               placeholder="16-letter Google app password"
               className={field}
             />
-          </label>
+          </div>
           <p className={muted}>
             Google doesn&rsquo;t list app passwords in its menus.{" "}
-            <a className="text-primary underline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">
-              Create one here
+            <a className="underline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">
+              <span className="text-primary">Create one here</span>
             </a>{" "}
             (2-Step Verification must be on). Fortuna keeps it encrypted and only reads mail.
           </p>
@@ -384,6 +417,7 @@ export function EmailReaderPanel() {
           </div>
         </form>
       ) : null}
+      <GmailSetupGuide open={guideOpen} onClose={closeGuide} />
     </ConnectionCard>
   );
 }

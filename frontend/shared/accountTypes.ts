@@ -46,7 +46,10 @@ export interface Account {
   imageUrl: string | null;
   identifiers: Array<{ id: string; identifier: string }>;
   cards: AccountCard[];
+  /** Its entries in the ledger: reviewed ones, a split original left out. */
   transactionCount: number;
+  /** Its entries waiting for review (not in transactionCount). */
+  waitingCount?: number;
   /** Its statement cycle, from the statements imported; null before the first. */
   statementCycle?: StatementCycleInfo | null;
 }

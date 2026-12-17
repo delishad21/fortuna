@@ -25,10 +25,12 @@ export function monthLabel(value: string) {
 /**
  * Every month of the years that have transactions, newest first, starting
  * from the current month (later months of this year haven't happened yet).
+ * `today` is the user's date as YYYY-MM-DD (todayIn in timezone.ts), or a
+ * Date read on this device.
  */
-export function monthOptions(years: number[], now = new Date()) {
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
+export function monthOptions(years: number[], today: string | Date = new Date()) {
+  const [currentYear, currentMonth] =
+    typeof today === "string" ? today.split("-").map(Number) : [today.getFullYear(), today.getMonth() + 1];
   const allYears = Array.from(new Set([...years, currentYear])).sort((a, b) => b - a);
   const options: { value: string; label: string }[] = [];
   for (const year of allYears) {

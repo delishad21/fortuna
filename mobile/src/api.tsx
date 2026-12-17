@@ -215,9 +215,11 @@ export function usePaged<T = any>(
   pick: (data: any) => { items: T[]; total: number },
   deps: any[],
   limit = 40,
+  /** Load at least this many rows from the top at first, e.g. to reach one row further down. */
+  atLeast = 0,
 ) {
   const { call } = useApi();
-  const key = JSON.stringify(deps);
+  const key = JSON.stringify([deps, atLeast]);
   const [items, setItems] = useState<T[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -233,6 +235,16 @@ export function usePaged<T = any>(
   const load = useCallback(
     async (offset: number, count = limit) => {
       const current = ++sequence.current;
+      // An empty operation means "no list here".
+      if (!operation) {
+        setItems([]);
+        setTotal(0);
+        setError("");
+        setLoading(false);
+        setLoaded(true);
+        shown.current = 0;
+        return;
+      }
       if (offset) setLoadingMore(true);
       else setLoading(true);
       setError("");
@@ -264,10 +276,11 @@ export function usePaged<T = any>(
   }, [key]);
   useFocusEffect(
     useCallback(() => {
-      void load(0, Math.max(limit, shown.current));
+      void load(0, Math.max(limit, shown.current, atLeast));
       return () => {
         sequence.current++;
       };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [load, limit]),
   );
   return {

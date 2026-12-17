@@ -4,6 +4,7 @@ import { authenticatedUserId, requireApiToken } from "../auth/auth.middleware";
 import { asOwnSpending, buildReimbursableSummary } from "./analytics.utils";
 import { buildSpendingRows, matchesCategory, parseSpendingQuery } from "./spending";
 import { resolveToday } from "./month-to-date";
+import { userToday } from "../../lib/user-timezone";
 import { loadMonthToDate } from "./month-to-date.service";
 import { categoriesLeftOutOfSpending } from "./spending-categories";
 
@@ -77,7 +78,7 @@ agentAnalyticsRouter.get("/spending", requireApiToken(["analytics:read"]), async
  * today and this week (from Monday), last month to the same day and in
  * total, and spending per category, from reviewed entries only; `waiting` is
  * what entries still to review spend.
- * `today=YYYY-MM-DD` sets the calendar date (defaults to today in Singapore).
+ * `today=YYYY-MM-DD` sets the calendar date (defaults to today in the user's time zone).
  */
 agentAnalyticsRouter.get("/month-to-date", requireApiToken(["analytics:read"]), async (request, response) => {
   const raw = request.query.today;
@@ -87,7 +88,7 @@ agentAnalyticsRouter.get("/month-to-date", requireApiToken(["analytics:read"]), 
   try {
     const userId = authenticatedUserId(request);
     response.setHeader("Cache-Control", "no-store");
-    return response.json(await loadMonthToDate(userId, resolveToday(raw)));
+    return response.json(await loadMonthToDate(userId, await userToday(userId, raw)));
   } catch (error) {
     console.error("Failed to build month-to-date analytics:", error);
     return response.status(500).json({ error: "Failed to build month-to-date analytics" });

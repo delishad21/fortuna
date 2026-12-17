@@ -77,11 +77,11 @@ export function MerchantLogoControl({
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {automatic && <span>Logo found for this merchant.</span>}
-          <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => setEditing(true)}>
+          <button type="button" className="underline-offset-2 hover:text-dark hover:underline dark:hover:text-white" disabled={busy} onClick={() => setEditing(true)}>
             {automatic ? "Use another website" : "Merchant logo from a website"}
           </button>
           {(automatic || canTurnOff) && (
-            <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => void run(null)}>
+            <button type="button" className="underline-offset-2 hover:text-dark hover:underline dark:hover:text-white" disabled={busy} onClick={() => void run(null)}>
               No logo for this merchant
             </button>
           )}

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
+import { formatDayIn } from "@/lib/timezone";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { TextInput } from "@/components/ui/TextInput";
@@ -18,10 +20,7 @@ import {
   toggleScopeGroup,
 } from "@/lib/apiTokenScopes";
 
-function formatDate(value: string | null) {
-  if (!value) return "never";
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
-}
+const formatDate = (value: string | null, zone: string) => (value ? formatDayIn(value, zone) : "never");
 
 const isActive = (token: ApiTokenSummary) =>
   !token.revokedAt && !(token.expiresAt && new Date(token.expiresAt) <= new Date());
@@ -42,6 +41,7 @@ function TokenRow({
   actions?: React.ReactNode;
 }) {
   const status = statusText(token);
+  const zone = useTimeZone();
   return (
     <li className="flex flex-col gap-3 border-b border-stroke px-4 py-3 last:border-b-0 dark:border-dark-3 sm:flex-row sm:items-center">
       <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -52,8 +52,8 @@ function TokenRow({
             {status && <span className="ml-2 text-xs font-normal text-red">{status}</span>}
           </p>
           <p className="text-xs text-dark-5 dark:text-dark-6">
-            Last used {formatDate(token.lastUsedAt)} ·{" "}
-            {token.expiresAt ? `expires ${formatDate(token.expiresAt)}` : "no expiry"}
+            Last used {formatDate(token.lastUsedAt, zone)} ·{" "}
+            {token.expiresAt ? `expires ${formatDate(token.expiresAt, zone)}` : "no expiry"}
           </p>
           {detail && <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{detail}</p>}
         </div>

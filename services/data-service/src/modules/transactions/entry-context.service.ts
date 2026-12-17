@@ -4,6 +4,7 @@ import { descriptionTerms } from "../chat/tools/ledger";
 import { reimbursableOf } from "../reimbursements/reimbursables.core";
 import { DuplicateDetector } from "../duplicates/duplicate-detector";
 import { identifierDigits } from "./assistant-entries";
+import { LEDGER_COUNT_WHERE } from "../../lib/ledger-scope";
 
 /**
  * Read-only context the assistant classifies and reviews with:
@@ -50,7 +51,7 @@ export const EntryContext = {
       include: {
         identifiers: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         cards: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-        _count: { select: { transactions: true } },
+        _count: { select: { transactions: { where: LEDGER_COUNT_WHERE } } },
       },
       orderBy: [{ autoCreated: "desc" }, { createdAt: "asc" }],
     });
@@ -276,6 +277,8 @@ export const EntryContext = {
         account: match.transaction.accountIdentifier,
         entrySource: match.transaction.entrySource,
         reviewStatus: match.transaction.reviewStatus,
+        // Split into parts by the user: the original, hidden from the ledger, already there.
+        ...(match.transaction.splitAt ? { split: true } : {}),
         matchScore: match.matchScore,
         matchReasons: match.matchReasons,
       })),

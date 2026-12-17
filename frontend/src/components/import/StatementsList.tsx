@@ -1,5 +1,6 @@
 "use client";
-import { formatDay } from "@/lib/dates";
+import { formatDayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -29,7 +30,8 @@ export type Statement = {
 const OPEN = (status: string) =>
   !["committed", "discarded", "expired", "failed"].includes(status);
 
-const day = (value: string) => formatDay(new Date(value));
+/** When a statement was uploaded or an import staged, as the day in the user's time zone. */
+const day = (value: string, zone: string) => formatDayIn(value, zone);
 
 export function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -37,14 +39,14 @@ export function fileSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function importLabel(draft: StatementImport) {
+export function importLabel(draft: StatementImport, zone: string) {
   const status = OPEN(draft.status)
     ? "Staged"
     : draft.status[0].toUpperCase() + draft.status.slice(1);
   const when = draft.committedAt || draft.createdAt;
   return `${status}${draft.mode === "trip" ? " trip import" : ""} · ${draft.rows} ${
     draft.rows === 1 ? "row" : "rows"
-  } · ${day(when)}`;
+  } · ${day(when, zone)}`;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -56,6 +58,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** Every uploaded statement, kept until it is deleted here. */
 export function StatementsList() {
+  const zone = useTimeZone();
   const [statements, setStatements] = useState<Statement[] | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<Statement | null>(null);
@@ -124,7 +127,7 @@ export function StatementsList() {
                   {s.filename}
                 </p>
                 <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
-                  Uploaded {day(s.createdAt)} · {fileSize(s.sizeBytes)}
+                  Uploaded {day(s.createdAt, zone)} · {fileSize(s.sizeBytes)}
                 </p>
                 {s.imports.length > 0 ? (
                   <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -135,11 +138,11 @@ export function StatementsList() {
                             href={`/imports/drafts/${draft.id}`}
                             className="inline-block whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:underline"
                           >
-                            {importLabel(draft)}
+                            {importLabel(draft, zone)}
                           </Link>
                         ) : (
                           <span className="inline-block whitespace-nowrap rounded-full bg-gray-2 px-2 py-0.5 text-xs text-dark-5 dark:bg-dark-3 dark:text-dark-6">
-                            {importLabel(draft)}
+                            {importLabel(draft, zone)}
                           </span>
                         )}
                       </li>

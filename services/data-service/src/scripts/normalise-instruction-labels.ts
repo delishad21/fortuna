@@ -28,6 +28,7 @@ import {
   type AuditStep,
   type LabelChange,
 } from "../modules/instructions/label-normalisation";
+import { ANY_REVIEW } from "../lib/ledger-scope";
 
 const arg = (name: string) => process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
 const flag = (name: string) => process.argv.includes(`--${name}`);
@@ -36,7 +37,7 @@ const record = (value: unknown): Record<string, any> =>
 
 async function revert() {
   const rows = await prisma.transaction.findMany({
-    where: { ...(arg("user") ? { userId: arg("user") } : {}), metadata: { path: ["labelNormalised"], not: Prisma.DbNull } },
+    where: { ...(arg("user") ? { userId: arg("user") } : {}), ...ANY_REVIEW, metadata: { path: ["labelNormalised"], not: Prisma.DbNull } },
     select: { id: true, label: true, metadata: true },
   });
   const reverted: string[] = [];
@@ -80,6 +81,7 @@ async function main() {
     const rows = await prisma.transaction.findMany({
       where: {
         userId: instruction.userId,
+        ...ANY_REVIEW,
         date: { gte: since },
         label: { not: null },
         ...(instruction.scopeType === "account" ? { accountId: instruction.accountId } : { cardId: instruction.cardId }),

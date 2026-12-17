@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Select } from "@/components/ui/Select";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
-import { MATCH_LABELS, MATCH_ORDERS, linksTotal, type MatchOrder, type RepaymentLink, type RepaymentMatch } from "@/lib/reimbursables";
+import { MATCH_LABELS, MATCH_ORDERS, linksTotal, owedByKey, type MatchOrder, type RepaymentLink, type RepaymentMatch } from "@/lib/reimbursables";
 import { RestOfRepayment } from "./RestOfRepayment";
 
 const EPSILON = 0.005;
@@ -154,7 +154,7 @@ export function RepaymentMatcher({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-dark dark:text-white">{item.label || item.description}</span>
                     <span className="text-xs text-dark-5 dark:text-dark-6">
-                      {formatDay(item.date, "d MMM yyyy")} · {formatCurrency(item.outstanding)} owed{item.note ? ` · ${item.note}` : ""}
+                      {formatDay(item.date, "d MMM yyyy")} · {formatCurrency(item.outstanding)} owed{item.owedBy ? ` by ${item.owedBy}` : ""}{item.note && owedByKey(item.note) !== owedByKey(item.owedBy) ? ` · ${item.note}` : ""}
                     </span>
                   </span>
                   {checked ? (

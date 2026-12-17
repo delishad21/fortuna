@@ -1,4 +1,5 @@
 "use client";
+import { useToday } from "@/components/providers/TimeZoneProvider";
 
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -7,8 +8,10 @@ import { CategorySelect } from "@/components/ui/CategorySelect";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { TransactionRowDetails } from "@/components/transaction-table/TransactionRowExpanded";
+import type { EntryDetailSlots } from "./EntryDetails";
 import type { Transaction, TransactionLinkage } from "@/components/transaction-table/types";
 import { useCellDraft } from "@/components/transaction-table/hooks/useCellDraft";
+import { formatAmountCell, parseAmountCell } from "@/components/transaction-table/amountCell";
 import { formatCurrency, formatDay } from "@/components/analytics/parts";
 import { entryShownCategoryId, withReservedCategories, type EntryField } from "@/lib/entryEdit";
 import { isAmountMissing } from "@/lib/foreignAmounts";
@@ -37,15 +40,21 @@ function DraftInput({
   ariaLabel: string;
 }) {
   const { draft, setDraft, commit } = useCellDraft(value, onCommit);
+  // An amount shows two decimals unless it is being edited.
+  const [focused, setFocused] = useState(false);
   return (
     <input
       type="text"
-      value={draft}
+      value={inputMode === "decimal" && !focused ? formatAmountCell(draft) : draft}
       inputMode={inputMode}
       placeholder={placeholder}
       aria-label={ariaLabel}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") (event.target as HTMLInputElement).blur();
       }}
@@ -69,6 +78,7 @@ export function EntryCards({
   initiallyOpen,
   renderBadges,
   renderDetails,
+  renderSlots,
   renderActions,
   onChange,
   onLinkageChange,
@@ -77,6 +87,7 @@ export function EntryCards({
   onAddCategory,
   accountIdentifiers,
   onAccountChange,
+  search,
 }: {
   rows: EditableEntry[];
   /** The same rows as the table sees them (linkage, account). */
@@ -87,6 +98,7 @@ export function EntryCards({
   initiallyOpen: Set<string>;
   renderBadges?: (entry: EditableEntry) => ReactNode;
   renderDetails?: (entry: EditableEntry) => ReactNode;
+  renderSlots?: (entry: EditableEntry) => EntryDetailSlots | null | undefined;
   renderActions?: (entry: EditableEntry) => ReactNode;
   onChange: (index: number, field: EntryField, value: unknown) => void;
   onLinkageChange: (index: number, linkage: TransactionLinkage | null) => void;
@@ -96,8 +108,12 @@ export function EntryCards({
   /** The accounts the open card's Account picker lists, as the table's row has it. */
   accountIdentifiers: Array<{ id: string; accountIdentifier: string; color: string }>;
   onAccountChange: (index: number, accountIdentifier: string) => void;
+  /** Only cards whose description or label has it show. */
+  search?: string;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
+  const needle = search?.trim().toLowerCase() ?? "";
+  const thisYear = useToday().slice(0, 4);
   const pickerCategories = linkControls ? withReservedCategories(categories) : categories;
   const toggle = (id: string) =>
     setOpen((previous) => {
@@ -110,6 +126,8 @@ export function EntryCards({
   return (
     <div className="flex flex-col gap-3">
       {rows.map((entry, index) => {
+        // Skipped rather than filtered out, so each card keeps its index.
+        if (needle && !`${entry.description} ${entry.label ?? ""}`.toLowerCase().includes(needle)) return null;
         const transaction = transactions[index];
         const income = Number(entry.amountIn ?? 0) > 0;
         const amount = income ? entry.amountIn : entry.amountOut;
@@ -144,15 +162,15 @@ export function EntryCards({
               <EntryAvatar entry={entry} categories={categories} />
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-semibold text-dark dark:text-white">{entry.description}</p>
-                <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{formatDay(entry.date, "d MMM yyyy")}</p>
+                <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{formatDay(entry.date, entry.date.startsWith(thisYear) ? "d MMM" : "d MMM yyyy")}</p>
               </div>
               <p
                 className={cn(
                   "figure shrink-0 whitespace-nowrap text-base font-semibold",
-                  internal ? "text-dark-5 line-through dark:text-dark-6" : income ? "text-green" : "text-red",
+                  internal ? "text-dark-5 line-through dark:text-dark-6" : income ? "text-green dark:text-green-light" : "text-dark dark:text-white",
                 )}
               >
-                {isAmountMissing(entry) ? "SGD ?" : `${income ? "+" : "-"}${formatCurrency(Number(amount ?? 0))}`}
+                {isAmountMissing(entry) ? "SGD ?" : `${income ? "+" : "\u2212"}${formatCurrency(Number(amount ?? 0))}`}
               </p>
             </div>
             {renderBadges ? <div className="empty:hidden">{renderBadges(entry)}</div> : null}
@@ -188,31 +206,6 @@ export function EntryCards({
             </div>
             {isOpen ? (
               <div className="flex flex-col gap-4 border-t border-stroke pt-3 text-sm dark:border-dark-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="col-span-2 flex flex-col gap-1">
-                    <span className={fieldLabel}>Description</span>
-                    <DraftInput
-                      value={entry.description}
-                      ariaLabel="Description"
-                      onCommit={(value) => onChange(index, "description", value)}
-                    />
-                  </label>
-                  <div className="flex flex-col gap-1">
-                    <span className={fieldLabel}>Date</span>
-                    <DatePicker variant="field" value={entry.date} onChange={(value) => onChange(index, "date", value)} />
-                  </div>
-                  <label className="flex flex-col gap-1">
-                    <span className={fieldLabel}>{income ? "Money in" : "Money out"}</span>
-                    <DraftInput
-                      value={amount == null ? "" : String(amount)}
-                      inputMode="decimal"
-                      ariaLabel={income ? "Money in" : "Money out"}
-                      onCommit={(value) =>
-                        onChange(index, income ? "amountIn" : "amountOut", value.trim() ? parseFloat(value) || 0 : undefined)
-                      }
-                    />
-                  </label>
-                </div>
                 {transaction ? (
                   <TransactionRowDetails
                     transaction={transaction}
@@ -221,6 +214,34 @@ export function EntryCards({
                     linkedCount={transaction.linkage?.reimbursesAllocations?.length || 0}
                     reimbursedByCount={transaction.linkage?.reimbursedByAllocations?.length || 0}
                     renderExpandedActions={renderDetails ? () => renderDetails(entry) : undefined}
+                    slots={renderSlots?.(entry)}
+                    leadingDetails={
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="col-span-2 flex flex-col gap-1">
+                          <span className={fieldLabel}>Description</span>
+                          <DraftInput
+                            value={entry.description}
+                            ariaLabel="Description"
+                            onCommit={(value) => onChange(index, "description", value)}
+                          />
+                        </label>
+                        <div className="flex flex-col gap-1">
+                          <span className={fieldLabel}>Date</span>
+                          <DatePicker variant="field" value={entry.date} onChange={(value) => onChange(index, "date", value)} />
+                        </div>
+                        <label className="flex flex-col gap-1">
+                          <span className={fieldLabel}>{income ? "Money in" : "Money out"}</span>
+                          <DraftInput
+                            value={amount == null ? "" : String(amount)}
+                            inputMode="decimal"
+                            ariaLabel={income ? "Money in" : "Money out"}
+                            onCommit={(value) =>
+                              onChange(index, income ? "amountIn" : "amountOut", parseAmountCell(value))
+                            }
+                          />
+                        </label>
+                      </div>
+                    }
                     accountIdentifiers={accountIdentifiers}
                     onAccountIdentifierChange={(value) => onAccountChange(index, value)}
                     onLinkageChange={linkControls ? (linkage) => onLinkageChange(index, linkage) : undefined}

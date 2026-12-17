@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma";
 import { inferImportSourceFilename } from "../modules/imports/import-source";
+import { ANY_REVIEW } from "../lib/ledger-scope";
 
 const hasSourceFilename = (metadata: unknown) =>
   !!(
@@ -17,7 +18,7 @@ const toMetadataObject = (metadata: unknown) =>
 
 const main = async () => {
   const transactions = await prisma.transaction.findMany({
-    where: { importBatchId: { not: null } },
+    where: { importBatchId: { not: null }, ...ANY_REVIEW },
     include: { importBatch: true },
     orderBy: [{ importBatchId: "asc" }, { date: "asc" }, { id: "asc" }],
   });

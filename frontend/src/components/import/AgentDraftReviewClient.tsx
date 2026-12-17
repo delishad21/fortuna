@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bot, Check, GitCompare, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Check, GitCompare, RefreshCw, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
-import { flagFromRow } from "@/lib/reimbursables";
+import { flagFromRow, owedSummary } from "@/lib/reimbursables";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
+import { SplitTransactionModal } from "@/components/transactions/SplitTransactionModal";
+import { SPLIT, stagedSplitParts } from "../../../shared/split";
 import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
 import {
   commitAgentDraftSelection,
@@ -27,7 +29,10 @@ import { getAccounts } from "@/app/actions/accounts";
 import type { Account } from "@/lib/accountTypes";
 import { combinedPlans, type ReconcileChange } from "@/lib/reconcile";
 import { ReconcilePanel } from "./ReconcilePanel";
-import { DraftRowExtras } from "./DraftRowExtras";
+import { DraftBalanceInput, DraftImageCell } from "./DraftRowExtras";
+import { stagedAttention } from "@/lib/entryDetails";
+import { stagedRowOriginal } from "@/lib/foreignAmounts";
+import { ENTRY_TYPE } from "@/lib/glossary";
 import {
   draftTableRows,
   selectedRowIndices,
@@ -101,6 +106,8 @@ export function AgentDraftReviewClient({
     row: { draftId: string; rowId: string } | null;
   }>(null);
   const [editingOwed, setEditingOwed] = useState<string | null>(null);
+  /** The staged row whose Split editor is open. */
+  const [splitting, setSplitting] = useState<{ draftId: string; rowId: string } | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
 
   useEffect(() => {
@@ -121,6 +128,9 @@ export function AgentDraftReviewClient({
   }, [drafts]);
 
   const flatRows = useMemo(() => draftTableRows(drafts), [drafts]);
+  const splittingRow = splitting
+    ? flatRows.find((item) => String(item.draft.id) === splitting.draftId && String(item.row.id) === splitting.rowId) ?? null
+    : null;
   const transactions = flatRows.map((item) => item.transaction);
   const selectedIndices = selectedRowIndices(flatRows);
 
@@ -615,142 +625,185 @@ export function AgentDraftReviewClient({
         deferCellCommit
         lockLinkedReimbursements={false}
         allowReservedCategorySelection
-        renderTypeActions={(index) => {
+        renderExpandedSlots={(index) => {
           const item = flatRows[index];
           if (!item) return null;
-          const payload = item.row.currentPayload;
-          if (!canOwe(item)) return null;
-          const flag = flagFromRow(payload);
-          return (
-            <Button
-              size="sm"
-              variant={editingOwed === item.row.id ? "primary" : "secondary"}
-              disabled={busy}
-              aria-expanded={editingOwed === item.row.id}
-              onClick={() => setEditingOwed(editingOwed === item.row.id ? null : item.row.id)}
-            >
-              {flag ? "Reimbursable · " + flag.owed.toFixed(2) + " " + (flag.note || "") : "Reimbursable…"}
-            </Button>
-          );
-        }}
-        renderExpandedActions={(index) => {
-          const item = flatRows[index];
-          if (!item) return null;
-          const payload = item.row.currentPayload;
+          const payload = item.row.currentPayload || {};
           const flag = flagFromRow(payload);
           const draftId = String(item.draft.id);
           const rowId = String(item.row.id);
+          const owing = canOwe(item);
           const setImage = (imageId: string | null, imageSource: "manual" | "auto" | null, logoMerchantKey?: string) =>
             updateRow(index, (latest) => ({
               currentPayload: { ...latest.currentPayload, imageId, imageSource, logoMerchantKey: logoMerchantKey ?? null },
             }));
-          return (
-            <div className="space-y-3">
-              {canOwe(item) && editingOwed === item.row.id && (
-                <ReimbursableEditor current={flag} amountOut={Number(payload.amountOut)} disabled={busy}
-                  onCancel={() => setEditingOwed(null)}
-                  onSave={async ({ amount, note }) => {
-                    updateRow(index, latest => ({
-                      currentPayload: { ...latest.currentPayload, reimbursable: true, reimbursableAmount: amount ?? null, reimbursableNote: note },
-                    }));
-                    setEditingOwed(null);
-                  }}
-                  onClear={flag ? async () => {
-                    updateRow(index, latest => ({
-                      currentPayload: { ...latest.currentPayload, reimbursable: false, reimbursableAmount: null, reimbursableNote: null },
-                    }));
-                    setEditingOwed(null);
-                  } : undefined}
-                />
-              )}
-              {item.draft.mode === "main" && (
-                <DraftRowExtras
-                  payload={payload}
-                  categories={categories}
-                  disabled={busy}
-                  onUpload={async (base64) => {
-                    const saved = await uploadAgentDraftRowImage(draftId, rowId, base64);
-                    setImage(saved.imageId, "manual");
-                  }}
-                  onRemove={async () => setImage(null, "manual")}
-                  setLogo={async (website) => {
-                    const result = await setAgentDraftRowMerchantLogo(draftId, rowId, website);
-                    // A hand-set image stays; otherwise the row shows (and commits) the merchant's logo.
-                    if (payload.imageSource !== "manual")
-                      setImage(result.imageId, result.imageId ? "auto" : null, result.merchantKey);
-                    return result;
-                  }}
-                  onBalanceChange={(balance) => updateField(index, "balance", balance)}
-                />
-              )}
-              {(item.row.review?.reasons || []).map((reason: string) => (
-                <p key={reason} className="text-sm text-primary">
-                  {reason}
-                </p>
-              ))}
-              {(item.row.proposals || []).map(
-                (proposal: Record<string, any>) => (
-                  <div
-                    key={proposal.id}
-                    className="rounded-lg border border-primary/20 bg-primary/5 p-3"
-                  >
-                    <div className="flex items-start gap-2">
-                      <Bot className="mt-0.5 size-4 text-primary" />
-                      <div className="flex-1">
-                        <p className="font-medium text-dark dark:text-white">
-                          LLM suggestion ·{" "}
-                          {Math.round(Number(proposal.confidence) * 100)}% ·{" "}
-                          {proposal.status}
-                        </p>
-                        <p className="mt-1 text-dark-5 dark:text-dark-6">
-                          {proposal.reason}
-                        </p>
-                        <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
-                          Label: {proposal.proposedLabel || "unchanged"} ·
-                          Category:{" "}
-                          {categories.find(
-                            (category) =>
-                              category.id === proposal.proposedCategoryId,
-                          )?.name || "unchanged"}
-                        </p>
-                      </div>
-                    </div>
-                    {proposal.status === "proposed" && (
-                      <div className="mt-3 flex gap-2">
-                        <Button
-                          size="sm"
+          const proposals = (item.row.proposals || []) as Array<Record<string, any>>;
+          const categoryName = (id: unknown) =>
+            categories.find((category) => category.id === id)?.name;
+          const proposalText = (proposal: Record<string, any>) =>
+            [
+              proposal.proposedLabel ? `Label ${proposal.proposedLabel}` : null,
+              proposal.proposedCategoryId ? `Category ${categoryName(proposal.proposedCategoryId) || "?"}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+          const original = stagedRowOriginal(payload);
+          const main = item.draft.mode === "main";
+          const splitParts = main ? stagedSplitParts(payload) : null;
+          return {
+            attention: [
+              ...proposals
+                .filter((proposal) => proposal.status === "proposed")
+                .map((proposal) => ({
+                  key: `proposal:${proposal.id}`,
+                  text: (
+                    <>
+                      Assistant suggests {proposalText(proposal) || "a change"}
+                      {Number(proposal.confidence) > 0 ? ` (${Math.round(Number(proposal.confidence) * 100)}%)` : ""}
+                      {proposal.reason ? <span className="text-dark-5 dark:text-dark-6"> — {proposal.reason}</span> : null}
+                    </>
+                  ),
+                  action: (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        leftIcon={<Check className="size-3" />}
+                        onClick={() => void decideAgentProposal(proposal.id, "accept").then(refresh)}
+                      >
+                        Accept
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        leftIcon={<X className="size-3" />}
+                        onClick={() => void decideAgentProposal(proposal.id, "reject").then(refresh)}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  ),
+                })),
+              ...stagedAttention(item.row.review?.reasons, proposals).map((reason) => ({ key: reason, text: reason })),
+            ],
+            details: [
+              ...(main
+                ? [
+                    {
+                      key: "image",
+                      label: "Image",
+                      value: (
+                        <DraftImageCell
+                          payload={payload}
+                          categories={categories}
                           disabled={busy}
-                          leftIcon={<Check className="size-3" />}
-                          onClick={() =>
-                            void decideAgentProposal(
-                              proposal.id,
-                              "accept",
-                            ).then(refresh)
-                          }
-                        >
-                          Accept
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
+                          onUpload={async (base64) => {
+                            const saved = await uploadAgentDraftRowImage(draftId, rowId, base64);
+                            setImage(saved.imageId, "manual");
+                          }}
+                          onRemove={async () => setImage(null, "manual")}
+                          setLogo={async (website) => {
+                            const result = await setAgentDraftRowMerchantLogo(draftId, rowId, website);
+                            // A hand-set image stays; otherwise the row shows (and commits) the merchant's logo.
+                            if (payload.imageSource !== "manual")
+                              setImage(result.imageId, result.imageId ? "auto" : null, result.merchantKey);
+                            return result;
+                          }}
+                        />
+                      ),
+                    },
+                    {
+                      key: "balance",
+                      label: "Balance",
+                      value: (
+                        <DraftBalanceInput
+                          payload={payload}
                           disabled={busy}
-                          leftIcon={<X className="size-3" />}
-                          onClick={() =>
-                            void decideAgentProposal(
-                              proposal.id,
-                              "reject",
-                            ).then(refresh)
+                          onBalanceChange={(balance) => updateField(index, "balance", balance)}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              ...(original ? [{ key: "foreign", label: "Charged", value: original, note: "The amounts are SGD." }] : []),
+              ...(splitParts
+                ? [
+                    {
+                      key: "split",
+                      label: SPLIT.title,
+                      value: SPLIT.stagedNote(splitParts.length),
+                      note: splitParts
+                        .map((part) => `${part.label || part.description} ${Number(part.amountIn) > 0 ? "+" : "−"}$${Number(part.amountIn || part.amountOut || 0).toFixed(2)}`)
+                        .join(" · "),
+                    },
+                  ]
+                : []),
+            ],
+            // Split before commit: the row stays one statement row; it becomes the parts on commit.
+            actions: main ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                leftIcon={<Scissors className="size-4" />}
+                onClick={() => setSplitting({ draftId, rowId })}
+              >
+                {splitParts ? "Edit split…" : SPLIT.action}
+              </Button>
+            ) : null,
+            typeActions: owing ? (
+              <Button
+                size="sm"
+                variant={editingOwed === item.row.id ? "primary" : "secondary"}
+                disabled={busy}
+                aria-expanded={editingOwed === item.row.id}
+                onClick={() => setEditingOwed(editingOwed === item.row.id ? null : item.row.id)}
+              >
+                {flag ? owedSummary(flag, (value) => value.toFixed(2)) : ENTRY_TYPE.reimbursable}
+              </Button>
+            ) : null,
+            typePanel:
+              owing && editingOwed === item.row.id ? (
+                <div className="max-w-xl rounded-lg border border-stroke bg-white p-3 dark:border-dark-3 dark:bg-dark-2">
+                  <ReimbursableEditor
+                    current={flag}
+                    amountOut={Number(payload.amountOut)}
+                    disabled={busy}
+                    onCancel={() => setEditingOwed(null)}
+                    onSave={async ({ amount, note, owedBy }) => {
+                      updateRow(index, (latest) => ({
+                        currentPayload: {
+                          ...latest.currentPayload,
+                          reimbursable: true,
+                          reimbursableAmount: amount ?? null,
+                          reimbursableNote: note,
+                          reimbursableOwedBy: owedBy ?? null,
+                        },
+                      }));
+                      setEditingOwed(null);
+                    }}
+                    onClear={
+                      flag
+                        ? async () => {
+                            updateRow(index, (latest) => ({
+                              currentPayload: { ...latest.currentPayload, reimbursable: false, reimbursableAmount: null, reimbursableNote: null, reimbursableOwedBy: null },
+                            }));
+                            setEditingOwed(null);
                           }
-                        >
-                          Reject
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                ),
-              )}
-            </div>
-          );
+                        : undefined
+                    }
+                  />
+                </div>
+              ) : null,
+            // Suggestions already decided: how the row got what it has.
+            classificationExtra: proposals
+              .filter((proposal) => proposal.status !== "proposed")
+              .map(
+                (proposal) =>
+                  `Assistant suggested ${proposalText(proposal) || "a change"}${Number(proposal.confidence) > 0 ? ` (${Math.round(Number(proposal.confidence) * 100)}%)` : ""}: ${proposal.status === "auto_applied" ? "applied" : String(proposal.status).replace(/_/g, " ")}${proposal.reason ? ` — ${proposal.reason}` : ""}`,
+              ),
+          };
         }}
       />
       <NewCategoryModal
@@ -792,6 +845,42 @@ export function AgentDraftReviewClient({
           </div>
         </div>
       )}
+      {splittingRow ? (
+        <SplitTransactionModal
+          isOpen
+          transaction={{
+            ...splittingRow.row.currentPayload,
+            description: String(splittingRow.row.currentPayload?.description || ""),
+          }}
+          categories={categories}
+          linkSubject={{ draftRowId: String(splittingRow.row.id) }}
+          currentDraftId={String(splittingRow.draft.id)}
+          initialParts={stagedSplitParts(splittingRow.row.currentPayload)}
+          onClose={() => setSplitting(null)}
+          onConfirm={(parts) =>
+            // Its parts carry the links and what is owed, so the row itself has none.
+            updateRowById(String(splittingRow.draft.id), String(splittingRow.row.id), (latest) => ({
+              currentPayload: {
+                ...latest.currentPayload,
+                splitParts: parts,
+                linkage: null,
+                reimbursable: false,
+                reimbursableAmount: null,
+                reimbursableNote: null,
+                reimbursableOwedBy: null,
+              },
+            }))
+          }
+          onRemoveSplit={
+            stagedSplitParts(splittingRow.row.currentPayload)
+              ? () =>
+                  updateRowById(String(splittingRow.draft.id), String(splittingRow.row.id), (latest) => ({
+                    currentPayload: { ...latest.currentPayload, splitParts: null },
+                  }))
+              : undefined
+          }
+        />
+      ) : null}
       {linkPicker && (
         <ReimbursementLinkPicker
           isOpen

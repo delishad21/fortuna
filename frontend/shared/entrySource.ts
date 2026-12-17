@@ -70,11 +70,18 @@ export const statementStatusDetail = (status: StatementStatus | null | undefined
 export const REVIEW_STATUSES = ["to_review", "reviewed"] as const;
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 
-/** Filter values for the review state; "all" sends no filter. */
+/** Filter values for the review state. */
 export type ReviewFilter = "all" | ReviewStatus;
 
-export const reviewStatusParam = (filter: string | undefined): ReviewStatus | undefined =>
-  filter === "to_review" || filter === "reviewed" ? filter : undefined;
+/**
+ * Lists show the ledger: reviewed entries. Entries waiting for review are
+ * outside it until reviewed (To review has them); "all" shows both.
+ */
+export const DEFAULT_REVIEW_FILTER: ReviewFilter = "reviewed";
+
+/** The list's reviewStatus parameter; left out, the data service shows reviewed entries only. */
+export const reviewStatusParam = (filter: string | undefined): ReviewFilter | undefined =>
+  filter === "to_review" || filter === "reviewed" || filter === "all" ? filter : undefined;
 
 /** Why an entry waits for review, in plain words (filter chips and each row's Why line). */
 export const REVIEW_REASON_LABELS: Record<string, string> = {
@@ -110,6 +117,51 @@ export const NEEDS_YOU_REASONS = [
 ] as const;
 
 const REASON_ORDER = [...NEEDS_YOU_REASONS, "assistant_category", "no_rule_matched"] as string[];
+
+/**
+ * To review's Needs you filter. An entry with any of these reasons needs a
+ * decision from the user; one with only the others (the AI chose the category,
+ * no rule matched, the AI wasn't sure, its rule was undone) is a quick check of
+ * what Fortuna decided. The same list as data-service's NEEDS_YOU_REASONS,
+ * which its ?group= filter uses.
+ */
+export const NEEDS_YOU_GROUP_REASONS = [
+  "question",
+  "possible_duplicate",
+  "unknown_account",
+  "new_account",
+  "sgd_amount",
+  "message_changed",
+  "instruction_pending",
+] as const;
+
+export type ReviewGroup = "needs_you" | "quick_check";
+
+export const isNeedsYouReason = (reason: string) => (NEEDS_YOU_GROUP_REASONS as readonly string[]).includes(reason);
+
+/** Whether an entry waiting for review needs you (the ?group= value it matches). */
+export const reviewGroup = (reasons: string[] | null | undefined): ReviewGroup =>
+  (reasons ?? []).some(isNeedsYouReason) ? "needs_you" : "quick_check";
+
+/** An entry's needs-you reasons, most important first (a row's chips). */
+export const needsYouReasons = (reasons: string[] | null | undefined) =>
+  [...new Set(reasons ?? [])].filter(isNeedsYouReason).sort((a, b) => REASON_ORDER.indexOf(a) - REASON_ORDER.indexOf(b));
+
+/** A count of one reason, as To review's summary line says it: "7 questions", "1 duplicate". */
+const REASON_COUNT_WORDS: Record<string, [string, string]> = {
+  question: ["question", "questions"],
+  possible_duplicate: ["duplicate", "duplicates"],
+  unknown_account: ["unknown account", "unknown accounts"],
+  new_account: ["new account", "new accounts"],
+  sgd_amount: ["SGD amount", "SGD amounts"],
+  message_changed: ["changed email", "changed emails"],
+  instruction_pending: ["instruction check", "instruction checks"],
+};
+
+export const reviewReasonCount = (reason: string, count: number) => {
+  const words = REASON_COUNT_WORDS[reason];
+  return words ? `${count} ${count === 1 ? words[0] : words[1]}` : `${reviewReasonLabel(reason)} ${count}`;
+};
 
 /**
  * An entry's reasons as one line, most important first. "No rule for it" is

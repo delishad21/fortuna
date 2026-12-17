@@ -1,9 +1,9 @@
 "use client";
 
-import { REVIEW, RULES, entryCount } from "@/lib/glossary";
+import { ENTRY_TYPE, REVIEW, RULES, STATEMENT, entryCount } from "@/lib/glossary";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CheckCircle2, ChevronDown, GitBranch, Landmark, SlidersHorizontal, X } from "lucide-react";
+import { Check, CheckCircle2, GitBranch, Landmark, Search, SlidersHorizontal, X } from "lucide-react";
 import { getAccounts } from "@/app/actions/accounts";
 import {
   confirmReviewAccount,
@@ -20,17 +20,21 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
-import { EntryTable, type EditableEntry } from "@/components/entries/EntryTable";
+import { EntryTable, foreignAmountDetail, type EditableEntry } from "@/components/entries/EntryTable";
 import { NewCategoryModal, withCategory } from "@/components/ui/NewCategoryModal";
-import { AssistantDecision } from "@/components/review/AssistantDecision";
-import { EmptyText, Segmented, formatCurrency, formatDay } from "@/components/analytics/parts";
+import { howClassified, type AttentionItem, type DetailCell, type EntryDetailSlots } from "@/components/entries/EntryDetails";
+import { EntryQuestionForm } from "@/components/entries/EntryQuestionForm";
+import { classificationSummary, reviewAttention } from "@/lib/entryDetails";
+import { EmptyText, Segmented, formatCurrency } from "@/components/analytics/parts";
 import { autoCreatedFromDisplay, type Account } from "@/lib/accountTypes";
 import {
   ENTRY_SOURCES,
-  NEEDS_YOU_REASONS,
+  NEEDS_YOU_GROUP_REASONS,
   entrySourceLabel,
+  isNeedsYouReason,
+  needsYouReasons,
+  reviewReasonCount,
   reviewReasonLabel,
-  reviewReasonsText,
   type EntrySource,
 } from "@/lib/entrySource";
 import {
@@ -47,6 +51,10 @@ import {
 import { cn } from "@/lib/utils";
 import { RepaymentProposalCard } from "@/components/reimbursables/RepaymentProposalCard";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
+import { Initial, PersonTag } from "@/components/reimbursables/OwedByField";
+import { owedSummary } from "@/lib/reimbursables";
+import { SplitButton, SplitOriginNote } from "@/components/transactions/SplitActions";
+import { SPLIT, splitOriginOf } from "../../../shared/split";
 import { clearTransactionsReimbursable, setTransactionsReimbursable } from "@/app/actions/reimbursables";
 
 type Category = { id: string; name: string; color: string; icon?: string | null };
@@ -54,9 +62,28 @@ type Category = { id: string; name: string; color: string; icon?: string | null 
 const PAGE = 50;
 const fieldLabel = "text-xs font-semibold text-dark-5 dark:text-dark-6";
 
+const toEntry = (row: ReviewEntry): EditableEntry => ({
+  id: row.id,
+  date: row.date,
+  description: row.description,
+  label: row.label,
+  categoryId: row.category?.id ?? null,
+  amountIn: row.amountIn,
+  amountOut: row.amountOut,
+  accountIdentifier: row.account,
+  originalCurrency: row.originalCurrency,
+  originalAmount: row.originalAmount,
+  sgdAmountStatus: row.sgdAmountStatus,
+  linkage: row.linkage ?? null,
+  imageId: row.imageId,
+  attention: false,
+});
+
 /**
  * To review: what the assistant logged and Fortuna classified, waiting for a
- * look. The same queue twee works through (the shared review API).
+ * look. The same queue twee works through (the shared review API). One list in
+ * date order; the Needs you filter narrows it to the entries that need a
+ * decision.
  */
 export function ReviewClient({
   initialQueue,
@@ -74,10 +101,14 @@ export function ReviewClient({
   const [rows, setRows] = useState<ReviewEntry[]>(initialQueue.transactions);
   const [accounts, setAccounts] = useState(initialAccounts);
   const [filters, setFilters] = useState<ReviewQueueFilters>({ status: "to_review" });
+  const [search, setSearch] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The entry whose Reimbursable editor is open.
+  const [owingId, setOwingId] = useState<string | null>(null);
   const requestId = useRef(0);
   const pendingEdits = useRef(new Map<string, Promise<boolean>>());
 
@@ -86,6 +117,7 @@ export function ReviewClient({
 
   const fail = (err: unknown, fallback: string) => setError(err instanceof Error ? err.message : fallback);
 
+  /** Loads the list afresh, or its next page. */
   const load = async (next: ReviewQueueFilters, append = false) => {
     const request = ++requestId.current;
     setLoading(true);
@@ -142,39 +174,33 @@ export function ReviewClient({
   };
 
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
-  const entries = useMemo<EditableEntry[]>(
-    () =>
-      rows.map((row) => ({
-        id: row.id,
-        date: row.date,
-        description: row.description,
-        label: row.label,
-        categoryId: row.category?.id ?? null,
-        amountIn: row.amountIn,
-        amountOut: row.amountOut,
-        accountIdentifier: row.account,
-        originalCurrency: row.originalCurrency,
-        originalAmount: row.originalAmount,
-        sgdAmountStatus: row.sgdAmountStatus,
-        linkage: row.linkage ?? null,
-        imageId: row.imageId,
-        attention: false,
-      })),
-    [rows],
-  );
+  const entries = useMemo(() => rows.map(toEntry), [rows]);
   const selectedRows = rows.filter((row) => selected.has(row.id));
   const reasonFilter = filters.reasons ?? [];
+  const needsYouOn = filters.group === "needs_you";
 
-  const filtersActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || reasonFilter.length || filters.status !== "to_review");
-  // Reasons that need a decision are chips; the routine ones (the AI chose
-  // the category, no rule matched) sit under More filters.
-  const isNeedsYou = (reason: string) => (NEEDS_YOU_REASONS as readonly string[]).includes(reason);
-  const routineActive = reasonFilter.some((reason) => !isNeedsYou(reason));
+  const filtersActive = Boolean(
+    search.trim() ||
+      filters.account ||
+      filters.entrySource ||
+      filters.dateFrom ||
+      filters.dateTo ||
+      reasonFilter.length ||
+      needsYouOn ||
+      filters.status !== "to_review",
+  );
+  // The reasons that need a decision are the summary line; the routine ones
+  // (the AI chose the category, no rule matched…) sit under More filters.
+  const routineActive = reasonFilter.some((reason) => !isNeedsYouReason(reason));
   const moreActive = Boolean(filters.account || filters.entrySource || filters.dateFrom || filters.dateTo || routineActive);
-  const title = filters.status === "reviewed" ? REVIEW.reviewed.toLowerCase() : filters.status === "all" ? "entries" : REVIEW.waiting;
-  const shownReasons = REVIEW_REASONS.filter((reason) => (queue.reasons?.[reason] ?? 0) > 0 || reasonFilter.includes(reason));
-  const reasonChips = shownReasons.filter(isNeedsYou);
-  const routineChips = shownReasons.filter((reason) => !isNeedsYou(reason));
+  const countOf = (reason: string) => queue.reasons?.[reason as ReviewReason] ?? 0;
+  const needsYouCount = queue.groups?.needs_you ?? 0;
+  const summaryReasons = NEEDS_YOU_GROUP_REASONS.filter((reason) => countOf(reason) > 0 || reasonFilter.includes(reason));
+  const routineChips = REVIEW_REASONS.filter((reason) => !isNeedsYouReason(reason) && (countOf(reason) > 0 || reasonFilter.includes(reason)));
+  const toggleReason = (reason: ReviewReason) =>
+    changeFilters({
+      reasons: reasonFilter.includes(reason) ? reasonFilter.filter((item) => item !== reason) : [...reasonFilter, reason],
+    });
   const reasonChip = (reason: ReviewReason) => {
     const active = reasonFilter.includes(reason);
     return (
@@ -182,11 +208,7 @@ export function ReviewClient({
         key={reason}
         type="button"
         aria-pressed={active}
-        onClick={() =>
-          changeFilters({
-            reasons: active ? reasonFilter.filter((item) => item !== reason) : [...reasonFilter, reason],
-          })
-        }
+        onClick={() => toggleReason(reason)}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition",
           active
@@ -195,10 +217,24 @@ export function ReviewClient({
         )}
       >
         {reviewReasonLabel(reason)}
-        <span className={cn("tabular-nums text-xs", active ? "text-white/80" : "text-dark-5 dark:text-dark-6")}>{queue.reasons?.[reason] ?? 0}</span>
+        <span className={cn("tabular-nums text-xs", active ? "text-white/80" : "text-dark-5 dark:text-dark-6")}>{countOf(reason)}</span>
       </button>
     );
   };
+
+  const onDone = async (message: string) => {
+    setNotice(message);
+    await refresh();
+  };
+
+  // Mark all reviewed covers the loaded entries waiting for review that the
+  // search shows; with more to load (or hidden by the search), it says how many.
+  const needle = search.trim().toLowerCase();
+  const shownToReview = rows.filter(
+    (row) => row.reviewStatus === "to_review" && (!needle || `${row.description} ${row.label ?? ""}`.toLowerCase().includes(needle)),
+  );
+  const coversAll = rows.length >= queue.total && shownToReview.length === rows.filter((row) => row.reviewStatus === "to_review").length;
+  const showSummary = needsYouCount > 0 || needsYouOn || summaryReasons.length > 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -226,10 +262,7 @@ export function ReviewClient({
                     key={account.id}
                     account={account}
                     others={accounts.filter((other) => other.id !== account.id && !other.archived)}
-                    onDone={async (message) => {
-                      setNotice(message);
-                      await refresh();
-                    }}
+                    onDone={onDone}
                     onError={(err) => fail(err, "Failed to update the account")}
                   />
                 ))}
@@ -244,15 +277,7 @@ export function ReviewClient({
               </h3>
               <div className="divide-y divide-stroke dark:divide-stroke-dark">
                 {queue.newRules.map((rule) => (
-                  <NewRuleRow
-                    key={rule.id}
-                    rule={rule}
-                    onDone={async (message) => {
-                      setNotice(message);
-                      await refresh();
-                    }}
-                    onError={(err) => fail(err, "Failed to undo the rule")}
-                  />
+                  <NewRuleRow key={rule.id} rule={rule} onDone={onDone} onError={(err) => fail(err, "Failed to undo the rule")} />
                 ))}
               </div>
             </Card>
@@ -260,41 +285,136 @@ export function ReviewClient({
         </div>
       ) : null}
 
-      <Card className="flex flex-col gap-4 p-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="figure text-figure-xl text-dark dark:text-white">{queue.total}</p>
-            <p className="label-caps mt-2 text-dark-5 dark:text-dark-6">{title}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Segmented
-              options={[
-                { value: "to_review", label: REVIEW.toReview },
-                { value: "reviewed", label: REVIEW.reviewed },
-                { value: "all", label: REVIEW.all },
-              ]}
-              value={(filters.status || "to_review") as "to_review" | "reviewed" | "all"}
-              onChange={(status) => changeFilters({ status })}
+      <Card className="flex flex-col gap-3 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-dark-5 dark:text-dark-6" aria-hidden />
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && search) {
+                  event.preventDefault();
+                  setSearch("");
+                }
+              }}
+              placeholder="Search label or description"
+              aria-label="Search label or description"
+              className="h-11 w-full rounded-lg border border-stroke bg-white pl-9 pr-8 text-sm text-dark outline-none transition-colors placeholder:text-dark-5 focus:border-primary focus:ring-1 focus:ring-primary dark:border-dark-3 dark:bg-dark-2 dark:text-white dark:placeholder:text-dark-6"
             />
-            {filters.status !== "reviewed" && rows.some((row) => row.reviewStatus === "to_review") ? (
+            {search ? (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+          <Segmented
+            options={[
+              { value: "to_review", label: REVIEW.toReview },
+              { value: "reviewed", label: REVIEW.reviewed },
+              { value: "all", label: REVIEW.all },
+            ]}
+            value={(filters.status || "to_review") as "to_review" | "reviewed" | "all"}
+            onChange={(status) => changeFilters({ status })}
+          />
+          <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((open) => !open)}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-primary"
+            >
+              <SlidersHorizontal className="size-4" /> More filters{moreActive ? " · on" : ""}
+            </button>
+            {filtersActive ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  changeFilters({
+                    status: "to_review",
+                    account: undefined,
+                    entrySource: undefined,
+                    dateFrom: undefined,
+                    dateTo: undefined,
+                    reasons: undefined,
+                    group: undefined,
+                  });
+                }}
+                className="inline-flex items-center gap-1 text-sm font-medium text-dark-5 hover:text-primary dark:text-dark-6"
+              >
+                <X className="size-4" /> Clear filters
+              </button>
+            ) : null}
+            {shownToReview.length ? (
               <Button
+                size="sm"
+                variant="secondary"
                 leftIcon={<Check className="size-4" />}
                 disabled={loading}
-                onClick={() => void markReviewed(rows.filter((row) => row.reviewStatus === "to_review").map((row) => row.id))}
+                onClick={() => void markReviewed(shownToReview.map((row) => row.id))}
               >
-                {REVIEW.markAllReviewed}
+                {coversAll ? REVIEW.markAllReviewed : `Mark ${shownToReview.length} reviewed`}
               </Button>
             ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {reasonChips.map(reasonChip)}
-          <details className="group ml-auto">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-primary">
-              <SlidersHorizontal className="size-4" /> More filters{moreActive ? " · on" : ""}
-            </summary>
-            {routineChips.length ? <div className="mt-3 flex flex-wrap items-center gap-2">{routineChips.map(reasonChip)}</div> : null}
-            <div className="mt-3 flex flex-wrap items-center gap-3">
+        {showSummary ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
+            <button
+              type="button"
+              aria-pressed={needsYouOn}
+              onClick={() => changeFilters({ group: needsYouOn ? undefined : "needs_you" })}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors",
+                needsYouOn
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-stroke text-dark hover:border-primary dark:border-dark-3 dark:text-white",
+              )}
+            >
+              {REVIEW.needsYou}
+              <span className={cn("tabular-nums text-xs", needsYouOn ? "text-primary" : "text-dark-5 dark:text-dark-6")}>{needsYouCount}</span>
+            </button>
+            {summaryReasons.length ? (
+              // Each reason carries the dot before it; the dot of a reason
+              // that starts a line falls outside the box and is clipped.
+              <div className="min-w-[16rem] flex-1 overflow-hidden">
+                <div className="-ml-3 flex flex-wrap items-center gap-y-1">
+                  {summaryReasons.map((reason) => {
+                    const active = reasonFilter.includes(reason);
+                    return (
+                      <span key={reason} className="inline-flex items-center whitespace-nowrap">
+                        <span aria-hidden className="w-3 text-center text-dark-5 dark:text-dark-6">·</span>
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          title={reviewReasonLabel(reason)}
+                          onClick={() => toggleReason(reason)}
+                          className={cn(
+                            "rounded px-1 tabular-nums transition-colors",
+                            active ? "bg-primary/10 font-medium text-primary" : "text-dark-5 hover:text-primary dark:text-dark-6 dark:hover:text-primary",
+                          )}
+                        >
+                          {reviewReasonCount(reason, countOf(reason))}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {moreOpen ? (
+          <div className="flex flex-col gap-3 border-t border-stroke pt-3 dark:border-dark-3">
+            {routineChips.length ? <div className="flex flex-wrap items-center gap-2">{routineChips.map(reasonChip)}</div> : null}
+            <div className="flex flex-wrap items-center gap-3">
               <div className="w-40">
                 <Select
                   value={filters.entrySource?.[0] || ""}
@@ -327,17 +447,8 @@ export function ReviewClient({
                 </div>
               </div>
             </div>
-          </details>
-          {filtersActive ? (
-            <button
-              type="button"
-              onClick={() => changeFilters({ status: "to_review", account: undefined, entrySource: undefined, dateFrom: undefined, dateTo: undefined, reasons: undefined })}
-              className="inline-flex items-center gap-1 text-sm font-medium text-dark-5 hover:text-primary dark:text-dark-6"
-            >
-              <X className="size-4" /> Clear filters
-            </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </Card>
 
       <div className={cn("flex flex-col gap-3", loading && "opacity-60")}>
@@ -367,10 +478,9 @@ export function ReviewClient({
             categories={categories}
             onCategoryCreated={addCategory}
             linkControls
-            onLinked={async (message) => {
-              setNotice(message);
-              await refresh();
-            }}
+            height="auto"
+            search={search}
+            onLinked={onDone}
             onError={(err) => fail(err, "Failed to save the change")}
             selection={{
               selected,
@@ -388,26 +498,25 @@ export function ReviewClient({
             }
             renderBadges={(entry) => {
               const row = rowById.get(entry.id);
-              return row ? <ReviewBadges row={row} account={row.accountId ? accountById.get(row.accountId) : undefined} /> : null;
+              return row ? <ReviewMeta row={row} account={row.accountId ? accountById.get(row.accountId) : undefined} /> : null;
             }}
-            renderDetails={(entry) => {
+            renderSlots={(entry) => {
               const row = rowById.get(entry.id);
-              return row ? (
-                <ReviewDetails
-                  row={row}
-                  disabled={loading}
-                  onMarkReviewed={() => void markReviewed([row.id])}
-                  onLinked={async (message) => {
-                    setNotice(message);
-                    await refresh();
-                  }}
-                  onError={(err) => fail(err, "Failed to save the change")}
-                />
-              ) : null;
+              return row
+                ? reviewSlots({
+                    row,
+                    disabled: loading,
+                    owing: owingId === row.id,
+                    onOwing: (open) => setOwingId(open ? row.id : null),
+                    onMarkReviewed: () => void markReviewed([row.id]),
+                    onLinked: onDone,
+                    onError: (err) => fail(err, "Failed to save the change"),
+                  })
+                : null;
             }}
           />
         )}
-        {rows.length < queue.total ? (
+        {rows.length > 0 && rows.length < queue.total ? (
           <button
             type="button"
             disabled={loading}
@@ -428,10 +537,7 @@ export function ReviewClient({
           disabled={loading}
           onMarkReviewed={() => void markReviewed(selectedRows.map((row) => row.id))}
           onClear={() => setSelected(new Set())}
-          onDone={async (message) => {
-            setNotice(message);
-            await refresh();
-          }}
+          onDone={onDone}
           onError={(err) => fail(err, "Failed to correct the entries")}
         />
       ) : null}
@@ -440,113 +546,163 @@ export function ReviewClient({
 }
 
 /**
- * What a row shows without opening, as plain text: the card (and the account,
- * where no stripe shows it), who owes it, and one Why line.
+ * A row's one meta line under its name: what needs a decision, as chips, then
+ * quiet details (the card when the account is in question, a foreign charge,
+ * who owes it). The routine reasons stay off the row.
  */
-function ReviewBadges({ row, account }: { row: ReviewEntry; account?: Account }) {
-  const why = row.reviewStatus === "to_review" ? reviewReasonsText(row.reviewReasons) : "";
-  const card = row.card?.last4 ? `Card ·· ${row.card.last4}` : null;
-  // The row's stripe is the account's colour; name it only when there is none.
-  const accountText = [account && !account.color ? account.name : null, card].filter(Boolean).join(" · ") || null;
+function ReviewMeta({ row, account }: { row: ReviewEntry; account?: Account }) {
+  const reasons = row.reviewStatus === "to_review" ? needsYouReasons(row.reviewReasons) : [];
+  const accountInQuestion = reasons.includes("new_account") || reasons.includes("unknown_account");
+  const details = [
+    // The row's stripe is the account's colour; name it only when there is none.
+    account && !account.color ? account.name : null,
+    accountInQuestion && row.card?.last4 ? `Card ·· ${row.card.last4}` : null,
+    foreignAmountDetail(row),
+    // Who owes it gets a chip of its own (below).
+    row.reimbursable && !row.reimbursable.owedBy ? `Reimbursable ${formatCurrency(row.reimbursable.owed)}` : null,
+    row.reimbursementResolvedAt ? "Resolved manually" : null,
+  ].filter(Boolean);
+  const chips = [...reasons.map(reviewReasonLabel), ...(row.reimbursementProposal ? ["Looks like a repayment"] : [])];
+  const owedBy = row.reimbursable?.owedBy;
+  if (!chips.length && !details.length && !owedBy) return null;
   return (
-    <span className="flex flex-col gap-0.5 text-xs text-dark-5 dark:text-dark-6">
-      {accountText || row.reimbursable || row.reimbursementResolvedAt || row.reimbursementProposal ? (
-        <span className="flex flex-wrap items-center gap-x-1.5">
-          {[
-            accountText,
-            row.reimbursable ? `Reimbursable · ${formatCurrency(row.reimbursable.owed)}${row.reimbursable.note ? ` ${row.reimbursable.note}` : ""}` : null,
-            row.reimbursementResolvedAt ? "Resolved manually" : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          {row.reimbursementProposal ? <span className="font-medium text-primary">Looks like a repayment</span> : null}
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-5 text-dark-5 dark:text-dark-6">
+      {chips.map((chip) => (
+        <span key={chip} className="rounded bg-primary/10 px-1.5 text-[11px] font-medium leading-[18px] text-primary">
+          {chip}
         </span>
-      ) : null}
-      {why ? <span><span className="font-medium text-dark dark:text-white">Why:</span> {why}</span> : null}
+      ))}
+      {owedBy && row.reimbursable ? <PersonTag name={owedBy} amount={formatCurrency(row.reimbursable.owed)} /> : null}
+      {details.length ? <span className="tabular-nums">{details.join(" · ")}</span> : null}
     </span>
   );
 }
 
-/** An entry's open row: its repayment, who owes it, how it was decided, and the one action: Mark reviewed. */
-function ReviewDetails({
+/**
+ * What an entry's open row adds (EntryDetails): the repayment to confirm, its
+ * questions and what else needs a decision; its source, card, foreign amount
+ * and time; Reimbursable… beside its type; how it was classified; and Mark
+ * reviewed.
+ */
+function reviewSlots({
   row,
   disabled,
+  owing,
+  onOwing,
   onMarkReviewed,
   onLinked,
   onError,
 }: {
   row: ReviewEntry;
   disabled: boolean;
+  /** Its Reimbursable editor is open. */
+  owing: boolean;
+  onOwing: (open: boolean) => void;
   onMarkReviewed: () => void;
   onLinked: (message: string) => Promise<void>;
   onError: (err: unknown) => void;
-}) {
-  const [owing, setOwing] = useState(false);
-  const hasDecision = Boolean(row.decision || row.classification || row.merchant || row.transactionType);
+}): EntryDetailSlots {
+  const toReview = row.reviewStatus === "to_review";
   const canOwe = (row.amountOut ?? 0) > 0 && row.linkage?.type !== "internal";
-  return (
-    <div className="flex flex-col gap-3">
-      {row.reimbursementProposal ? (
-        <RepaymentProposalCard proposal={row.reimbursementProposal} title={row.label || row.description} onConfirmed={onLinked} onError={onError} />
-      ) : null}
-      {canOwe ? (
-        owing ? (
-          <div className="rounded-lg border border-stroke p-3 dark:border-dark-3">
-            <ReimbursableEditor
-              current={row.reimbursable}
-              amountOut={row.amountOut ?? undefined}
-              onCancel={() => setOwing(false)}
-              onSave={async (input) => {
-                try {
-                  await setTransactionsReimbursable({ ids: [row.id], ...input });
-                  setOwing(false);
-                  await onLinked("Marked as owed to you.");
-                } catch (err) {
-                  onError(err);
-                }
-              }}
-              onClear={
-                row.reimbursable
-                  ? async () => {
-                      try {
-                        await clearTransactionsReimbursable([row.id]);
-                        setOwing(false);
-                        await onLinked("No longer owed to you.");
-                      } catch (err) {
-                        onError(err);
-                      }
-                    }
-                  : undefined
+  const attention: AttentionItem[] = [
+    ...(row.reimbursementProposal
+      ? [
+          {
+            key: "repayment",
+            body: <RepaymentProposalCard bare proposal={row.reimbursementProposal} title={row.label || row.description} onConfirmed={onLinked} onError={onError} />,
+          },
+        ]
+      : []),
+    ...(row.questions ?? []).map((question) => ({
+      key: question.id,
+      body: <EntryQuestionForm transactionId={row.id} question={question} onAnswered={onLinked} onError={onError} />,
+    })),
+    ...(toReview ? reviewAttention(row.reviewReasons, row.questions) : []).map((item) => ({ key: item.reason, text: item.text })),
+  ];
+  const foreign = foreignAmountDetail(row);
+  const splitOrigin = splitOriginOf(row);
+  const details: DetailCell[] = [
+    { key: "source", label: "Source", value: entrySourceLabel(row.entrySource), note: row.reconciled ? STATEMENT.reconciled : null },
+    ...(foreign ? [{ key: "foreign", label: "Charged", value: foreign }] : []),
+    ...(row.time ? [{ key: "time", label: "Time", value: row.time }] : []),
+    ...(splitOrigin
+      ? [{ key: "split", label: SPLIT.splitFrom, value: <SplitOriginNote partId={row.id} origin={splitOrigin} disabled={disabled} onDone={onLinked} onError={onError} /> }]
+      : []),
+  ];
+  return {
+    attention,
+    details,
+    accountNote: row.card?.last4 ? `Card ·· ${row.card.last4}` : null,
+    typeActions: canOwe ? (
+      <Button
+        variant={owing ? "primary" : "secondary"}
+        size="sm"
+        aria-expanded={owing}
+        disabled={disabled}
+        leftIcon={row.reimbursable?.owedBy && !owing ? <Initial name={row.reimbursable.owedBy} /> : undefined}
+        onClick={() => onOwing(!owing)}
+      >
+        {row.reimbursable ? owedSummary(row.reimbursable, formatCurrency) : ENTRY_TYPE.reimbursable}
+      </Button>
+    ) : null,
+    typePanel:
+      canOwe && owing ? (
+        <div className="max-w-xl rounded-lg border border-stroke bg-white p-3 dark:border-dark-3 dark:bg-dark-2">
+          <ReimbursableEditor
+            current={row.reimbursable}
+            amountOut={row.amountOut ?? undefined}
+            onCancel={() => onOwing(false)}
+            onSave={async (input) => {
+              try {
+                await setTransactionsReimbursable({ ids: [row.id], ...input });
+                onOwing(false);
+                await onLinked("Marked as owed to you.");
+              } catch (err) {
+                onError(err);
               }
-            />
-          </div>
-        ) : (
-          <div>
-            <Button variant="secondary" size="sm" onClick={() => setOwing(true)}>
-              {row.reimbursable ? "Edit reimbursable" : "Reimbursable…"}
+            }}
+            onClear={
+              row.reimbursable
+                ? async () => {
+                    try {
+                      await clearTransactionsReimbursable([row.id]);
+                      onOwing(false);
+                      await onLinked("No longer owed to you.");
+                    } catch (err) {
+                      onError(err);
+                    }
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ) : null,
+    classification: howClassified({
+      summary: classificationSummary({
+        classification: row.classification,
+        decision: row.decision,
+        transactionType: row.transactionType,
+        merchant: row.merchant,
+        metadata: { userEdits: row.userEdits ?? null },
+        category: row.category ? row.category.name : null,
+      }),
+      precedents: row.precedents,
+      formatAmount: formatCurrency,
+    }),
+    // At phone width the card's own Mark reviewed does this. Split… reviews the parts.
+    actions: (
+      <>
+        {toReview ? (
+          <div className="hidden md:block">
+            <Button size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
+              Looks right, mark reviewed
             </Button>
           </div>
-        )
-      ) : null}
-      {hasDecision ? (
-        <AssistantDecision
-          classification={row.classification}
-          decision={row.decision}
-          transactionType={row.transactionType}
-          merchant={row.merchant}
-          precedents={row.precedents}
-        />
-      ) : null}
-      {row.reviewStatus === "to_review" ? (
-        // At phone width the card's own Mark reviewed does this.
-        <div className="hidden md:block">
-          <Button size="sm" leftIcon={<Check className="size-4" />} disabled={disabled} onClick={onMarkReviewed}>
-            Looks right, mark reviewed
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
+        ) : null}
+        {splitOrigin ? null : <SplitButton transaction={row} markReviewed={toReview} disabled={disabled} onDone={onLinked} onError={onError} />}
+      </>
+    ),
+  };
 }
 
 function BulkCorrection({
@@ -636,7 +792,7 @@ function BulkCorrection({
         </div>
       </div>
       {reimbursable ? (
-        <div className="rounded-lg border border-stroke p-3 dark:border-dark-3">
+        <div className="max-w-xl rounded-lg border border-stroke p-3 dark:border-dark-3">
           <ReimbursableEditor
             count={rows.length}
             amountOut={rows.length === 1 ? rows[0].amountOut ?? undefined : undefined}
@@ -756,7 +912,8 @@ function AutoAccountRow({
   const merge = async () => {
     const target = others.find((other) => other.id === into);
     if (!target) return;
-    if (!window.confirm(`Merge ${account.name} into ${target.name}? Its cards, identifiers and ${account.transactionCount} transactions move to ${target.name}.`))
+    const moving = account.transactionCount + (account.waitingCount ?? 0);
+    if (!window.confirm(`Merge ${account.name} into ${target.name}? Its cards, identifiers and ${moving} transactions move to ${target.name}.`))
       return;
     setSaving(true);
     try {
@@ -777,6 +934,7 @@ function AutoAccountRow({
           <p className="truncate text-sm font-medium text-dark dark:text-white">{account.name}</p>
           <p className="mt-0.5 truncate text-xs text-dark-5 dark:text-dark-6">
             {autoCreatedFromDisplay(account.autoCreatedFrom)} · {account.transactionCount === 1 ? "1 transaction" : `${account.transactionCount} transactions`}
+            {account.waitingCount ? ` · ${account.waitingCount} ${REVIEW.waiting}` : ""}
           </p>
         </div>
       </div>

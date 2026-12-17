@@ -90,6 +90,9 @@ export class HistoricalMatcherStrategy implements AutoCategorizationStrategy {
     const history = await prisma.transaction.findMany({
       where: {
         userId,
+        // Precedents: split parts, not the original they replace; entries
+        // waiting for review count too (data-service lib/ledger-scope.ts).
+        splitAt: null,
         OR: [{ amountIn: { gt: 0 } }, { amountOut: { gt: 0 } }],
       },
       select: {

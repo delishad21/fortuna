@@ -56,8 +56,13 @@ import { DuplicateWarningBanner } from "./DuplicateWarningBanner";
 import { TransactionRowExpanded } from "./TransactionRowExpanded";
 import { DuplicateMatchList } from "./DuplicateMatchList";
 import { useCellDraft } from "./hooks/useCellDraft";
+import { formatAmountCell, parseAmountCell } from "./amountCell";
 import { useColumnResize } from "./hooks/useColumnResize";
-import { DEFAULT_COLUMN_WIDTHS, MIN_COLUMN_WIDTHS } from "./config/columns";
+import {
+  DEFAULT_COLUMN_WIDTHS,
+  MIN_COLUMN_WIDTHS,
+  REVIEW_COLUMN_WIDTHS,
+} from "./config/columns";
 import { areTransactionTablePropsEqual } from "./memo";
 import {
   resizeTextareaToContent,
@@ -123,16 +128,22 @@ const DeferredDecimalInput = memo(function DeferredDecimalInput({
   const valueString =
     value === null || value === undefined ? "" : String(value);
   const { draft, setDraft, commit } = useCellDraft(valueString, (text) =>
-    onCommit(text ? parseFloat(text) || 0 : undefined),
+    onCommit(parseAmountCell(text)),
   );
+  // Raw while editing; two decimals otherwise.
+  const [focused, setFocused] = useState(false);
 
   return (
     <input
       type="text"
       inputMode="decimal"
-      value={draft}
+      value={focused ? draft : formatAmountCell(draft)}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
       placeholder={placeholder}
       disabled={disabled}
       data-row={dataRow}
@@ -225,6 +236,7 @@ function TransactionTableComponent({
   clearLinkageOnCategoryChange = true,
   renderExpandedActions,
   renderTypeActions,
+  renderExpandedSlots,
   reviewActionLeft,
   primaryActionLabel,
   primaryActionDisabled = false,
@@ -235,12 +247,25 @@ function TransactionTableComponent({
   highlightUnlabelled = true,
   initiallyExpanded,
   hideNeedsReviewFilter = false,
+  layout = "standard",
+  search: externalSearch,
 }: TransactionTableProps) {
   const [expandedRows, setExpandedRows] = useState<Set<number>>(() => new Set(initiallyExpanded ?? []));
   const cards = look === "cards";
+  const review = layout === "review";
+  const columnCount = 8;
   // Column filters, sorts, search and toggles. Lives here so it resets when
   // the review screen unmounts.
-  const [tableView, setTableView] = useState<TableViewState>(EMPTY_TABLE_VIEW);
+  const [tableView, setTableView] = useState<TableViewState>(() =>
+    externalSearch ? { ...EMPTY_TABLE_VIEW, search: externalSearch } : EMPTY_TABLE_VIEW,
+  );
+  // The page's own search box, when it has one.
+  useEffect(() => {
+    if (externalSearch === undefined) return;
+    setTableView((view) =>
+      view.search === externalSearch ? view : { ...view, search: externalSearch },
+    );
+  }, [externalSearch]);
   const [openFilterColumn, setOpenFilterColumn] =
     useState<FilterableColumn | null>(null);
   const [reapplyToken, setReapplyToken] = useState(0);
@@ -248,19 +273,19 @@ function TransactionTableComponent({
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const rowVirtualizerMeasureRef = useRef<(() => void) | null>(null);
   const { columnWidths, handleResizeStart, fitTo } = useColumnResize(
-    DEFAULT_COLUMN_WIDTHS,
+    review ? REVIEW_COLUMN_WIDTHS : DEFAULT_COLUMN_WIDTHS,
   );
-  // Narrower screens (To review at 1440 px, beside the sidebar) shrink the
-  // text columns rather than push In and Out out of view.
+  // Narrower screens shrink the text columns rather than push In and Out out
+  // of view. (The review layout's description takes what's left already.)
   useEffect(() => {
     const container = tableContainerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
+    if (review || !container || typeof ResizeObserver === "undefined") return;
     const fit = () => fitTo(container.clientWidth);
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [fitTo]);
+  }, [fitTo, review]);
   const { internalCategoryId, reimbursementCategoryId, displayCategories } =
     useMemo(() => {
       const internalCategory = categories.find(
@@ -547,9 +572,10 @@ function TransactionTableComponent({
     [],
   );
   const handleResetAllFilters = useCallback(() => {
-    setTableView(EMPTY_TABLE_VIEW);
+    // The page's own search stays as the page has it.
+    setTableView({ ...EMPTY_TABLE_VIEW, search: externalSearch ?? "" });
     setOpenFilterColumn(null);
-  }, []);
+  }, [externalSearch]);
 
   const renderColumnMenu = (
     column: FilterableColumn,
@@ -716,10 +742,15 @@ function TransactionTableComponent({
         }
         needsReviewCount={needsReviewCount}
         hideNeedsReview={hideNeedsReviewFilter}
+        showSearch={externalSearch === undefined}
         visibleCount={visibleRows.length}
         totalCount={baseRows.length}
         hiddenSelectedCount={hiddenSelectedCount}
-        isActive={isViewActive}
+        isActive={
+          externalSearch === undefined
+            ? isViewActive
+            : isTableViewActive({ ...tableView, search: "" })
+        }
         onReset={handleResetAllFilters}
         isStale={isViewStale}
         onReapply={() => setReapplyToken((token) => token + 1)}
@@ -765,7 +796,7 @@ function TransactionTableComponent({
             <tr className="border-b border-stroke dark:border-dark-3">
               {/* Checkbox column */}
               <th
-                className="py-3 px-4 font-medium text-dark dark:text-white"
+                className={`py-3 ${review ? "px-0" : "px-4"} font-medium text-dark dark:text-white`}
                 style={{ width: columnWidths.checkbox }}
               >
                 <div className="flex items-center justify-center">
@@ -799,7 +830,8 @@ function TransactionTableComponent({
               <ResizableHeader
                 columnKey="date"
                 columnWidth={columnWidths.date}
-                minWidth={MIN_COLUMN_WIDTHS.date}
+                minWidth={review ? 0 : MIN_COLUMN_WIDTHS.date}
+                resizable={!review}
                 onResizeStart={handleResizeStart}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -820,7 +852,9 @@ function TransactionTableComponent({
               <ResizableHeader
                 columnKey="description"
                 columnWidth={columnWidths.description}
-                minWidth={MIN_COLUMN_WIDTHS.description}
+                minWidth={review ? 240 : MIN_COLUMN_WIDTHS.description}
+                resizable={!review}
+                flex={review}
                 onResizeStart={handleResizeStart}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -843,7 +877,8 @@ function TransactionTableComponent({
               <ResizableHeader
                 columnKey="label"
                 columnWidth={columnWidths.label}
-                minWidth={MIN_COLUMN_WIDTHS.label}
+                minWidth={review ? 0 : MIN_COLUMN_WIDTHS.label}
+                resizable={!review}
                 onResizeStart={handleResizeStart}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -854,7 +889,8 @@ function TransactionTableComponent({
               <ResizableHeader
                 columnKey="category"
                 columnWidth={columnWidths.category}
-                minWidth={MIN_COLUMN_WIDTHS.category}
+                minWidth={review ? 0 : MIN_COLUMN_WIDTHS.category}
+                resizable={!review}
                 onResizeStart={handleResizeStart}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -875,7 +911,8 @@ function TransactionTableComponent({
               <ResizableHeader
                 columnKey="amountIn"
                 columnWidth={columnWidths.amountIn}
-                minWidth={MIN_COLUMN_WIDTHS.amountIn}
+                minWidth={review ? 0 : MIN_COLUMN_WIDTHS.amountIn}
+                resizable={!review}
                 onResizeStart={handleResizeStart}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -890,7 +927,7 @@ function TransactionTableComponent({
               <ResizableHeader
                 columnKey="amountOut"
                 columnWidth={columnWidths.amountOut}
-                minWidth={MIN_COLUMN_WIDTHS.amountOut}
+                minWidth={review ? 0 : MIN_COLUMN_WIDTHS.amountOut}
                 resizable={false}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -907,7 +944,7 @@ function TransactionTableComponent({
           <tbody>
             {topSpacerHeight > 0 && (
               <tr aria-hidden="true">
-                <td colSpan={8} style={{ height: topSpacerHeight }} />
+                <td colSpan={columnCount} style={{ height: topSpacerHeight }} />
               </tr>
             )}
             {virtualRows.map((virtualRow) => {
@@ -1051,14 +1088,14 @@ function TransactionTableComponent({
                   >
                     {/* Checkbox column */}
                     <td
-                      className="relative py-0 px-4"
+                      className={`relative py-0 ${review ? "px-0" : "px-4"}`}
                       style={{ width: columnWidths.checkbox }}
                     >
                       <div
                         className="absolute left-0 top-0 h-full w-1"
                         style={{ backgroundColor: rowAccountColor }}
                       />
-                      <div className="flex items-center justify-center">
+                      <div className={`flex items-center justify-center ${review ? "h-10" : ""}`}>
                         {showSelection && (
                           <Checkbox
                             checked={isSelected || false}
@@ -1071,10 +1108,10 @@ function TransactionTableComponent({
                     </td>
 
                     <td
-                      className="py-0 px-2"
+                      className={`py-0 ${review ? "px-0" : "px-2"}`}
                       style={{ width: columnWidths.expand }}
                     >
-                      <div className="flex min-h-[44px] items-center justify-center">
+                      <div className={`flex items-center justify-center ${review ? "h-10" : "min-h-[44px]"}`}>
                         <button
                           type="button"
                           onClick={() => toggleRowExpanded(index)}
@@ -1095,18 +1132,21 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.date }}
                     >
-                      <div className="w-full h-full min-h-[44px] flex items-stretch">
+                      <div className={`w-full flex items-stretch ${review ? "" : "h-full min-h-[44px]"}`}>
                         <DatePicker
                           value={transaction.date}
                           onChange={(date) =>
                             onUpdateTransaction(index, "date", date)
                           }
                           disabled={showDuplicatesOnly}
+                          short
+                          showIcon={!review}
                           triggerProps={{
                             "data-row": `${visibleIndex}`,
                             "data-col": "date",
-                            className:
-                              "py-2 min-h-[44px] items-center hover:bg-transparent dark:hover:bg-transparent",
+                            className: review
+                              ? "h-10 py-0 px-3 whitespace-nowrap items-center hover:bg-transparent dark:hover:bg-transparent"
+                              : "py-2 min-h-[44px] items-center hover:bg-transparent dark:hover:bg-transparent",
                           }}
                         />
                       </div>
@@ -1114,13 +1154,13 @@ function TransactionTableComponent({
 
                     <td
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
-                      style={{ width: columnWidths.description }}
+                      style={review ? undefined : { width: columnWidths.description }}
                     >
-                      <div className="flex w-full items-center">
+                      <div className={`flex w-full items-center ${review ? "py-2" : ""}`}>
                       {renderRowLeading ? (
                         <div className="shrink-0 pl-3">{renderRowLeading(index, transaction)}</div>
                       ) : null}
-                      <div className={`relative flex min-w-0 flex-1 min-h-[44px] ${renderRowAccessory ? "flex-col items-stretch justify-center" : "items-center"}`}>
+                      <div className={`relative flex min-w-0 flex-1 ${review ? "flex-col" : `min-h-[44px] ${renderRowAccessory ? "flex-col items-stretch justify-center" : "items-center"}`}`}>
                         {deferCellCommit ? (
                           <DeferredTextarea
                             value={transaction.description}
@@ -1136,7 +1176,7 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             dataRow={`${visibleIndex}`}
                             dataCol="description"
-                            className={`block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed ${cards ? "font-semibold" : ""}`}
+                            className={`block w-full overflow-hidden px-3 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed ${review ? "py-0" : "min-h-[44px] py-3 pr-10"} ${cards ? "font-semibold" : ""}`}
                           />
                         ) : (
                           <textarea
@@ -1154,16 +1194,19 @@ function TransactionTableComponent({
                             data-row={`${visibleIndex}`}
                             data-col="description"
                             ref={autoResizeTextareaRef}
-                            className={`block w-full min-h-[44px] overflow-hidden px-3 py-3 pr-10 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed ${cards ? "font-semibold" : ""}`}
+                            className={`block w-full overflow-hidden px-3 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 resize-none disabled:cursor-not-allowed ${review ? "py-0" : "min-h-[44px] py-3 pr-10"} ${cards ? "font-semibold" : ""}`}
                           />
                         )}
                         {renderRowAccessory ? (
-                          <div className="px-3 pb-2 empty:hidden">{renderRowAccessory(index, transaction)}</div>
+                          <div className={`px-3 empty:hidden ${review ? "pt-1" : "pb-2"}`}>{renderRowAccessory(index, transaction)}</div>
                         ) : null}
                         {!showDuplicatesOnly && (
                           <button
                             onClick={() => handleCopyDescriptionToLabel(index)}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 opacity-0 group-hover:opacity-100 hover:bg-gray-2 dark:hover:bg-dark-3 rounded transition-opacity"
+                            className={`absolute p-1.5 opacity-0 group-hover:opacity-100 hover:bg-gray-2 dark:hover:bg-dark-3 rounded transition-opacity ${
+                              // Over the name's first line, on the row's hover shade, rather than a reserved gap.
+                              review ? "right-1 -top-[3px] bg-gray-1 dark:bg-dark-3" : "right-2 top-1/2 -translate-y-1/2"
+                            }`}
                             title="Copy description to label"
                           >
                             <ArrowRight className="h-3.5 w-3.5 text-dark-5 dark:text-dark-6" />
@@ -1177,7 +1220,7 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.label }}
                     >
-                      <div className="relative flex w-full min-h-[44px] items-center">
+                      <div className={`relative flex w-full items-center ${review ? "h-10" : "min-h-[44px]"}`}>
                         {deferCellCommit ? (
                           <DeferredTextInput
                             value={transaction.label || ""}
@@ -1188,9 +1231,9 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             dataRow={`${visibleIndex}`}
                             dataCol="label"
-                            className={`flex-1 h-auto min-h-[44px] px-3 py-3 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 disabled:cursor-not-allowed ${
-                              labelMatchesSuggestion ? "pr-8" : ""
-                            }`}
+                            className={`flex-1 min-w-0 px-3 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 disabled:cursor-not-allowed ${
+                              review ? "h-10 py-0" : "h-auto min-h-[44px] py-3"
+                            } ${labelMatchesSuggestion ? "pr-8" : ""}`}
                           />
                         ) : (
                           <input
@@ -1207,9 +1250,9 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             data-row={`${visibleIndex}`}
                             data-col="label"
-                            className={`flex-1 h-auto min-h-[44px] px-3 py-3 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 disabled:cursor-not-allowed ${
-                              labelMatchesSuggestion ? "pr-8" : ""
-                            }`}
+                            className={`flex-1 min-w-0 px-3 text-sm leading-5 border-0 bg-transparent text-dark dark:text-white outline-none focus:ring-0 disabled:cursor-not-allowed ${
+                              review ? "h-10 py-0" : "h-auto min-h-[44px] py-3"
+                            } ${labelMatchesSuggestion ? "pr-8" : ""}`}
                           />
                         )}
                         {labelMatchesSuggestion && (
@@ -1234,7 +1277,7 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.category }}
                     >
-                      <div className="w-full h-full min-h-[44px] flex items-stretch">
+                      <div className={`w-full flex items-stretch ${review ? "h-10" : "h-full min-h-[44px]"}`}>
                         <CategorySelect
                           value={displayCategoryId}
                           categories={displayCategories}
@@ -1332,8 +1375,9 @@ function TransactionTableComponent({
                           triggerProps={{
                             "data-row": `${visibleIndex}`,
                             "data-col": "category",
-                            className:
-                              "py-2 min-h-[44px] items-center hover:bg-transparent dark:hover:bg-transparent",
+                            className: review
+                              ? "!py-0 !px-3 items-center hover:bg-transparent dark:hover:bg-transparent"
+                              : "py-2 min-h-[44px] items-center hover:bg-transparent dark:hover:bg-transparent",
                           }}
                         />
                       </div>
@@ -1343,7 +1387,7 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.amountIn }}
                     >
-                      <div className="w-full h-full min-h-[44px] flex items-stretch">
+                      <div className={`w-full flex items-stretch ${review ? "h-10" : "h-full min-h-[44px]"}`}>
                         {deferCellCommit ? (
                           <DeferredDecimalInput
                             value={transaction.amountIn ?? undefined}
@@ -1354,7 +1398,7 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             dataRow={`${visibleIndex}`}
                             dataCol="amountIn"
-                            className="w-full h-full min-h-[44px] px-3 py-2 text-sm border-0 bg-transparent text-green font-medium outline-none focus:ring-0 disabled:cursor-not-allowed"
+                            className={`w-full px-3 text-sm border-0 bg-transparent text-green font-medium outline-none focus:ring-0 disabled:cursor-not-allowed ${review ? "h-10 py-0" : "h-full min-h-[44px] py-2"}`}
                           />
                         ) : (
                           <input
@@ -1373,7 +1417,7 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             data-row={`${visibleIndex}`}
                             data-col="amountIn"
-                            className="w-full h-full min-h-[44px] px-3 py-2 text-sm border-0 bg-transparent text-green font-medium outline-none focus:ring-0 disabled:cursor-not-allowed"
+                            className={`w-full px-3 text-sm border-0 bg-transparent text-green font-medium outline-none focus:ring-0 disabled:cursor-not-allowed ${review ? "h-10 py-0" : "h-full min-h-[44px] py-2"}`}
                           />
                         )}
                       </div>
@@ -1383,7 +1427,7 @@ function TransactionTableComponent({
                       className="py-0 px-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"
                       style={{ width: columnWidths.amountOut }}
                     >
-                      <div className="w-full h-full min-h-[44px] flex items-stretch">
+                      <div className={`w-full flex items-stretch ${review ? "h-10" : "h-full min-h-[44px]"}`}>
                         {deferCellCommit ? (
                           <DeferredDecimalInput
                             value={transaction.amountOut ?? undefined}
@@ -1394,7 +1438,7 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             dataRow={`${visibleIndex}`}
                             dataCol="amountOut"
-                            className="w-full h-full min-h-[44px] px-3 py-2 text-sm border-0 bg-transparent text-red font-medium outline-none focus:ring-0 disabled:cursor-not-allowed"
+                            className={`w-full px-3 text-sm border-0 bg-transparent text-red font-medium outline-none focus:ring-0 disabled:cursor-not-allowed ${review ? "h-10 py-0" : "h-full min-h-[44px] py-2"}`}
                           />
                         ) : (
                           <input
@@ -1413,7 +1457,7 @@ function TransactionTableComponent({
                             disabled={showDuplicatesOnly}
                             data-row={`${visibleIndex}`}
                             data-col="amountOut"
-                            className="w-full h-full min-h-[44px] px-3 py-2 text-sm border-0 bg-transparent text-red font-medium outline-none focus:ring-0 disabled:cursor-not-allowed"
+                            className={`w-full px-3 text-sm border-0 bg-transparent text-red font-medium outline-none focus:ring-0 disabled:cursor-not-allowed ${review ? "h-10 py-0" : "h-full min-h-[44px] py-2"}`}
                           />
                         )}
                       </div>
@@ -1423,7 +1467,7 @@ function TransactionTableComponent({
                   {expandedRows.has(index) && (
                     <TransactionRowExpanded
                       transaction={transaction}
-                      colSpan={8}
+                      colSpan={columnCount}
                       linkage={transaction.linkage || null}
                       showOptions={!showDuplicatesOnly && !!onLinkageChange}
                       disabled={isImporting}
@@ -1443,6 +1487,11 @@ function TransactionTableComponent({
                       renderTypeActions={
                         renderTypeActions
                           ? () => renderTypeActions(index, transaction)
+                          : undefined
+                      }
+                      slots={
+                        renderExpandedSlots
+                          ? renderExpandedSlots(index, transaction)
                           : undefined
                       }
                       onAccountIdentifierChange={
@@ -1480,14 +1529,14 @@ function TransactionTableComponent({
                   )}
 
                   {hasDuplicates && (
-                    <DuplicateMatchList matches={rowDuplicates} colSpan={8} />
+                    <DuplicateMatchList matches={rowDuplicates} colSpan={columnCount} />
                   )}
                 </Fragment>
               );
             })}
             {bottomSpacerHeight > 0 && (
               <tr aria-hidden="true">
-                <td colSpan={8} style={{ height: bottomSpacerHeight }} />
+                <td colSpan={columnCount} style={{ height: bottomSpacerHeight }} />
               </tr>
             )}
           </tbody>

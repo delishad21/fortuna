@@ -5,8 +5,8 @@
  * colour, the merchant logo (or the
  * solid category tile) in a circle, the bank's text under the name when the
  * name replaced it, the category as a dot and its name in its colour, and the
- * account as a small solid chip in its colour under the amount. Only the Transactions screen uses it; every
- * other list keeps TransactionRow.
+ * account as a small solid chip in its colour under the amount. The Transactions screen uses it, and
+ * Analytics' Big Spendings uses its rows (CalendarRow); every other list keeps TransactionRow.
  */
 import React from "react";
 import { Pressable, View } from "react-native";
@@ -24,7 +24,7 @@ import {
   rowDescription,
   rowStripe,
 } from "../../frontend/shared/calendarDays";
-import { Checkbox, Group, RADIUS, statementNote, Txt, useTheme } from "./ui";
+import { Checkbox, fmtDate, Group, RADIUS, statementNote, today, Txt, useTheme } from "./ui";
 import { TransactionThumb } from "./images";
 
 type Tone = "amber" | "red" | "neutral";
@@ -32,7 +32,7 @@ type Tone = "amber" | "red" | "neutral";
 /** A day: its date block, then its rows in one card. */
 export function CalendarDay({ dayKey, rows, children }: { dayKey: string; rows: any[]; children: React.ReactNode }) {
   const { colors } = useTheme();
-  const p = dayParts(dayKey);
+  const p = dayParts(dayKey, Number(today().slice(0, 4)));
   const total = dayNet(rows);
   const tone = dayTone(total);
   return (
@@ -70,13 +70,16 @@ export function CalendarDay({ dayKey, rows, children }: { dayKey: string; rows: 
   );
 }
 
-/** One transaction in the Calendar style. */
+/** One transaction in the Calendar style; outside a day's card it can show its date and extra tags. */
 export function CalendarRow({
   item,
   onPress,
   onLongPress,
   selected,
   selectable,
+  showDate = false,
+  extra,
+  highlight = false,
 }: {
   /** A transaction, with accountLabel and accountColor filled in from its account or identifier. */
   item: any;
@@ -84,6 +87,12 @@ export function CalendarRow({
   onLongPress?: () => void;
   selected?: boolean;
   selectable?: boolean;
+  /** The date before the bank's text, for rows not grouped by day. */
+  showDate?: boolean;
+  /** Small tags under the row's own notes. */
+  extra?: React.ReactNode;
+  /** The row a link opened: tinted so it's easy to find again. */
+  highlight?: boolean;
 }) {
   const { colors, isDark } = useTheme();
   const income = Number(item.amountIn || 0) > 0;
@@ -99,14 +108,15 @@ export function CalendarRow({
   if (item.linkage?.type === "reimbursement" && item.category?.name !== "Reimbursement") notes.push({ label: "Reimbursement", tone: "neutral" });
   if (item.linkage?.reimbursedByAllocations?.length) notes.push({ label: "Reimbursed", tone: "neutral" });
   if (item.metadata?.sourceDetached) notes.push({ label: "Bank row removed", tone: "red" });
-  if (item.reimbursable) notes.push({ label: "Reimbursable", tone: "neutral" });
+  // Who owes it, when someone is named; else just that it is owed back.
+  if (item.reimbursable) notes.push({ label: item.reimbursableOwedBy ? `Owed by ${item.reimbursableOwedBy}` : "Reimbursable", tone: "neutral" });
   if (item.reimbursementResolvedAt) notes.push({ label: "Resolved manually", tone: "neutral" });
   if (foreign && item.sgdAmountStatus === "estimated") notes.push({ label: "Estimated", tone: "amber" });
   // Only a real mismatch: "Waiting for statement" is left out here.
   if (statementNote(item) === "missing") notes.push({ label: STATEMENT.missing, tone: "amber" });
   const toneColor = (tone: Tone) => (tone === "amber" ? colors.amber : tone === "red" ? colors.red : colors.muted);
   const chip = accountChipText(item.accountLabel, item.card);
-  const description = rowDescription(item);
+  const description = [showDate ? fmtDate(item.date, false) : null, rowDescription(item)].filter(Boolean).join(" · ");
   const ink = categoryInk(item.category, isDark);
   return (
     <Pressable
@@ -125,11 +135,11 @@ export function CalendarRow({
         paddingRight: 12,
         borderLeftWidth: 5,
         borderLeftColor: rowStripe(item.category),
-        backgroundColor: selected ? colors.tint : pressed ? colors.sunken : "transparent",
+        backgroundColor: selected || highlight ? colors.tint : pressed ? colors.sunken : "transparent",
       })}
     >
       {(selectable || selected) && <Checkbox checked={!!selected} />}
-      <TransactionThumb item={item} size={36} round />
+      <TransactionThumb item={item} size={36} />
       <View style={{ flex: 1, gap: 2 }}>
         <Txt bold size={14} numberOfLines={1}>
           {item.label || item.description}
@@ -154,6 +164,7 @@ export function CalendarRow({
             ))}
           </View>
         )}
+        {!!extra && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 2 }}>{extra}</View>}
       </View>
       <View style={{ alignItems: "flex-end", gap: 4, maxWidth: "45%" }}>
         <Txt figure size={16} style={{ color: internal ? colors.muted : income ? colors.green : colors.text }}>

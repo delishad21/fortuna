@@ -1,5 +1,6 @@
 "use client";
-import { formatDay } from "@/lib/dates";
+import { formatDayIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import { TABS, withCount } from "@/lib/glossary";
 
 import { useState } from "react";
@@ -30,6 +31,7 @@ export function ReviewTabs({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const zone = useTimeZone();
   const [tab, setTab] = useState<Tab>(initialTab);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [opening, setOpening] = useState(false);
@@ -38,7 +40,7 @@ export function ReviewTabs({
   const labelling = staged.reduce((sum, draft) => sum + Number(draft.reviewSummary?.labelling || 0), 0);
   const expiries = staged.map((draft) => Date.parse(String(draft.expiresAt))).filter(Number.isFinite);
   const firstExpiry = expiries.length
-    ? formatDay(new Date(Math.min(...expiries)), false)
+    ? formatDayIn(Math.min(...expiries), zone, false)
     : "";
 
   const changeTab = (next: Tab) => {

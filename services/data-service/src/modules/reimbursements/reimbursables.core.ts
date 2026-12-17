@@ -277,14 +277,14 @@ export function matchAllocation(
 
 /**
  * The links Fortuna suggests for money in, or null: among open items whose
- * note names a word of the money in's text, any allocation; without such
+ * note or Owed by names a word of the money in's text, any allocation; without such
  * items, only an exact one (one item, or items adding up exactly) among all
  * open items. Only items dated on or before the payment count. A suggestion
  * is never applied without the user.
  */
 export function suggestAllocation(
   moneyIn: { date: string; available: number; texts: Array<string | null | undefined> },
-  items: Array<OpenItem & { note: string | null }>,
+  items: Array<OpenItem & { note: string | null; owedBy?: string | null }>,
 ): (Allocation & { named: boolean }) | null {
   if (moneyIn.available <= EPSILON) return null;
   const named = namedItems(moneyIn.texts, items);
@@ -296,9 +296,12 @@ export function suggestAllocation(
   return allocation.match === "exact" || allocation.match === "exact_set" ? { ...allocation, named: false } : null;
 }
 
-/** The open items whose note names a word of the money in's text. */
-export function namedItems<T extends { note: string | null }>(texts: Array<string | null | undefined>, items: T[]) {
-  return items.filter((item) => noteMatcher(item.note)(...texts));
+/**
+ * The open items whose note or Owed by names a word of the money in's text
+ * (a PayNow "FROM PRIYA NAIR" names items owed by Priya).
+ */
+export function namedItems<T extends { note: string | null; owedBy?: string | null }>(texts: Array<string | null | undefined>, items: T[]) {
+  return items.filter((item) => noteMatcher([item.owedBy, item.note].filter(Boolean).join(" "))(...texts));
 }
 
 /** The reimbursable part of a transaction as the APIs show it, or null. */
@@ -306,12 +309,70 @@ export function reimbursableOf(row: {
   reimbursable?: boolean | null;
   reimbursableAmount?: unknown;
   reimbursableNote?: string | null;
+  reimbursableOwedBy?: string | null;
   reimbursementResolvedAt?: Date | string | null;
 }) {
   if (!row.reimbursable) return null;
   return {
     owed: money(Number(row.reimbursableAmount ?? 0)),
     note: row.reimbursableNote ?? null,
+    owedBy: row.reimbursableOwedBy ?? null,
     resolved: !!row.reimbursementResolvedAt,
   };
+}
+
+// ---------------------------------------------------------------- who owes it
+
+export const OWED_BY_MAX = 80;
+
+/** A name as stored: trimmed, single spaces; null when empty. Undefined stays undefined (leave as is). */
+export function cleanOwedBy(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  const name = (value ?? "").replace(/\s+/g, " ").trim();
+  return name ? name.slice(0, OWED_BY_MAX) : null;
+}
+
+/** The key names match by: case and spacing don't matter. */
+export const owedByKey = (name: string) => name.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+
+/** Words a note may start with that aren't anyone's name (kept in step with the migration's list). */
+const NOT_A_NAME = new Set([
+  "the", "a", "an", "and", "or", "for", "from", "with", "to", "of", "on", "in", "at", "by", "i", "it", "this", "that",
+  "me", "my", "mine", "her", "his", "their", "our", "your", "its", "she", "he", "him", "them", "you", "we", "us", "they",
+  "half", "full", "all", "share", "shared", "part", "split", "owes", "owed", "paid", "pay", "payment", "back", "refund",
+  "reimbursement", "reimbursable", "transfer", "money", "cash", "paynow", "paylah",
+  "dinner", "lunch", "breakfast", "brunch", "supper", "food", "meal", "meals", "drink", "drinks", "coffee", "tea", "snacks", "dessert",
+  "groceries", "grocery", "taxi", "grab", "gojek", "uber", "cab", "bus", "mrt", "train", "flight", "flights", "hotel", "airbnb",
+  "ticket", "tickets", "movie", "movies", "cinema", "concert", "gift", "gifts", "present", "rent", "bill", "bills", "utilities",
+  "electricity", "internet", "phone", "subscription", "netflix", "spotify", "shopping", "clothes", "shoes", "trip", "holiday",
+  "travel", "parking", "petrol", "fuel", "toll", "fare", "fee", "fees", "deposit", "loan", "birthday", "party", "wedding", "christmas",
+  "order", "delivery", "misc", "other", "others", "stuff", "things", "items", "today", "yesterday", "tomorrow",
+  "january", "february", "march", "july", "september", "october", "november", "december",
+  "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+]);
+const PARTICLES = new Set(["bin", "binte", "binti", "bte", "van", "von", "de", "der", "den", "da", "del", "della", "di", "du", "al", "el", "la", "le", "s/o", "d/o"]);
+
+/**
+ * Who owes it, when the note says so confidently, for the migration's
+ * backfill (20261217000200_reimbursable_owed_by, which does the same in SQL):
+ * the note starts with a name followed by ":", ",", "(", a dash or a new line,
+ * or is just a name. A name is one to four capitalised words ("Mary Ann",
+ * "Ahmad bin Ali"), none a common word ("Dinner", "Half", "Dec"). Anything
+ * else (lower case, a sentence, "Madeline's share") is null.
+ */
+export function owedByFromNote(note: string | null | undefined): string | null {
+  // As the SQL does it: btrim (spaces only), cut at the first separator, single spaces.
+  const head = (note || "")
+    .replace(/^ +| +$/g, "")
+    .replace(/\s*(\n|[:,(]|\s-\s|[–—])[\s\S]*$/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!head || head.length > 40) return null;
+  const words = head.split(" ");
+  if (words.length > 4) return null;
+  const nameWord = (word: string, index: number) =>
+    !NOT_A_NAME.has(word.toLowerCase()) &&
+    ((/^\p{Lu}[\p{L}'’.-]*$/u.test(word) && (/\p{Ll}/u.test(word) || word.length <= 2)) || (index > 0 && PARTICLES.has(word.toLowerCase())));
+  return words.every(nameWord) ? head : null;
 }

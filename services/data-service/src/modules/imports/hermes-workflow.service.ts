@@ -1,4 +1,6 @@
 import { draftAccountQuestions } from "./draft-account-questions";
+import { draftSplitIssues, draftSplitParts } from "./draft-split";
+import { SplitError, SplitService } from "../transactions/split.service";
 import { afterCommit } from "../../lib/database-context";
 import { draftAmountIssues, reviewDraftRows, summarizeDraftReview } from "./draft-review";
 import { createHash, randomBytes } from "node:crypto";
@@ -1692,6 +1694,15 @@ export class HermesWorkflowService {
     );
     const reconcile = draft.reconcile;
     const matchedRowIds = new Set((reconcile?.matched || []).map((match) => match.rowId));
+    // Rows split into parts: the parts add up and carry the links (draft-split.ts).
+    if (draft.mode === "main")
+      (
+        await draftSplitIssues(
+          userId,
+          selectedRows,
+          new Map((reconcile?.matched || []).map((match) => [match.rowId, match.transactionId])),
+        )
+      ).forEach((issue) => errors.push(issue));
     for (const match of reconcile?.matched || [])
       for (const message of match.errors)
         errors.push({ rowId: match.rowId, rowIndex: match.rowIndex, message });
@@ -2158,6 +2169,7 @@ export class HermesWorkflowService {
                   reimbursable: true,
                   reimbursableAmount: payload.reimbursableAmount ?? null,
                   reimbursableNote: payload.reimbursableNote?.trim() || null,
+                  reimbursableOwedBy: payload.reimbursableOwedBy?.replace(/\s+/g, " ").trim().slice(0, 80) || null,
                 },
               });
             }
@@ -2243,6 +2255,27 @@ export class HermesWorkflowService {
         // Links between the committed rows (and to saved transactions) now point
         // at the new transactions; limits are re-checked under lock.
         await swapCommittedRows(tx, userId, rowToTransaction);
+        // Rows split before commit: the saved row (or the entry it confirmed) becomes the
+        // hidden original, and its parts the ledger (draft-split.ts).
+        for (const item of verified) {
+          const rows = await tx.importDraftRow.findMany({
+            where: { draftId: item.draftId, selected: true, draft: { userId, mode: "main" } },
+            select: { id: true, currentPayload: true },
+            orderBy: { rowIndex: "asc" },
+          });
+          for (const row of rows) {
+            const parts = draftSplitParts(row.currentPayload);
+            if (!parts) continue;
+            const transactionId = rowToTransaction.get(row.id);
+            if (!transactionId) throw new Error("Missing transaction for a split row");
+            try {
+              await SplitService.split(userId, transactionId, parts, { markReviewed: true });
+            } catch (error) {
+              if (error instanceof SplitError) throw Object.assign(new Error(error.message), { status: error.status });
+              throw error;
+            }
+          }
+        }
         return results;
       });
     } catch (error) {

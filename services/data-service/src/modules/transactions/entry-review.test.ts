@@ -286,6 +286,8 @@ describe("review inputs", () => {
     assert.deepEqual(parsed.reasons, ["new_account", "possible_duplicate"]);
     assert.deepEqual(parsed.entrySource, ["statement"]);
     assert.equal(ReviewQueueQuerySchema.safeParse({ reasons: "bogus" }).success, false);
+    assert.equal(ReviewQueueQuerySchema.parse({ group: "quick_check" }).group, "quick_check");
+    assert.equal(ReviewQueueQuerySchema.safeParse({ group: "later" }).success, false);
     assert.equal(ReviewQueueQuerySchema.safeParse({ userId: "x" }).success, false);
   });
 
@@ -315,6 +317,7 @@ describe("review inputs", () => {
 
   it("parses the list filter", () => {
     assert.deepEqual(parseReviewFilter({ reviewStatus: "to_review" }), { reviewStatus: "to_review" });
+    assert.deepEqual(parseReviewFilter({ reviewStatus: "all" }), { reviewStatus: "all" });
     assert.deepEqual(parseReviewFilter({ reviewStatus: "nope" }), {});
     assert.deepEqual(parseReviewFilter({}), {});
   });

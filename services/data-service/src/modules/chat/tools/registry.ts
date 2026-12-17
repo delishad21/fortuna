@@ -1,3 +1,4 @@
+import { ledgerScoped } from "../../../lib/ledger-scope";
 import {
   executeTripTool,
   tripProposalKinds,
@@ -97,9 +98,11 @@ function proposalResult(proposal: {
   };
 }
 export function createToolRegistry(
-  db: PrismaClient,
+  client: PrismaClient,
   options: { mail?: MailConnectionService } = {},
 ) {
+  // Split parents stay out of every read the tools make (lib/ledger-scope.ts).
+  const db = ledgerScoped(client);
   const mail = options.mail || new MailConnectionService(db);
   const read = new ReadTools(db);
   const components = new ComponentTools(db, read);

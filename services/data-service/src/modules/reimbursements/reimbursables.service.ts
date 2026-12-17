@@ -9,7 +9,9 @@ import { linksTouching, replaceLinks, runInTransaction, type Db } from "./links.
 import {
   type Allocation,
   type MatchOrder,
+  cleanOwedBy,
   matchAllocation,
+  owedByKey,
   namedItems,
   owedAmount,
   owedFromAnswer,
@@ -63,6 +65,8 @@ const rowView = (row: Row) => ({
   description: row.description,
   label: row.label,
   category: row.category ? { id: row.category.id, name: row.category.name, color: row.category.color, icon: row.category.icon ?? null } : null,
+  /** The merchant logo or receipt, shown in place of the category icon. */
+  imageId: row.imageId,
   currency: row.currency,
   accountIdentifier: row.accountIdentifier,
   accountId: row.accountId,
@@ -159,10 +163,17 @@ export async function overview(userId: string, query: OverviewQuery = {}) {
   const owed = lists.owed
     .map((line) => {
       const row = byId.get(line.id) as Row;
-      return { ...rowView(row), amountOut: money(toNumber(row.amountOut)), note: row.reimbursableNote, ...line, links: linkedTo(row.id, "expense") };
+      return {
+        ...rowView(row),
+        amountOut: money(toNumber(row.amountOut)),
+        note: row.reimbursableNote,
+        owedBy: row.reimbursableOwedBy,
+        ...line,
+        links: linkedTo(row.id, "expense"),
+      };
     })
     .reverse();
-  const openItems = owed.map((item) => ({ id: item.id, date: item.date, outstanding: item.outstanding, note: item.note }));
+  const openItems = owed.map((item) => ({ id: item.id, date: item.date, outstanding: item.outstanding, note: item.note, owedBy: item.owedBy }));
   const owedById = new Map(owed.map((item) => [item.id, item]));
   const unused = lists.unused
     .map((line) => {
@@ -184,13 +195,33 @@ export async function overview(userId: string, query: OverviewQuery = {}) {
     totals: lists.totals,
     owed,
     unused,
+    waiting: await waitingOwed(userId),
     ...(query.resolved === false ? {} : { resolved: await resolvedRows(userId) }),
   };
 }
 
+/**
+ * What entries waiting for review would add to Owed to you: they are outside
+ * the ledger until reviewed (lib/ledger-scope.ts), so the lists leave them out
+ * and this says how much is waiting.
+ */
+async function waitingOwed(userId: string) {
+  const rows = await prisma.transaction.findMany({
+    where: { userId, reviewStatus: "to_review", reimbursable: true, reimbursementResolvedAt: null },
+    select: { id: true, reimbursableAmount: true },
+  });
+  if (!rows.length) return { count: 0, owed: 0 };
+  const lists = reimbursementLists({
+    reimbursables: rows.map((row) => ({ id: row.id, owed: toNumber(row.reimbursableAmount), resolved: false })),
+    reimbursements: [],
+    links: await savedLinks(userId, rows.map((row) => row.id)),
+  });
+  return { count: lists.owed.length, owed: lists.totals.owed };
+}
+
 function suggestionView(
   allocation: Allocation & { named: boolean },
-  items: Map<string, { date: string; description: string; label: string | null; owed: number; outstanding: number }>,
+  items: Map<string, { date: string; description: string; label: string | null; owed: number; outstanding: number; owedBy: string | null }>,
 ) {
   return {
     match: allocation.match,
@@ -202,6 +233,7 @@ function suggestionView(
         date: item?.date ?? "",
         description: item?.description ?? "",
         label: item?.label ?? null,
+        owedBy: item?.owedBy ?? null,
         owed: item?.owed ?? 0,
         outstanding: item?.outstanding ?? 0,
         amount: link.amount,
@@ -245,6 +277,7 @@ async function resolvedRows(userId: string) {
     kind: row.reimbursable ? ("owed" as const) : row.reimbursementResolvedAt ? ("unused" as const) : ("rest" as const),
     amount: money(toNumber(row.reimbursable ? row.reimbursableAmount : row.amountIn)),
     note: row.reimbursableNote,
+    owedBy: row.reimbursableOwedBy,
     outstanding: left.get(row.id) ?? 0,
     restCategory: row.reimbursementRemainderCategory
       ? { id: row.reimbursementRemainderCategory.id, name: row.reimbursementRemainderCategory.name, color: row.reimbursementRemainderCategory.color }
@@ -333,9 +366,17 @@ async function rowsFor(userId: string, input: { ids?: string[]; search?: SearchI
 }
 
 const flagValue = (row: Row) =>
-  row.reimbursable ? { amount: money(toNumber(row.reimbursableAmount)), note: row.reimbursableNote, resolvedAt: row.reimbursementResolvedAt } : null;
+  row.reimbursable
+    ? { amount: money(toNumber(row.reimbursableAmount)), note: row.reimbursableNote, owedBy: row.reimbursableOwedBy, resolvedAt: row.reimbursementResolvedAt }
+    : null;
 
-async function writeFlag(userId: string, row: Row, value: { amount: number; note?: string | null } | null, actor: EntryActor, toolName: string) {
+async function writeFlag(
+  userId: string,
+  row: Row,
+  value: { amount?: number; note?: string | null; owedBy?: string | null } | null,
+  actor: EntryActor,
+  toolName: string,
+) {
   // Set by the user: a message sent again leaves the entry alone (resend-guard.ts).
   const edited = isPerson(actor) ? { metadata: withUserEdits(row.metadata, ["reimbursable"]) as Prisma.InputJsonValue } : {};
   const saved = await prisma.transaction.update({
@@ -343,8 +384,9 @@ async function writeFlag(userId: string, row: Row, value: { amount: number; note
     data: value
       ? {
           reimbursable: true,
-          reimbursableAmount: value.amount,
+          ...(value.amount !== undefined ? { reimbursableAmount: value.amount } : {}),
           ...(value.note !== undefined ? { reimbursableNote: value.note?.trim() || null } : {}),
+          ...(value.owedBy !== undefined ? { reimbursableOwedBy: value.owedBy } : {}),
           ...edited,
         }
       : { reimbursable: false, ...edited },
@@ -359,8 +401,10 @@ export type SetInput = {
   search?: SearchInput;
   /** What is owed back; the whole amount out when left out (or null). */
   amount?: number | null;
-  /** Free text, e.g. who owes it. Left as it is when not given. */
+  /** Free text about it. Left as it is when not given. */
   note?: string | null;
+  /** Who owes it, by name (optional). Left as it is when not given; null or "" clears it. */
+  owedBy?: string | null;
   /** Only list what would change. */
   preview?: boolean;
 };
@@ -374,6 +418,7 @@ export type SetInput = {
  */
 export async function setReimbursable(userId: string, input: SetInput, actor: EntryActor) {
   const rows = await rowsFor(userId, input);
+  const owedBy = await spelledAsBefore(userId, cleanOwedBy(input.owedBy));
   const skipped: Array<{ id: string; date: string; description: string; reason: string }> = [];
   const planned: Array<{ row: Row; amount: number }> = [];
   for (const row of rows) {
@@ -398,6 +443,7 @@ export async function setReimbursable(userId: string, input: SetInput, actor: En
         label: row.label,
         amountOut: money(toNumber(row.amountOut)),
         owed: amount,
+        ...(owedBy !== undefined ? { owedBy } : {}),
         alreadyReimbursable: row.reimbursable,
       })),
       owed: money(planned.reduce((sum, item) => sum + item.amount, 0)),
@@ -407,7 +453,7 @@ export async function setReimbursable(userId: string, input: SetInput, actor: En
   return runInTransaction(async () => {
     const saved = [];
     for (const item of planned)
-      saved.push(await writeFlag(userId, item.row, { amount: item.amount, note: input.note }, actor, "set_reimbursable"));
+      saved.push(await writeFlag(userId, item.row, { amount: item.amount, note: input.note, owedBy }, actor, "set_reimbursable"));
     return {
       transactions: saved.map((row) => withReimbursable(publicEntry(row), row)),
       owed: money(saved.reduce((sum, row) => sum + toNumber(row.reimbursableAmount), 0)),
@@ -426,11 +472,69 @@ export async function clearReimbursable(userId: string, ids: string[], actor: En
   });
 }
 
+// ---------------------------------------------------------------- who owes it
+
+/**
+ * The spelling already in use for a name (names match without regard to case
+ * or spacing), so "madeline" joins "Madeline"; the name as given when new.
+ */
+async function spelledAsBefore<T extends string | null | undefined>(userId: string, name: T): Promise<T> {
+  if (!name) return name;
+  const used = await prisma.$queryRaw<Array<{ name: string }>>`
+    SELECT "reimbursable_owed_by" AS "name"
+    FROM "transactions"
+    WHERE "user_id" = ${userId}
+      AND lower(regexp_replace(btrim("reimbursable_owed_by"), '[[:space:]]+', ' ', 'g')) = ${owedByKey(name)}
+    ORDER BY "updated_at" DESC
+    LIMIT 1`;
+  return (used[0]?.name ?? name) as T;
+}
+
+/**
+ * The names already used for who owes what, most recently used first, with
+ * how many items each is on (open or not), for suggestions.
+ */
+export async function owedByNames(userId: string, limit = 50) {
+  const rows = await prisma.$queryRaw<Array<{ name: string; items: number; open: number; lastUsed: Date }>>`
+    SELECT
+      (array_agg("reimbursable_owed_by" ORDER BY "updated_at" DESC))[1] AS "name",
+      count(*)::int AS "items",
+      count(*) FILTER (WHERE "reimbursement_resolved_at" IS NULL)::int AS "open",
+      max("updated_at") AS "lastUsed"
+    FROM "transactions"
+    WHERE "user_id" = ${userId} AND "reimbursable" AND "reimbursable_owed_by" IS NOT NULL
+    GROUP BY lower(regexp_replace(btrim("reimbursable_owed_by"), '[[:space:]]+', ' ', 'g'))
+    ORDER BY max("updated_at") DESC, count(*) DESC
+    LIMIT ${limit}`;
+  return { names: rows.map((row) => ({ name: row.name, items: row.items, open: row.open, lastUsed: row.lastUsed.toISOString() })) };
+}
+
+/**
+ * Sets (or with null, clears) who owes these reimbursable expenses, leaving
+ * what is owed and the note as they are. Rows that aren't reimbursable are
+ * skipped and listed.
+ */
+export async function setOwedBy(userId: string, input: { ids: string[]; owedBy: string | null }, actor: EntryActor) {
+  const rows = await rowsFor(userId, { ids: input.ids });
+  const owedBy = await spelledAsBefore(userId, cleanOwedBy(input.owedBy) ?? null);
+  const skipped = rows
+    .filter((row) => !row.reimbursable)
+    .map((row) => ({ id: row.id, date: dayKey(row.date), description: row.label || row.description, reason: "Not reimbursable" }));
+  const planned = rows.filter((row) => row.reimbursable);
+  if (!planned.length) throw new EntryError(400, "None of these is reimbursable", { skipped });
+  return runInTransaction(async () => {
+    const saved = [];
+    for (const row of planned)
+      saved.push(row.reimbursableOwedBy === owedBy ? row : await writeFlag(userId, row, { owedBy }, actor, "set_reimbursable_owed_by"));
+    return { owedBy, transactions: saved.map((row) => withReimbursable(publicEntry(row), row)), skipped };
+  });
+}
+
 /**
  * Applies the answer to a reimbursable question on an entry, like
  * set_reimbursable: what is owed comes from the chosen option (Full, Half, an
- * amount; "Not shared" clears the flag) and the note from the question's
- * context.person or context.note, when it names one.
+ * amount; "Not shared" clears the flag), who owes it from the question's
+ * context.person (or context.owedBy) and the note from context.note.
  */
 export async function answerReimbursable(
   userId: string,
@@ -450,10 +554,17 @@ export async function answerReimbursable(
     if (row.reimbursable) await clearReimbursable(userId, [transactionId], actor);
     return { applied: true, cleared: true };
   }
-  const named = [question.context?.note, question.context?.person].find((value) => typeof value === "string" && value.trim()) as string | undefined;
-  const result = await setReimbursable(userId, { ids: [transactionId], amount: owed, ...(named ? { note: named.trim() } : {}) }, actor);
+  const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+  const person = text(question.context?.person) ?? text(question.context?.owedBy);
+  const note = text(question.context?.note);
+  const result = await setReimbursable(
+    userId,
+    { ids: [transactionId], amount: owed, ...(note ? { note } : {}), ...(person ? { owedBy: person } : {}) },
+    actor,
+  );
   if (!("transactions" in result)) throw new Error("unreachable: setReimbursable previewed");
-  return { applied: true, owed: result.owed, note: result.transactions[0].reimbursable?.note ?? null };
+  const flag = result.transactions[0].reimbursable;
+  return { applied: true, owed: result.owed, note: flag?.note ?? null, owedBy: flag?.owedBy ?? null };
 }
 
 const withReimbursable = <T extends object>(entry: T, row: Row) => ({
@@ -483,6 +594,7 @@ type ProposalLink = {
   description: string;
   label: string | null;
   note: string | null;
+  owedBy: string | null;
   owed: number;
   outstanding: number;
   amount: number;
@@ -507,7 +619,16 @@ export type RepaymentProposal = {
   marksReimbursement: boolean;
 };
 
-type OpenOwed = { id: string; date: string; outstanding: number; owed: number; note: string | null; description: string; label: string | null };
+type OpenOwed = {
+  id: string;
+  date: string;
+  outstanding: number;
+  owed: number;
+  note: string | null;
+  owedBy: string | null;
+  description: string;
+  label: string | null;
+};
 
 /**
  * Reimbursables still owed something (not resolved), oldest first, with what
@@ -517,7 +638,7 @@ type OpenOwed = { id: string; date: string; outstanding: number; owed: number; n
 async function openOwedItems(userId: string, alsoIds: string[] = []) {
   const openRows = await prisma.transaction.findMany({
     where: { userId, reimbursable: true, reimbursementResolvedAt: null },
-    select: { id: true, date: true, description: true, label: true, reimbursableAmount: true, reimbursableNote: true },
+    select: { id: true, date: true, description: true, label: true, reimbursableAmount: true, reimbursableNote: true, reimbursableOwedBy: true },
     orderBy: [{ date: "asc" }, { id: "asc" }],
   });
   const links = await savedLinks(userId, [...openRows.map((row) => row.id), ...alsoIds]);
@@ -535,6 +656,7 @@ async function openOwedItems(userId: string, alsoIds: string[] = []) {
       outstanding: line.outstanding,
       owed: line.owed,
       note: row.reimbursableNote,
+      owedBy: row.reimbursableOwedBy,
       description: row.description,
       label: row.label,
     };
@@ -555,6 +677,7 @@ function proposalLinks(allocation: Allocation, open: OpenOwed[]): ProposalLink[]
       description: item.description,
       label: item.label,
       note: item.note,
+      owedBy: item.owedBy,
       owed: item.owed,
       outstanding: item.outstanding,
       amount: link.amount,
@@ -651,7 +774,7 @@ export type MatchQuery = {
   order?: MatchOrder;
   dateFrom?: string;
   dateTo?: string;
-  /** named: only items whose note names the payer (the default when any do); all: every open item. */
+  /** named: only items whose note or Owed by names the payer (the default when any do); all: every open item. */
   scope?: "named" | "all";
 };
 
@@ -690,6 +813,7 @@ export async function matchRepayment(userId: string, query: MatchQuery) {
       description: item.description,
       label: item.label,
       note: item.note,
+      owedBy: item.owedBy,
       owed: item.owed,
       outstanding: item.outstanding,
       named: namedIds.has(item.id),

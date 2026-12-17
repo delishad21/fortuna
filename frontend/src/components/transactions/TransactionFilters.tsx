@@ -1,529 +1,198 @@
 "use client";
+import { useToday } from "@/components/providers/TimeZoneProvider";
+
+/**
+ * The top of the Transactions page: search, a quick month, the Filters
+ * button (with how many are on), a removable chip for every active filter,
+ * and a line that sums up the filtered list. The full set of filters is in
+ * the side panel (TransactionFilterPanel).
+ */
+
+import Link from "next/link";
+import { ArrowRight, Search, SlidersHorizontal, X } from "lucide-react";
 import { REVIEW } from "@/lib/glossary";
-import { accountDisplay } from "@/lib/accounts";
-
-import { useEffect, useRef, useState } from "react";
-import { Filter, X, ChevronDown } from "lucide-react";
+import { monthOptions } from "@/lib/months";
+import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Select";
-import { NumberInput } from "@/components/ui/NumberInput";
-import { SearchBar } from "@/components/ui/SearchBar";
-import { Button } from "@/components/ui/Button";
-import { DatePicker } from "@/components/ui/DatePicker";
-import { monthOfRange, monthOptions, monthRange } from "@/lib/months";
+import { CountBadge } from "@/components/transactions/TransactionFilterPanel";
 import {
-  ENTRY_SOURCES,
-  ENTRY_SOURCE_LABELS,
-  RECONCILED_FILTER_OPTIONS,
-  type ReconciledFilter,
-  type ReviewFilter,
-} from "@/lib/entrySource";
+  summaryParts,
+  txFilterChips,
+  txFilterCount,
+  type TxFilterLookups,
+  type TxFilters,
+  type TxSummary,
+} from "@/lib/transactionFilters";
+import { cn } from "@/lib/utils";
 
-interface Category {
-  id: string;
-  name: string;
-  color: string;
-}
-
-interface FilterValues {
-  search: string;
-  categoryIds: string[];
-  month: string;
-  year: string;
-  accountIdentifier: string;
-  dateFrom: string;
-  dateTo: string;
-  amountMin: string;
-  amountMax: string;
-  transactionType: "all" | "income" | "expense";
-  dateOrder: "desc" | "asc";
-  entrySource: string;
-  reconciled: ReconciledFilter;
-  reviewStatus: ReviewFilter;
-}
-
-interface TransactionFiltersProps {
-  categories: Category[];
-  accountNumbers: {
-    accountIdentifier: string;
-    label?: string | null;
-    color: string;
-  }[];
-  availableYears: number[];
-  onFilterChange: (filters: FilterValues) => void;
-  initialFilters?: Partial<FilterValues>;
-}
+const muted = "text-dark-5 dark:text-dark-6";
 
 export function TransactionFilters({
-  categories,
-  accountNumbers,
+  filters,
+  onChange,
+  onClear,
+  onOpenPanel,
+  panelOpen,
+  lookups,
   availableYears,
-  onFilterChange,
-  initialFilters = {},
-}: TransactionFiltersProps) {
-  const normalizedCategories = categories.some(
-    (category) => category.name === "Uncategorized",
-  )
-    ? categories
-    : [
-        ...categories,
-        {
-          id: "__uncategorized__",
-          name: "Uncategorized",
-          color: "var(--color-gray-5)",
-        },
-      ];
-  const filteredCategories = normalizedCategories;
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const categoryDropdownRef = useRef<HTMLDivElement>(null);
-  const advancedRef = useRef<HTMLDivElement>(null);
-  const [isCategoryOpen, setIsCategoryOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterValues>({
-    search: initialFilters.search || "",
-    categoryIds: initialFilters.categoryIds || [],
-    month: initialFilters.month || "",
-    year: initialFilters.year || "",
-    accountIdentifier: initialFilters.accountIdentifier || "",
-    dateFrom: initialFilters.dateFrom || "",
-    dateTo: initialFilters.dateTo || "",
-    amountMin: initialFilters.amountMin || "",
-    amountMax: initialFilters.amountMax || "",
-    transactionType: initialFilters.transactionType || "all",
-    dateOrder: initialFilters.dateOrder || "desc",
-    entrySource: initialFilters.entrySource || "",
-    reconciled: initialFilters.reconciled || "all",
-    reviewStatus: initialFilters.reviewStatus || "all",
-  });
-
-  const updateFilter = <K extends keyof FilterValues>(
-    key: K,
-    value: FilterValues[K],
-  ) => {
-    let nextFilters: FilterValues = { ...filters, [key]: value };
-
-    // Picking dates by hand replaces the chosen month.
-    if (key === "dateFrom" || key === "dateTo") {
-      nextFilters = { ...nextFilters, month: "", year: "" };
-    }
-
-    setFilters(nextFilters);
-    onFilterChange(nextFilters);
-  };
-
-  // "YYYY-MM" or "" (all time); older month/year filters still load.
-  const selectedMonth =
-    filters.month && filters.year
-      ? `${filters.year}-${filters.month}`
-      : monthOfRange(filters.dateFrom, filters.dateTo);
-  const monthSelectOptions = monthOptions(availableYears);
-  if (
-    selectedMonth &&
-    !monthSelectOptions.some((option) => option.value === selectedMonth)
-  ) {
-    monthSelectOptions.push(
-      ...monthOptions([Number(selectedMonth.slice(0, 4))]).filter(
-        (option) => option.value === selectedMonth,
-      ),
-    );
+  summary,
+  waitingForReview,
+}: {
+  filters: TxFilters;
+  onChange: (patch: Partial<TxFilters>) => void;
+  onClear: () => void;
+  onOpenPanel: () => void;
+  panelOpen: boolean;
+  lookups: TxFilterLookups;
+  availableYears: number[];
+  summary: TxSummary | null;
+  /** Entries in To review, outside the default list. */
+  waitingForReview: number;
+}) {
+  const today = useToday();
+  const chips = txFilterChips(filters, lookups);
+  const count = txFilterCount(filters);
+  const custom = !filters.month && Boolean(filters.from || filters.to);
+  const months = monthOptions(availableYears, today);
+  if (filters.month && !months.some((option) => option.value === filters.month)) {
+    months.push(...monthOptions([Number(filters.month.slice(0, 4))], today).filter((option) => option.value === filters.month));
   }
-
-  const selectMonth = (value: string) => {
-    const nextFilters: FilterValues = value
-      ? {
-          ...filters,
-          year: value.slice(0, 4),
-          month: value.slice(5, 7),
-          ...monthRange(value),
-        }
-      : { ...filters, month: "", year: "", dateFrom: "", dateTo: "" };
-    setFilters(nextFilters);
-    onFilterChange(nextFilters);
-  };
-
-  const clearFilters = () => {
-    const clearedFilters: FilterValues = {
-      search: "",
-      categoryIds: [],
-      month: "",
-      year: "",
-      accountIdentifier: "",
-      dateFrom: "",
-      dateTo: "",
-      amountMin: "",
-      amountMax: "",
-      transactionType: "all",
-      dateOrder: "desc",
-      entrySource: "",
-      reconciled: "all",
-      reviewStatus: "all",
-    };
-    setFilters(clearedFilters);
-    onFilterChange(clearedFilters);
-  };
-
-  const hasActiveFilters =
-    filters.search ||
-    filters.categoryIds.length > 0 ||
-    filters.month ||
-    filters.year ||
-    filters.accountIdentifier ||
-    filters.dateFrom ||
-    filters.dateTo ||
-    filters.amountMin ||
-    filters.amountMax ||
-    filters.transactionType !== "all" ||
-    filters.dateOrder !== "desc" ||
-    filters.entrySource ||
-    filters.reconciled !== "all" ||
-    filters.reviewStatus !== "all";
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        categoryDropdownRef.current &&
-        !categoryDropdownRef.current.contains(event.target as Node)
-      ) {
-        setIsCategoryOpen(false);
-      }
-      if (
-        advancedRef.current &&
-        !advancedRef.current.contains(event.target as Node)
-      ) {
-        setShowAdvanced(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+  const showWaiting = filters.review === "reviewed" && waitingForReview > 0;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-70">
-          <label className="label-caps text-dark-5 dark:text-dark-6">
-            Search
-          </label>
-          <SearchBar
-            value={filters.search}
-            onChange={(value) => updateFilter("search", value)}
-            placeholder="Search transactions..."
-            className="w-full mt-1"
-            inputClassName="w-full bg-white dark:bg-dark-3"
+    <Card className="flex flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-0 basis-full sm:basis-auto sm:flex-1">
+          <Search className={cn("pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2", muted)} aria-hidden />
+          <input
+            type="search"
+            value={filters.q}
+            onChange={(event) => onChange({ q: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && filters.q) {
+                event.preventDefault();
+                onChange({ q: "" });
+              }
+            }}
+            placeholder="Search merchant, label or amount"
+            aria-label="Search transactions"
+            className="h-11 w-full rounded-lg border border-stroke bg-white pl-10 pr-9 text-sm text-dark outline-none transition-colors placeholder:text-dark-5 focus:border-primary focus:ring-1 focus:ring-primary dark:border-dark-3 dark:bg-dark-2 dark:text-white dark:placeholder:text-dark-6 [&::-webkit-search-cancel-button]:hidden"
           />
-        </div>
-
-        <div className="w-65 relative">
-          <label className="label-caps text-dark-5 dark:text-dark-6">
-            Category
-          </label>
-          <div ref={categoryDropdownRef}>
+          {filters.q ? (
             <button
               type="button"
-              onClick={() => setIsCategoryOpen((prev) => !prev)}
-              className="mt-1 w-full h-11 px-4 text-sm flex items-center gap-2 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3 text-dark dark:text-white hover:border-primary focus:ring-2 focus:ring-primary transition-colors"
+              onClick={() => onChange({ q: "" })}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3"
             >
-              {filters.categoryIds.length > 0 ? (
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <div className="flex -space-x-1">
-                    {filters.categoryIds.slice(0, 3).map((id) => {
-                      const cat = filteredCategories.find((c) => c.id === id);
-                      if (!cat) return null;
-                      return (
-                        <span
-                          key={id}
-                          className="w-2.5 h-2.5 rounded-full border border-white dark:border-dark-3"
-                          style={{ backgroundColor: cat.color }}
-                        />
-                      );
-                    })}
-                  </div>
-                  <span className="truncate">
-                    {filters.categoryIds.length} selected
-                  </span>
-                </div>
-              ) : (
-                <span className="flex-1 text-left text-dark-5 dark:text-dark-6">
-                  All categories
-                </span>
-              )}
-              <ChevronDown className="h-4 w-4 text-dark-5 dark:text-dark-6" />
+              <X className="size-3.5" />
             </button>
-
-            {isCategoryOpen && (
-              <div className="absolute z-20 mt-2 w-full rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 shadow-dropdown py-2 max-h-60 overflow-auto">
-                <button
-                  type="button"
-                  onClick={() => updateFilter("categoryIds", [])}
-                  className="w-full px-4 py-2 text-sm text-left hover:bg-gray-2 dark:hover:bg-dark-3 transition-colors text-dark dark:text-white"
-                >
-                  All categories
-                </button>
-                    {filteredCategories.map((category) => {
-                      const isChecked = filters.categoryIds.includes(category.id);
-                      return (
-                    <button
-                      key={category.id}
-                      type="button"
-                      onClick={() => {
-                        const next = isChecked
-                          ? filters.categoryIds.filter(
-                              (id) => id !== category.id,
-                            )
-                          : [...filters.categoryIds, category.id];
-                        updateFilter("categoryIds", next);
-                      }}
-                      className="w-full px-4 py-2 text-sm text-left hover:bg-gray-2 dark:hover:bg-dark-3 transition-colors flex items-center gap-2"
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: category.color }}
-                      />
-                      <span className="flex-1 text-dark dark:text-white">
-                        {category.name}
-                      </span>
-                      {isChecked && (
-                        <span className="text-xs text-primary font-semibold">
-                          ✓
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          ) : null}
         </div>
-
-        <div className="w-56">
-          <label className="label-caps text-dark-5 dark:text-dark-6">
-            Month
-          </label>
+        <div className="min-w-0 flex-1 sm:w-48 sm:flex-none">
           <Select
-            value={selectedMonth}
-            onChange={selectMonth}
-            options={[{ value: "", label: "All time" }, ...monthSelectOptions]}
-            className="mt-1 w-full"
-            buttonClassName="w-full"
+            value={custom ? "custom" : filters.month}
+            options={[
+              { value: "", label: "All time" },
+              ...(custom ? [{ value: "custom", label: "Custom range" }] : []),
+              ...months,
+            ]}
+            onChange={(month) => {
+              if (month !== "custom") onChange({ month, from: "", to: "" });
+            }}
+            buttonClassName="w-full min-w-0"
           />
         </div>
-
-        <div className="ml-auto relative" ref={advancedRef}>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-            leftIcon={<Filter className="w-4 h-4" />}
-            rightIcon={
-              hasActiveFilters ? (
-                <span className="px-1.5 py-0.5 bg-white/20 text-white text-xs rounded-full">
-                  •
-                </span>
-              ) : undefined
-            }
-          >
-            Filters
-          </Button>
-
-          {showAdvanced && (
-            <div className="absolute right-0 z-20 mt-2 w-96 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-2 shadow-dropdown p-4">
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      Type
-                    </label>
-                    <Select
-                      value={filters.transactionType}
-                      onChange={(value) =>
-                        updateFilter(
-                          "transactionType",
-                          value as FilterValues["transactionType"],
-                        )
-                      }
-                      options={[
-                        { value: "all", label: "All Transactions" },
-                        { value: "income", label: "Income Only" },
-                        { value: "expense", label: "Expenses Only" },
-                      ]}
-                      className="mt-1 w-full"
-                      buttonClassName="w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      Date order
-                    </label>
-                    <Select
-                      value={filters.dateOrder}
-                      onChange={(value) =>
-                        updateFilter(
-                          "dateOrder",
-                          value as FilterValues["dateOrder"],
-                        )
-                      }
-                      options={[
-                        { value: "desc", label: "Newest First" },
-                        { value: "asc", label: "Oldest First" },
-                      ]}
-                      className="mt-1 w-full"
-                      buttonClassName="w-full"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      Source
-                    </label>
-                    <Select
-                      value={filters.entrySource}
-                      onChange={(value) => updateFilter("entrySource", value)}
-                      options={[
-                        { value: "", label: "All sources" },
-                        ...ENTRY_SOURCES.map((source) => ({
-                          value: source,
-                          label: ENTRY_SOURCE_LABELS[source],
-                        })),
-                      ]}
-                      className="mt-1 w-full"
-                      buttonClassName="w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      Reconciled
-                    </label>
-                    <Select
-                      value={filters.reconciled}
-                      onChange={(value) =>
-                        updateFilter("reconciled", value as ReconciledFilter)
-                      }
-                      options={RECONCILED_FILTER_OPTIONS}
-                      className="mt-1 w-full"
-                      buttonClassName="w-full"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="label-caps text-dark-5 dark:text-dark-6">
-                    Review
-                  </label>
-                  <Select
-                    value={filters.reviewStatus}
-                    onChange={(value) =>
-                      updateFilter("reviewStatus", value as ReviewFilter)
-                    }
-                    options={[
-                      { value: "all", label: REVIEW.all },
-                      { value: "to_review", label: REVIEW.toReview },
-                      { value: "reviewed", label: REVIEW.reviewed },
-                    ]}
-                    className="mt-1 w-full"
-                    buttonClassName="w-full"
-                  />
-                </div>
-
-                <div>
-                  <label className="label-caps text-dark-5 dark:text-dark-6">
-                    Account identifier
-                  </label>
-                  <Select
-                    value={filters.accountIdentifier}
-                    onChange={(value) =>
-                      updateFilter("accountIdentifier", value)
-                    }
-                    options={[
-                      { value: "", label: "All Identifiers" },
-                      ...accountNumbers.map((account) => ({
-                        value: account.accountIdentifier,
-                        label: accountDisplay(account),
-                      })),
-                    ]}
-                    className="mt-1 w-full"
-                    buttonClassName="w-full"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      From date
-                    </label>
-                    <div className="mt-1 w-full h-11 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3">
-                      <DatePicker
-                        value={filters.dateFrom}
-                        onChange={(value) => updateFilter("dateFrom", value)}
-                        className="h-full"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      To date
-                    </label>
-                    <div className="mt-1 w-full h-11 rounded-lg border border-stroke dark:border-dark-3 bg-white dark:bg-dark-3">
-                      <DatePicker
-                        value={filters.dateTo}
-                        onChange={(value) => updateFilter("dateTo", value)}
-                        className="h-full"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      Min amount
-                    </label>
-                    <NumberInput
-                      step="0.01"
-                      placeholder="0.00"
-                      value={filters.amountMin}
-                      onChange={(e) =>
-                        updateFilter("amountMin", e.target.value)
-                      }
-                      className="w-full mt-1"
-                      inputClassName="w-full bg-white dark:bg-dark-3 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="label-caps text-dark-5 dark:text-dark-6">
-                      Max amount
-                    </label>
-                    <NumberInput
-                      step="0.01"
-                      placeholder="0.00"
-                      value={filters.amountMax}
-                      onChange={(e) =>
-                        updateFilter("amountMax", e.target.value)
-                      }
-                      className="w-full mt-1"
-                      inputClassName="w-full bg-white dark:bg-dark-3 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                  </div>
-                </div>
-
-                {hasActiveFilters && (
-                  <div className="pt-3">
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      onClick={clearFilters}
-                      leftIcon={<X className="w-4 h-4" />}
-                      className="w-full"
-                    >
-                      Clear filters
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </div>
+        <button
+          type="button"
+          onClick={onOpenPanel}
+          aria-expanded={panelOpen}
+          aria-haspopup="dialog"
+          className={cn(
+            "inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors",
+            count
+              ? "border-primary bg-primary/10 text-primary dark:bg-primary/15"
+              : "border-stroke text-dark hover:border-primary hover:text-primary dark:border-dark-3 dark:text-white",
           )}
-        </div>
+        >
+          <SlidersHorizontal className="size-4" />
+          Filters
+          {count ? <CountBadge count={count} /> : null}
+        </button>
       </div>
-    </div>
+
+      {chips.length ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {chips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-stroke bg-gray-1 pl-3 pr-1 text-sm text-dark dark:border-dark-3 dark:bg-dark-2 dark:text-white"
+            >
+              {chip.color ? (
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: chip.color }} />
+              ) : null}
+              <span className="truncate">{chip.label}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${chip.label}`}
+                onClick={() => onChange(chip.without)}
+                className="flex size-6 shrink-0 items-center justify-center rounded-full text-dark-5 transition-colors hover:bg-gray-3 hover:text-dark dark:text-dark-6 dark:hover:bg-dark-3 dark:hover:text-white"
+              >
+                <X className="size-3.5" />
+              </button>
+            </span>
+          ))}
+          <button type="button" onClick={onClear} className="ml-1 text-sm font-medium text-primary hover:underline">
+            Clear all
+          </button>
+        </div>
+      ) : null}
+
+      {summary || showWaiting ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-stroke pt-3 text-sm dark:border-dark-3">
+          {summary ? (
+            <p className={cn("flex flex-wrap items-center gap-x-2", muted)} title="Internal transfers are left out of the money in and out. Your spending also leaves out what others owe you back, as on the dashboard.">
+              {summaryParts(summary).map((part, index) => (
+                <span key={part} className="inline-flex items-center gap-2">
+                  {index ? <span aria-hidden>·</span> : null}
+                  <span className={index === 0 ? "font-medium text-dark dark:text-white" : undefined}>
+                    <SummaryPart text={part} />
+                  </span>
+                </span>
+              ))}
+            </p>
+          ) : (
+            <span />
+          )}
+          {showWaiting ? (
+            <Link href="/review" className="group inline-flex items-center gap-2">
+              <span className="size-1.5 shrink-0 rounded-full bg-yellow-dark" aria-hidden />
+              <span className={muted}>
+                <span className="figure font-semibold text-dark dark:text-white">{waitingForReview}</span> {REVIEW.waiting}
+              </span>
+              <span className={muted} aria-hidden>
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 font-medium text-primary group-hover:underline">
+                Review <ArrowRight className="size-3.5" />
+              </span>
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+/** "$594.29 out": the figure in the figure font. */
+function SummaryPart({ text }: { text: string }) {
+  const space = text.indexOf(" ");
+  const figure = text.slice(0, space);
+  const rest = text.slice(space);
+  return (
+    <>
+      <span className="figure font-semibold text-dark dark:text-white">{figure}</span>
+      {rest}
+    </>
   );
 }

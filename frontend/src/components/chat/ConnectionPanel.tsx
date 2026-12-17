@@ -1,4 +1,6 @@
 "use client";
+import { formatTimeIn } from "@/lib/timezone";
+import { useTimeZone } from "@/components/providers/TimeZoneProvider";
 import { RULES } from "@/lib/glossary";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -153,6 +155,7 @@ function ModelSetting({
   );
 }
 export function ConnectionPanel() {
+  const zone = useTimeZone();
   const [connections, setConnections] = useState<Connection[]>([]),
     [key, setKey] = useState(""),
     [login, setLogin] = useState<DeviceLogin | null>(null),
@@ -367,7 +370,7 @@ export function ConnectionPanel() {
                 </a>
                 <p className="text-sm">
                   {login.status} · expires{" "}
-                  {new Date(login.expiresAt).toLocaleTimeString()}
+                  {formatTimeIn(login.expiresAt, zone)}
                 </p>
               </div>
             )}

@@ -15,7 +15,9 @@ import {
   listRepaymentProposals,
   matchRepayment,
   overview,
+  owedByNames,
   resolveReimbursements,
+  setOwedBy,
   setReimbursable,
   setRemainder,
   unlinkRepayment,
@@ -24,6 +26,8 @@ import {
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dates are YYYY-MM-DD");
 const ids = z.array(z.string().min(1)).min(1).max(500);
 const note = z.string().max(500).nullable().optional();
+/** Who owes it: a name (optional); null or "" clears it. */
+export const owedBy = z.string().max(80, "Owed by is a name of at most 80 characters").nullable();
 const flag = (value: unknown) => value === true || value === "true";
 
 const SearchSchema = z
@@ -41,10 +45,13 @@ const SetSchema = z
     search: SearchSchema.optional(),
     amount: z.number().positive().nullable().optional(),
     note,
+    owedBy: owedBy.optional(),
     preview: z.boolean().optional(),
   })
   .strict()
   .refine((value) => !!value.ids?.length !== !!value.search, "Pass ids or search, not both");
+export { SetSchema };
+const OwedBySchema = z.object({ ids, owedBy }).strict();
 const LinksSchema = z.array(z.object({ transactionId: z.string().min(1), amount: z.number().positive() }).strict()).min(1).max(200);
 const ConfirmSchema = z
   .object({
@@ -74,6 +81,7 @@ const ResolveSchema = z.object({ ids, resolved: z.boolean().optional() }).strict
 /**
  * Reimbursements, under /api/agent/reimbursables: the tab's two lists (owed
  * to me, unused money in), marking expenses reimbursable (by ids or a search),
+ * who owes them (set on several at once, and the names used so far),
  * Mark resolved (and undo), and suggested links: list, full matching in an
  * order the user picks, confirm (optionally with what the rest is), dismiss
  * ("Not a repayment") and later (leave it for the tab). Reading is open to
@@ -120,6 +128,10 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
 
   router.post("/set", write, handle(async (request) =>
     setReimbursable(authenticatedUserId(request), SetSchema.parse(request.body), actor(request)),
+  ));
+  router.get("/owed-by", read, handle(async (request) => owedByNames(authenticatedUserId(request))));
+  router.post("/owed-by", write, handle(async (request) =>
+    setOwedBy(authenticatedUserId(request), OwedBySchema.parse(request.body), actor(request)),
   ));
   router.post("/clear", write, handle(async (request) =>
     clearReimbursable(authenticatedUserId(request), z.object({ ids }).strict().parse(request.body).ids, actor(request)),

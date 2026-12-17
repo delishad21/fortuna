@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { TransactionService } from "../transactions/transactions.service";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * "Mark BUS/MRT charges from linked cards as Internal?" With the add-on on,
@@ -70,7 +71,7 @@ export async function setBusMrtInternal(userId: string, internal: boolean, db: D
  */
 async function addOnFrom(userId: string, db: Db) {
   const first = await db.transaction.findFirst({
-    where: { userId, OR: [{ externalId: { startsWith: "simplygo:history:" } }, { externalId: { startsWith: "notif:sg.com.transitlink:" } }] },
+    where: { userId, ...ANY_REVIEW, OR: [{ externalId: { startsWith: "simplygo:history:" } }, { externalId: { startsWith: "notif:sg.com.transitlink:" } }] },
     orderBy: { date: "asc" },
     select: { date: true },
   });
@@ -87,6 +88,8 @@ async function pastCandidates(userId: string, db: Db) {
   const rows = await db.transaction.findMany({
     where: {
       userId,
+      // Card charges waiting for review are matched to journeys too.
+      ...ANY_REVIEW,
       accountId: { in: accounts.map((account) => account.id) },
       date: { gte: from },
       amountOut: { not: null },

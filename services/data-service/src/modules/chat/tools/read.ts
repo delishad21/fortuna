@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { ChatError } from "../contracts";
+import { ledgerRowsSql } from "../../../lib/ledger-scope";
 export const rangeFields = {
   dateFrom: z.string().datetime({ offset: true }),
   dateTo: z.string().datetime({ offset: true }),
@@ -86,7 +87,7 @@ export class ReadTools {
     SUM(CASE WHEN t.linkage->>'type'='reimbursement' THEN GREATEST(COALESCE(t.amount_in,0)-COALESCE((SELECT SUM(GREATEST((a->>'amount')::numeric,0)) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.linkage->'reimbursesAllocations')='array' THEN t.linkage->'reimbursesAllocations' ELSE '[]'::jsonb END) a),0),0) ELSE 0 END) AS unallocated,
     COUNT(*) AS count
    FROM transactions t LEFT JOIN categories c ON c.id=t.category_id AND c.user_id=t.user_id
-   WHERE t.user_id=${userId} AND t.date>=${new Date(filters.dateFrom)} AND t.date<${new Date(filters.dateTo)}
+   WHERE t.user_id=${userId} AND ${ledgerRowsSql("t")} AND t.date>=${new Date(filters.dateFrom)} AND t.date<${new Date(filters.dateTo)}
    ${filters.currency ? Prisma.sql`AND t.currency=${filters.currency}` : Prisma.empty}
    ${filters.accountIdentifier ? Prisma.sql`AND t.account_number=${filters.accountIdentifier}` : Prisma.empty}
    ${filters.categoryId ? Prisma.sql`AND t.category_id=${filters.categoryId}` : Prisma.empty}

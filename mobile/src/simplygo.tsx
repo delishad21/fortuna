@@ -15,6 +15,7 @@ import {
   type SimplyGoStatus,
 } from "../../frontend/shared/simplygo";
 import { cardDisplay, type Account } from "../../frontend/shared/accountTypes";
+import { currentTimeZone } from "./timezone";
 import { simplyGoCardsText, simplyGoNeedsSignIn, simplyGoSummary, type ConnectionAction } from "../../frontend/shared/connections";
 
 const choiceOf = (card: SimplyGoCardRow) =>
@@ -102,7 +103,7 @@ export function SimplyGoScreen() {
 
   if (!status) return <Screen><State loading={loading} error={error} reload={reload} /></Screen>;
 
-  const summary = simplyGoSummary(status);
+  const summary = simplyGoSummary(status, currentTimeZone());
   const signIn = simplyGoNeedsSignIn(status);
   const answerBusMrt = (internal: boolean) =>
     act<{ past: { from: string | null; count: number } | null }>("busmrt", "setSimplyGoBusMrt", [internal], (data) => {
@@ -354,7 +355,7 @@ export function SimplyGoScreen() {
             <KeyValue label="Signed in as" value={status.email ?? "Not signed in"} />
             <Txt muted size={13}>{status.schedule}</Txt>
             {sgRunText(status.lastRun) ? <KeyValue label="Last read" value={sgRunText(status.lastRun)} /> : null}
-            <KeyValue label="Last error" value={status.lastError ? sgWhen(status.lastError.at) : "None"} />
+            <KeyValue label="Last error" value={status.lastError ? sgWhen(status.lastError.at, currentTimeZone()) : "None"} />
             {status.lastError ? (
               <Txt size={13}>{`${status.lastError.message}${status.lastError.said ? ` SimplyGo said: ${status.lastError.said}` : ""}`}</Txt>
             ) : null}

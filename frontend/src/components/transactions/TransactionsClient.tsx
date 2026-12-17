@@ -1,10 +1,23 @@
 "use client";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EMPTY } from "@/lib/glossary";
+import Link from "next/link";
 import { accountDisplayMap } from "@/lib/accounts";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { TransactionFilters } from "@/components/transactions/TransactionFilters";
+import { TransactionFilterPanel } from "@/components/transactions/TransactionFilterPanel";
+import type { Account } from "@/lib/accountTypes";
+import {
+  EMPTY_TX_FILTERS,
+  parseTxFilters,
+  transactionsHref,
+  txFilterSearch,
+  txFiltersActive,
+  type TxFilters,
+  type TxSummary,
+} from "@/lib/transactionFilters";
+import { TRANSACTIONS_PER_PAGE, webListQuery } from "@/lib/transactionList";
 import { Pagination } from "@/components/transactions/Pagination";
 import { CalendarTransactionList } from "@/components/transactions/CalendarTransactionList";
 import {
@@ -38,13 +51,8 @@ import {
   updateTransaction,
 } from "@/app/actions/transactions";
 import { createCategory } from "@/app/actions/categories";
-import {
-  statementParam,
-  reviewStatusParam,
-  type ReconciledFilter,
-  type StatementStatus,
-  type ReviewFilter,
-} from "@/lib/entrySource";
+import { getReviewQueue } from "@/app/actions/review";
+import type { StatementStatus } from "@/lib/entrySource";
 import type { CardNetwork } from "@/lib/accountTypes";
 
 interface Transaction {
@@ -131,40 +139,43 @@ interface AccountNumber {
   color: string;
 }
 
-interface FilterValues {
-  search: string;
-  categoryIds: string[];
-  month: string;
-  year: string;
-  accountIdentifier: string;
-  dateFrom: string;
-  dateTo: string;
-  amountMin: string;
-  amountMax: string;
-  transactionType: "all" | "income" | "expense";
-  dateOrder: "desc" | "asc";
-  entrySource: string;
-  reconciled: ReconciledFilter;
-  reviewStatus: ReviewFilter;
-}
+/** Why `entry=` couldn't open its entry: the filters leave it out, or there's no such entry. */
+export type EntryNotice = "outside" | "missing";
 
 interface TransactionsClientProps {
+  /** The filters from the URL. */
+  initialFilters: TxFilters;
+  initialPage: number;
   initialTransactions: Transaction[];
   initialTotal: number;
-  initialTotalPages: number;
+  initialSummary: TxSummary | null;
+  /** Entries in To review: outside this list until reviewed. */
+  initialWaitingForReview?: number;
+  /** The entry `entry=` named, on this page: opened, scrolled to and highlighted. */
+  focusEntryId?: string | null;
+  entryNotice?: { kind: EntryNotice; id: string } | null;
   categories: Category[];
   accountNumbers: AccountNumber[];
+  /** Accounts with their cards, for the filter panel and chips. */
+  accounts: Account[];
   availableYears: number[];
 }
 
 export function TransactionsClient({
+  initialFilters,
+  initialPage,
   initialTransactions,
   initialTotal,
-  initialTotalPages,
+  initialSummary,
+  initialWaitingForReview = 0,
+  focusEntryId = null,
+  entryNotice = null,
   categories,
   accountNumbers,
+  accounts,
   availableYears,
 }: TransactionsClientProps) {
+  const [waitingForReview, setWaitingForReview] = useState(initialWaitingForReview);
   const [transactions, setTransactions] =
     useState<Transaction[]>(initialTransactions);
   const [loading, setLoading] = useState(false);
@@ -182,28 +193,19 @@ export function TransactionsClient({
     useState<Category[]>(categories);
 
   // Pagination
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(initialTotalPages);
+  const itemsPerPage = TRANSACTIONS_PER_PAGE;
+  const [currentPage, setCurrentPage] = useState(initialPage);
   const [totalItems, setTotalItems] = useState(initialTotal);
-  const itemsPerPage = 20;
+  const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
+  const [summary, setSummary] = useState<TxSummary | null>(initialSummary);
 
-  // Filters
-  const [filters, setFilters] = useState<FilterValues>({
-    search: "",
-    categoryIds: [],
-    month: "",
-    year: "",
-    accountIdentifier: "",
-    dateFrom: "",
-    dateTo: "",
-    amountMin: "",
-    amountMax: "",
-    transactionType: "all",
-    dateOrder: "desc",
-    entrySource: "",
-    reconciled: "all",
-    reviewStatus: "all",
-  });
+  // Filters: the URL holds them (see lib/transactionFilters.ts), so Back,
+  // refresh and bookmarks keep them.
+  const [filters, setFilters] = useState<TxFilters>(initialFilters);
+  const [panelOpen, setPanelOpen] = useState(false);
+  // The entry a link opened; cleared once the list changes.
+  const [focusId, setFocusId] = useState<string | null>(focusEntryId);
+  const [notice, setNotice] = useState(entryNotice);
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -274,85 +276,89 @@ export function TransactionsClient({
     });
   };
 
-  const buildFilterPayload = () => ({
-    search: filters.search || undefined,
-    categoryIds:
-      filters.categoryIds.length > 0 ? filters.categoryIds : undefined,
-    dateFrom: filters.dateFrom ? new Date(filters.dateFrom) : undefined,
-    dateTo: filters.dateTo ? new Date(filters.dateTo) : undefined,
-    minAmount: filters.amountMin ? parseFloat(filters.amountMin) : undefined,
-    maxAmount: filters.amountMax ? parseFloat(filters.amountMax) : undefined,
-    transactionType:
-      filters.transactionType !== "all" ? filters.transactionType : undefined,
-    dateOrder: filters.dateOrder,
-    accountIdentifier: filters.accountIdentifier || undefined,
-    entrySource: filters.entrySource ? [filters.entrySource] : undefined,
-    statement: statementParam(filters.reconciled),
-    reviewStatus: reviewStatusParam(filters.reviewStatus),
-  });
+  const buildFilterPayload = () => webListQuery(filters);
 
-  const fetchTransactions = async (
-    page: number,
-    currentFilters: FilterValues,
-  ) => {
+  // Only the latest request may update the list.
+  const requestRef = useRef(0);
+  const fetchTransactions = async (page: number, currentFilters: TxFilters) => {
+    const request = ++requestRef.current;
     setLoading(true);
     setError(null);
 
     try {
       const offset = (page - 1) * itemsPerPage;
       const data = await getTransactions({
-        search: currentFilters.search || undefined,
-        categoryIds:
-          currentFilters.categoryIds.length > 0
-            ? currentFilters.categoryIds
-            : undefined,
-        dateFrom: currentFilters.dateFrom
-          ? new Date(currentFilters.dateFrom)
-          : undefined,
-        dateTo: currentFilters.dateTo
-          ? new Date(currentFilters.dateTo)
-          : undefined,
-        accountIdentifier: currentFilters.accountIdentifier || undefined,
-        minAmount: currentFilters.amountMin
-          ? parseFloat(currentFilters.amountMin)
-          : undefined,
-        maxAmount: currentFilters.amountMax
-          ? parseFloat(currentFilters.amountMax)
-          : undefined,
-        transactionType:
-          currentFilters.transactionType !== "all"
-            ? currentFilters.transactionType
-            : undefined,
-        dateOrder: currentFilters.dateOrder,
-        entrySource: currentFilters.entrySource
-          ? [currentFilters.entrySource]
-          : undefined,
-        statement: statementParam(currentFilters.reconciled),
-        reviewStatus: reviewStatusParam(currentFilters.reviewStatus),
+        ...webListQuery(currentFilters),
+        includeSummary: true,
         limit: itemsPerPage,
         offset,
       });
+      if (request !== requestRef.current) return;
 
       setTransactions(data.transactions || []);
-      const total = data.total || 0;
-      setTotalItems(total);
-      setTotalPages(Math.max(1, Math.ceil(total / itemsPerPage)));
+      setSummary(data.summary ?? null);
+      // Reviewing (or putting back) changes what waits in To review.
+      getReviewQueue({ limit: 1 })
+        .then((queue) => setWaitingForReview(queue.total))
+        .catch(() => {});
+      setTotalItems(data.total || 0);
     } catch (err) {
+      if (request !== requestRef.current) return;
       console.error("Error fetching transactions:", err);
       setError(
         err instanceof Error ? err.message : "Failed to load transactions",
       );
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   };
 
-  const handleFilterChange = (newFilters: FilterValues) => {
-    setFilters(newFilters);
-    setCurrentPage(1);
-    clearSelection();
-    fetchTransactions(1, newFilters);
+  /** The URL follows the list, without a reload or a new history entry. */
+  const syncUrl = (next: TxFilters, page: number, entry: string | null) => {
+    const href = transactionsHref(next, { page, entry });
+    if (`${window.location.pathname}${window.location.search}` !== href) {
+      window.history.replaceState(window.history.state, "", href);
+    }
   };
+
+  // A change to the filters loads page 1, after a short pause so typing
+  // in the search or amount boxes doesn't send a request per key.
+  const filterKey = txFilterSearch(filters);
+  const loadedKey = useRef(filterKey);
+  useEffect(() => {
+    if (filterKey === loadedKey.current) return;
+    const timer = window.setTimeout(() => {
+      loadedKey.current = filterKey;
+      syncUrl(filters, 1, null);
+      void fetchTransactions(1, filters);
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey]);
+
+  const changeFilters = useCallback((patch: Partial<TxFilters>) => {
+    setFilters((current) => ({ ...current, ...patch }));
+    setCurrentPage(1);
+    setFocusId(null);
+    setNotice(null);
+    clearSelection();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const clearFilters = useCallback(() => changeFilters(EMPTY_TX_FILTERS), [changeFilters]);
+
+  // On arrival: the URL says what the list shows (the server may have
+  // widened the review filter for `entry=`). A page restored from the
+  // browser's cache can be older than its URL: the URL wins.
+  useEffect(() => {
+    const fromUrl = parseTxFilters(new URLSearchParams(window.location.search));
+    const entry = new URLSearchParams(window.location.search).get("entry");
+    if (!entry && txFilterSearch(fromUrl) !== txFilterSearch(initialFilters)) {
+      setFilters(fromUrl);
+      return;
+    }
+    syncUrl(initialFilters, initialPage, focusEntryId ? entry : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -368,10 +374,13 @@ export function TransactionsClient({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const listRef = useRef<HTMLDivElement>(null);
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
+    setFocusId(null);
+    syncUrl(filters, page, null);
     fetchTransactions(page, filters);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    listRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleEdit = (transaction: Transaction) => {
@@ -675,37 +684,56 @@ export function TransactionsClient({
     }
   };
 
-  const filtersActive = Boolean(
-    filters.search ||
-      filters.categoryIds.length > 0 ||
-      filters.month ||
-      filters.dateFrom ||
-      filters.dateTo ||
-      filters.accountIdentifier ||
-      filters.amountMin ||
-      filters.amountMax ||
-      filters.transactionType !== "all" ||
-      filters.entrySource ||
-      filters.reconciled !== "all" ||
-      filters.reviewStatus !== "all",
-  );
+  const filtersActive = txFiltersActive(filters);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-hidden">
       {/* Filters */}
-      <div className="shrink-0">
+      <div className="shrink-0 space-y-3">
         <TransactionFilters
-          categories={categories}
-          accountNumbers={accountNumbers}
+          filters={filters}
+          onChange={changeFilters}
+          onClear={clearFilters}
+          onOpenPanel={() => setPanelOpen(true)}
+          panelOpen={panelOpen}
+          lookups={{ accounts, categories: localCategories }}
           availableYears={availableYears}
-          onFilterChange={handleFilterChange}
-          initialFilters={filters}
+          summary={summary}
+          waitingForReview={waitingForReview}
         />
+        {notice ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-stroke px-4 py-2.5 text-sm text-dark-5 dark:border-dark-3 dark:text-dark-6">
+            <AlertCircle className="size-4 shrink-0 text-primary" aria-hidden />
+            {notice.kind === "outside" ? (
+              <>
+                That entry isn&apos;t in this list.
+                <Link href={transactionsHref({}, { entry: notice.id })} className="font-medium text-primary hover:underline">
+                  Show it
+                </Link>
+              </>
+            ) : (
+              "That entry no longer exists."
+            )}
+          </p>
+        ) : null}
       </div>
+
+      <TransactionFilterPanel
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+        filters={filters}
+        onChange={changeFilters}
+        onClear={clearFilters}
+        accounts={accounts}
+        categories={localCategories}
+        availableYears={availableYears}
+        total={totalItems}
+        loading={loading}
+      />
 
       {/* Content */}
       <div className="min-h-0 flex-1 overflow-hidden">
-        {loading ? (
+        {loading && transactions.length === 0 ? (
           <div className="flex h-full items-center justify-center py-12">
             <Loader2 className="w-8 h-8 animate-spin text-primary" />
           </div>
@@ -726,7 +754,7 @@ export function TransactionsClient({
             icon={Receipt}
             title={filtersActive ? EMPTY.transactions.filtered : EMPTY.transactions.title}
             message={filtersActive ? undefined : EMPTY.transactions.message}
-            action={filtersActive ? undefined : { label: EMPTY.staged.action, href: "/imports" }}
+            action={filtersActive ? { label: "Clear all", onClick: clearFilters } : { label: EMPTY.staged.action, href: "/imports" }}
           />
         ) : (
           <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
@@ -872,8 +900,13 @@ export function TransactionsClient({
             }
           />
 
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div
+              ref={listRef}
+              className={`min-h-0 flex-1 overflow-y-auto pr-1 transition-opacity ${loading ? "opacity-60" : ""}`}
+              aria-busy={loading}
+            >
               <CalendarTransactionList
+                focusId={focusId}
                 transactions={transactions}
                 accountColorMap={accountColorMap}
                 accountNameMap={accountNameMap}
@@ -890,6 +923,10 @@ export function TransactionsClient({
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 onMarkReviewed={handleMarkReviewed}
+                onSplitChanged={async (message) => {
+                  await fetchTransactions(currentPage, filters);
+                  setModalState({ isOpen: true, type: "success", title: "Split", message });
+                }}
                 linkedTransactionsById={Object.fromEntries(
                   transactions.map((tx) => [
                     tx.id,

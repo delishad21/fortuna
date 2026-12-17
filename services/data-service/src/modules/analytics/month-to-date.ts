@@ -2,6 +2,7 @@ import {
   AnalyticsTransaction,
   buildAccountBreakdown,
   buildCategoryBreakdown,
+  getAccountInfo,
   formatDayKey,
   getEffectiveIn,
   getEffectiveOut,
@@ -19,7 +20,10 @@ import {
  * here is a plain "YYYY-MM-DD" and "today" is the user's calendar date.
  */
 
-/** The timezone "today" is taken in; Fortuna's users are in Singapore. */
+/**
+ * The timezone "today" is taken in when the user hasn't chosen one (their
+ * own is userTimeZone in lib/user-timezone.ts): Singapore.
+ */
 export const DEFAULT_TIME_ZONE = process.env.FORTUNA_TIME_ZONE || "Asia/Singapore";
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,13 +40,13 @@ export const todayKey = (now = new Date(), timeZone = DEFAULT_TIME_ZONE) => {
   return `${get("year")}-${get("month")}-${get("day")}`;
 };
 
-/** A `today=YYYY-MM-DD` the client sent (its own calendar date), else today here. */
-export const resolveToday = (value: unknown, now = new Date()) => {
+/** A `today=YYYY-MM-DD` the client sent (its own calendar date), else today in the timezone. */
+export const resolveToday = (value: unknown, now = new Date(), timeZone = DEFAULT_TIME_ZONE) => {
   if (typeof value === "string" && DAY_PATTERN.test(value)) {
     const parsed = new Date(`${value}T00:00:00.000Z`);
     if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value) return value;
   }
-  return todayKey(now);
+  return todayKey(now, timeZone);
 };
 
 export const daysInMonth = (monthKey: string) => {
@@ -114,11 +118,70 @@ export const buildWaiting = (transactions: AnalyticsTransaction[], today: string
 
 export type Waiting = ReturnType<typeof buildWaiting>;
 
+/** What the dashboard's account cards show besides the money: the account's kind, card and next statement. */
+export type AccountFacts = {
+  /** savings | current | credit_card | other */
+  type: string;
+  /** The account's cards, oldest first. */
+  cards: Array<{ id: string; last4: string }>;
+  /** The statement closing expected next on or after today (YYYY-MM-DD), null with no statements yet. */
+  statementCloses: string | null;
+};
+
+/**
+ * One card per account with reviewed spending this month: what it spent, the
+ * same days of last month, what still waits for review on it, the card digits (the card used most this month, else its first)
+ * and when its statement closes. Largest spending first.
+ */
+export const buildAccountCards = (
+  soFar: AnalyticsTransaction[],
+  previousSoFar: AnalyticsTransaction[],
+  waitingSoFar: AnalyticsTransaction[],
+  facts: Map<string, AccountFacts> = new Map(),
+) => {
+  const spent = new Map(buildAccountBreakdown(soFar).map((item) => [item.key, item]));
+  const previous = new Map(buildAccountBreakdown(previousSoFar).map((item) => [item.key, item]));
+  const cardUse = new Map<string, number>();
+  for (const tx of [...soFar, ...waitingSoFar]) if (tx.cardId) cardUse.set(tx.cardId, (cardUse.get(tx.cardId) ?? 0) + 1);
+  return [...spent.values()]
+    .filter((info) => info.totalOut > 0)
+    .map((info) => {
+      const key = info.key;
+      const fact = facts.get(key);
+      const cards = fact?.cards ?? [];
+      const card = cards.reduce<(typeof cards)[number] | null>(
+        (best, item) => (!best || (cardUse.get(item.id) ?? 0) > (cardUse.get(best.id) ?? 0) ? item : best),
+        null,
+      );
+      const waitingRows = waitingSoFar.filter((tx) => getAccountInfo(tx).key === key);
+      return {
+        key,
+        name: info.name,
+        color: info.color,
+        spent: round(info.totalOut),
+        transactionCount: info.transactionCount,
+        /** The same days of last month (1st to today's day). */
+        previousSameDay: round(previous.get(key)?.totalOut ?? 0),
+        waiting: summarizeWaiting(waitingRows),
+        type: fact?.type ?? null,
+        last4: card?.last4 ?? null,
+        statementCloses: fact?.statementCloses ?? null,
+      };
+    })
+    .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name));
+};
+
 /**
  * Month-to-date numbers from the transactions of this month and last month
  * (already filtered to what analytics counts: reviewed entries only).
+ * `waiting` (entries still to review) and `accountFacts` only add to the
+ * account cards.
  */
-export const buildMonthToDate = (transactions: AnalyticsTransaction[], today: string) => {
+export const buildMonthToDate = (
+  transactions: AnalyticsTransaction[],
+  today: string,
+  { waiting = [], accountFacts }: { waiting?: AnalyticsTransaction[]; accountFacts?: Map<string, AccountFacts> } = {},
+) => {
   const month = today.slice(0, 7);
   const previousMonth = shiftMonthKey(month, -1);
   const dayOfMonth = Number(today.slice(8, 10));
@@ -150,16 +213,8 @@ export const buildMonthToDate = (transactions: AnalyticsTransaction[], today: st
       previousSameDay: round(previousCategories.get(item.key)?.totalOut || 0),
       previousTotal: round(previousWholeCategories.get(item.key)?.totalOut || 0),
     }));
-  // Spending per account this month, for the dashboard's account strip.
-  const accounts = buildAccountBreakdown(soFar)
-    .filter((item) => item.totalOut > 0)
-    .map((item) => ({
-      key: item.key,
-      name: item.name,
-      color: item.color,
-      spent: round(item.totalOut),
-      transactionCount: item.transactionCount,
-    }));
+  // Spending per account this month, for the dashboard's account cards.
+  const accounts = buildAccountCards(soFar, previousSoFar, between(waiting, `${month}-01`, today), accountFacts);
 
   return {
     month,

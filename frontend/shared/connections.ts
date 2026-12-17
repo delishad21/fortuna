@@ -3,6 +3,7 @@
  * the same on web and mobile. One status line, the last and next check, and
  * when something needs the user, what to do and the button that does it.
  */
+import { DEFAULT_TIME_ZONE, formatDateTimeIn } from "./timezone";
 import type { EmailReaderStatus } from "./emailReader";
 import type { SimplyGoStatus } from "./simplygo";
 
@@ -36,8 +37,9 @@ export type ConnectionSummary = {
 
 const EMAIL_EVERY_MS = 5 * 60 * 1000;
 
-export const connectionWhen = (value: string | null) =>
-  value ? new Date(value).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+/** "17 Dec, 14:05" in the user's time zone (Singapore unless given), or "never". */
+export const connectionWhen = (value: string | null, zone: string = DEFAULT_TIME_ZONE) =>
+  value ? formatDateTimeIn(value, zone, false) || "never" : "never";
 
 const EMAIL_RUN_WORDS: Array<[string, string]> = [
   ["written", "written"],
@@ -81,8 +83,8 @@ export function emailErrorProblem(error: string): ConnectionProblem {
   };
 }
 
-export function emailSummary(status: EmailReaderStatus, now = new Date()): ConnectionSummary {
-  const lastCheck = status.lastCheckAt ? connectionWhen(status.lastCheckAt) : null;
+export function emailSummary(status: EmailReaderStatus, now = new Date(), zone: string = DEFAULT_TIME_ZONE): ConnectionSummary {
+  const lastCheck = status.lastCheckAt ? connectionWhen(status.lastCheckAt, zone) : null;
   const base = { lastCheck, nextCheck: null as string | null, problem: null as ConnectionProblem | null };
   if (!status.connection.connected)
     return {
@@ -103,7 +105,7 @@ export function emailSummary(status: EmailReaderStatus, now = new Date()): Conne
     };
   const failing = status.lastError && (!status.lastSuccessAt || !status.lastErrorAt || status.lastErrorAt >= status.lastSuccessAt);
   const next = status.lastCheckAt ? new Date(Math.max(Date.parse(status.lastCheckAt) + EMAIL_EVERY_MS, now.getTime())) : null;
-  const nextCheck = status.running ? "now" : next ? `about ${connectionWhen(next.toISOString())}` : "within 5 minutes";
+  const nextCheck = status.running ? "now" : next ? `about ${connectionWhen(next.toISOString(), zone)}` : "within 5 minutes";
   if (failing) {
     const problem = emailErrorProblem(status.lastError!);
     return {
@@ -154,9 +156,9 @@ export const simplyGoNeedsSignIn = (status: SimplyGoStatus) =>
   status.state !== "otp" &&
   (!status.signedIn || status.state === "signed_out" || status.pause?.reason === "login");
 
-export function simplyGoSummary(status: SimplyGoStatus): ConnectionSummary {
-  const lastCheck = status.lastCheckAt ? connectionWhen(status.lastCheckAt) : null;
-  const nextCheck = status.running ? "now" : status.nextCheckAt ? connectionWhen(status.nextCheckAt) : null;
+export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_TIME_ZONE): ConnectionSummary {
+  const lastCheck = status.lastCheckAt ? connectionWhen(status.lastCheckAt, zone) : null;
+  const nextCheck = status.running ? "now" : status.nextCheckAt ? connectionWhen(status.nextCheckAt, zone) : null;
   const base = { lastCheck, nextCheck, problem: null as ConnectionProblem | null };
   const who = status.email ? `${status.email} · ` : "";
   if (status.state === "disabled")
@@ -187,7 +189,7 @@ export function simplyGoSummary(status: SimplyGoStatus): ConnectionSummary {
       label: "Waiting for the code",
       line: `${who}signing in`,
       problem: {
-        text: `SimplyGo emailed a one-time code to ${status.email ?? "your email"}. Enter it below${status.otp ? ` by ${connectionWhen(status.otp.until)}` : ""}.`,
+        text: `SimplyGo emailed a one-time code to ${status.email ?? "your email"}. Enter it below${status.otp ? ` by ${connectionWhen(status.otp.until, zone)}` : ""}.`,
         action: "enter_code",
         button: null,
       },
@@ -214,8 +216,8 @@ export function simplyGoSummary(status: SimplyGoStatus): ConnectionSummary {
       status.pause.reason === "otp"
         ? "SimplyGo didn't take the one-time codes. Check now signs in again and asks for a new code."
         : status.pause.reason === "changed"
-          ? `SimplyGo answered in a way Fortuna doesn't read, so nothing was used. It tries again ${connectionWhen(status.pause.until)}, or check now.`
-          : `Several checks in a row failed. It tries again ${connectionWhen(status.pause.until)}, or check now.`;
+          ? `SimplyGo answered in a way Fortuna doesn't read, so nothing was used. It tries again ${connectionWhen(status.pause.until, zone)}, or check now.`
+          : `Several checks in a row failed. It tries again ${connectionWhen(status.pause.until, zone)}, or check now.`;
     return { ...base, tone: "warn", label: "Waiting to retry", line: `${who}reading stopped for now`, problem: { text, action: "check", button: "Check now" } };
   }
   if (status.state === "backoff")

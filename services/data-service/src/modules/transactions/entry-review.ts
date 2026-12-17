@@ -45,6 +45,24 @@ export const REVIEW_REASONS = [
 ] as const;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
+/**
+ * To review's Needs you filter: an entry with any of these reasons needs a
+ * decision from the user ("needs_you"); one with only the others (the AI chose
+ * the category, no rule matched, the AI wasn't sure, its rule was undone) is a
+ * quick check of what Fortuna decided ("quick_check").
+ */
+export const NEEDS_YOU_REASONS: readonly ReviewReason[] = [
+  "question",
+  "possible_duplicate",
+  "unknown_account",
+  "new_account",
+  "sgd_amount",
+  "message_changed",
+  "instruction_pending",
+];
+export const REVIEW_GROUPS = ["needs_you", "quick_check"] as const;
+export type ReviewGroup = (typeof REVIEW_GROUPS)[number];
+
 /** Below this the assistant's decision is flagged low_confidence. */
 export const LOW_CONFIDENCE = 0.6;
 
@@ -199,10 +217,14 @@ export function reviewReasonsFor(input: {
 }
 
 /** Parses `reviewStatus` for GET /api/transactions and the bulk filters. */
+/**
+ * The list's review filter: to_review, reviewed or all. Left out, the list
+ * shows the ledger: reviewed entries only (lib/ledger-scope.ts).
+ */
 export function parseReviewFilter(query: { reviewStatus?: unknown }) {
   const value = typeof query.reviewStatus === "string" ? query.reviewStatus.trim() : "";
-  return (REVIEW_STATUSES as readonly string[]).includes(value)
-    ? { reviewStatus: value as ReviewStatus }
+  return ([...REVIEW_STATUSES, "all"] as readonly string[]).includes(value)
+    ? { reviewStatus: value as ReviewStatus | "all" }
     : {};
 }
 
@@ -230,6 +252,8 @@ export const ReviewQueueQuerySchema = z
     account: z.string().trim().min(1).max(120).optional(),
     dateFrom: Day.optional(),
     dateTo: Day.optional(),
+    /** Only the entries in one group (REVIEW_GROUPS); To review's Needs you filter. */
+    group: z.enum(REVIEW_GROUPS).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
   })

@@ -3,53 +3,69 @@ import { EXPORT, TABS, waitingForReview } from "@/lib/glossary";
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { Download, X } from "lucide-react";
+import { ArrowRight, Download, X } from "lucide-react";
+import { transactionsHref, type TxFilters } from "@/lib/transactionFilters";
 import { getAnalyticsInsights, getAnalyticsReport } from "@/app/actions/analytics";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { TransactionAvatar } from "@/components/ui/CategoryIcon";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { Select } from "@/components/ui/Select";
+import { AccountAvatar } from "@/components/settings/accounts/AccountAvatar";
 import {
-  BarList,
-  ChartTooltip,
-  barSizeFor,
-  Delta,
+  DeltaBadge,
   EmptyText,
   MonthSwitcher,
   SectionCard,
-  Segmented,
-  chartCursor,
-  chartGrid,
-  chartXAxis,
-  chartYAxis,
-  StatCard,
-  TransactionRows,
   formatCurrency,
   formatDay,
   formatMonth,
   isoDay,
   type CardSource,
 } from "@/components/analytics/parts";
-import { localToday } from "@/lib/workflow";
+import {
+  CategoryDonut,
+  FlowBars,
+  OTHER_COLOR,
+  PaceChart,
+  QuietChange,
+  RankedList,
+  SideStat,
+  SmallSegmented,
+  type DonutRow,
+  type RankedRow,
+} from "@/components/analytics/ReportParts";
+import { CategoryChanges, PaceBars } from "@/components/analytics/InsightsParts";
+import { BigSpendingsList, type BigSpending } from "@/components/analytics/BigSpendings";
+import { todayIn } from "@/lib/timezone";
+import { useTimeZone, useToday } from "@/components/providers/TimeZoneProvider";
+import {
+  OTHER_KEY,
+  REIMBURSEMENT_LEFTOVER_KEY,
+  comparisonWords,
+  otherName,
+  splitTop,
+} from "../../../shared/analyticsReport";
+import {
+  averageName,
+  changeRows,
+  insightsTitle,
+  paceBars,
+  shortMonth,
+  versus,
+  bigSpendings,
+  type CategoryChange,
+  type PaceSummary,
+} from "../../../shared/monthInsights";
+import { UNCATEGORIZED_COLOR } from "@/lib/tint";
 import { cn } from "@/lib/utils";
 import type { ReimbursableSummary } from "@/lib/reimbursables";
-import { BAR_RADIUS } from "@/lib/radius";
 
 type Transaction = CardSource & {
   merchant: string;
   merchantKey: string;
+  card?: (NonNullable<CardSource["card"]> & { imageId?: string | null }) | null;
 };
 
 /** Set while the period is still running (it contains today). */
@@ -62,7 +78,8 @@ type RunningPeriod = {
 /** Entries still waiting for review: left out of every figure on the page. */
 type Waiting = { count: number; amountOut: number; amountIn: number };
 
-type BreakdownBy = "category" | "merchant" | "account" | "card";
+/** What the ranked list beside the categories is by. */
+type RankBy = "merchant" | "account" | "card";
 
 type Totals = { totalIn: number; totalOut: number; net: number; transactionCount: number };
 
@@ -85,6 +102,8 @@ type ReportData = {
   selectedMonth: string;
   importedMonths: string[];
   currentMonth?: string | null;
+  /** The day the report was made for (the user's today). */
+  today?: string;
   controls: {
     range: string;
     metric: string;
@@ -99,7 +118,8 @@ type ReportData = {
   partial?: RunningPeriod;
   summary: Totals;
   waiting?: Waiting;
-  previousPeriod?: { start: string; end: string; sameDays?: boolean; summary: Totals };
+  /** `series` runs the whole previous period, by the same step as timeSeries. */
+  previousPeriod?: { start: string; end: string; sameDays?: boolean; summary: Totals; series?: SeriesPoint[] };
   chartSeries: SeriesPoint[];
   timeSeries?: SeriesPoint[];
   breakdown: BreakdownRow[];
@@ -114,37 +134,16 @@ type ReportData = {
   cards?: Array<{ id: string; name: string; color: string }>;
 };
 
-type RecurringPayment = {
-  key: string;
-  name: string;
-  monthsSeen: number;
-  totalOut: number;
-  averageAmount: number;
-  frequency: string;
-  stability: string;
-  lastDate?: string | null;
-};
-
 type InsightsData = {
   selectedMonth: string | null;
   importedMonths: string[];
   currentMonth?: string | null;
   partial?: RunningPeriod;
   waiting?: Waiting;
-  monthlySummary: Totals & {
-    previousMonth: string | null;
-    previousTotalOut: number | null;
-    spendingDelta: number | null;
-    threeMonthAverage: number | null;
-    threeMonthDelta: number | null;
-  };
-  recurringMerchants: RecurringPayment[];
-  merchantInsights: {
-    topMerchants: Array<{ key: string; name: string; totalOut: number; transactionCount: number }>;
-    newMerchants: Array<{ key: string; name: string; totalOut: number; transactionCount: number }>;
-  };
-  categoryChanges: Array<{ key: string; name: string; color?: string; totalOut: number; previousTotalOut: number; delta: number; percentDelta: number | null }>;
-  anomalies: Transaction[];
+  monthlySummary: Totals & PaceSummary;
+  categoryChanges: CategoryChange[];
+  /** The month's largest entries, as the Transactions list has them (older servers: missing). */
+  bigSpendings?: BigSpending[];
   hasTransactions: boolean;
 };
 
@@ -152,7 +151,6 @@ type Metric = "spending" | "income" | "inOut" | "net";
 type Interval = "month" | "day";
 type Preset = "month" | "last3" | "last12" | "ytd" | "custom";
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const metricOptions: Array<{ value: Metric; label: string }> = [
   { value: "spending", label: "Show spending" },
@@ -186,6 +184,7 @@ export function AnalyticsClient({
   initialReport: ReportData;
   initialInsights: InsightsData;
 }) {
+  const zone = useTimeZone();
   const [activeTab, setActiveTab] = useState<"reports" | "insights">("reports");
   const [insights, setInsights] = useState(initialInsights);
   const [insightsLoading, setInsightsLoading] = useState(false);
@@ -193,7 +192,7 @@ export function AnalyticsClient({
   const loadInsights = async (month: string) => {
     setInsightsLoading(true);
     try {
-      setInsights(await getAnalyticsInsights(month, localToday()));
+      setInsights(await getAnalyticsInsights(month, todayIn(zone)));
     } finally {
       setInsightsLoading(false);
     }
@@ -220,10 +219,13 @@ export function AnalyticsClient({
 }
 
 function ReportsTab({ initialReport }: { initialReport: ReportData }) {
+  const zone = useTimeZone();
   const [report, setReport] = useState(initialReport);
+  /** With a category filter: the same report without it, so the donut keeps every category. */
+  const [context, setContext] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [custom, setCustom] = useState(false);
-  const [breakdownBy, setBreakdownBy] = useState<BreakdownBy>("category");
+  const [rankBy, setRankBy] = useState<RankBy>("merchant");
 
   const metric = (report.controls.metric as Metric) || "spending";
   const interval: Interval = report.controls.groupBy === "day" ? "day" : "month";
@@ -249,23 +251,27 @@ function ReportsTab({ initialReport }: { initialReport: ReportData }) {
     setLoading(true);
     try {
       const nextInterval = next.interval ?? interval;
-      setReport(
-        await getAnalyticsReport({
-          month: next.month || report.selectedMonth,
-          range: next.range && next.range !== "custom" ? next.range : report.controls.range,
-          // Presets let the server work out the dates from the month.
-          dateFrom: useCustomDates ? next.dateFrom ?? dateFrom : undefined,
-          dateTo: useCustomDates ? next.dateTo ?? dateTo : undefined,
-          metric: next.metric ?? metric,
-          groupBy: nextInterval,
-          interval: nextInterval,
-          categoryId: next.categoryId === undefined ? report.controls.categoryId || undefined : next.categoryId || undefined,
-          merchantKey: next.merchantKey === undefined ? report.controls.merchantKey || undefined : next.merchantKey || undefined,
-          accountId: next.accountId === undefined ? report.controls.accountId || undefined : next.accountId || undefined,
-          cardId: next.cardId === undefined ? report.controls.cardId || undefined : next.cardId || undefined,
-          today: localToday(),
-        }),
-      );
+      const params = {
+        month: next.month || report.selectedMonth,
+        range: next.range && next.range !== "custom" ? next.range : report.controls.range,
+        // Presets let the server work out the dates from the month.
+        dateFrom: useCustomDates ? next.dateFrom ?? dateFrom : undefined,
+        dateTo: useCustomDates ? next.dateTo ?? dateTo : undefined,
+        metric: next.metric ?? metric,
+        groupBy: nextInterval,
+        interval: nextInterval,
+        categoryId: next.categoryId === undefined ? report.controls.categoryId || undefined : next.categoryId || undefined,
+        merchantKey: next.merchantKey === undefined ? report.controls.merchantKey || undefined : next.merchantKey || undefined,
+        accountId: next.accountId === undefined ? report.controls.accountId || undefined : next.accountId || undefined,
+        cardId: next.cardId === undefined ? report.controls.cardId || undefined : next.cardId || undefined,
+        today: todayIn(zone),
+      };
+      const [nextReport, nextContext] = await Promise.all([
+        getAnalyticsReport(params),
+        params.categoryId ? getAnalyticsReport({ ...params, categoryId: undefined }) : Promise.resolve(null),
+      ]);
+      setReport(nextReport);
+      setContext(nextContext);
     } finally {
       setLoading(false);
     }
@@ -318,323 +324,413 @@ function ReportsTab({ initialReport }: { initialReport: ReportData }) {
     URL.revokeObjectURL(url);
   };
 
-  const categoryName = report.categories.find((item) => item.id === report.controls.categoryId)?.name;
   const merchantName = report.merchants.find((item) => item.key === report.controls.merchantKey)?.name;
   const accountOptions = report.accounts ?? [];
   const cardOptions = report.cards ?? [];
-  const filtered = categoryName || merchantName || report.controls.accountId || report.controls.cardId;
+  const filtered =
+    report.controls.categoryId || report.controls.merchantKey || report.controls.accountId || report.controls.cardId;
+  // The report's own today, so the server and browser renders agree.
+  const today = report.today ?? todayIn(zone);
+  const partial = report.partial;
   const previous = report.previousPeriod?.summary;
   const hasPrevious = !!previous && previous.transactionCount > 0;
-  // A running period is compared with the same days of the one before.
-  const previousSuffix = report.previousPeriod?.sameDays
-    ? preset === "month"
-      ? "vs same days last month"
-      : "vs same days of the previous period"
-    : "vs previous period";
-  const partial = report.partial;
-  const savingsRate = report.summary.totalIn > 0 ? Math.round((report.summary.net / report.summary.totalIn) * 100) : null;
-  const breakdownSource: Record<BreakdownBy, BreakdownRow[] | undefined> = {
-    category: report.categoryBreakdown ?? report.breakdown,
-    merchant: report.merchantBreakdown,
-    account: report.accountBreakdown,
-    card: report.cardBreakdown,
-  };
-  const breakdownRows = (breakdownSource[breakdownBy] ?? []).filter((row) => Math.abs(row.metricValue) > 0.004);
-  const selectedBreakdownKey = {
-    category: report.controls.categoryId,
-    merchant: report.controls.merchantKey,
-    account: report.controls.accountId,
-    card: report.controls.cardId,
-  }[breakdownBy];
-  const selectBreakdown = (key: string) => {
-    const next = key === selectedBreakdownKey ? "" : key;
-    if (breakdownBy === "category") return load({ categoryId: next });
-    if (breakdownBy === "merchant") return load({ merchantKey: next });
-    if (breakdownBy === "account") return load({ accountId: next });
+  const oneMonth = preset === "month";
+  const {
+    suffix: previousSuffix,
+    none: noneBefore,
+    short: shortSuffix,
+  } = comparisonWords({ sameDays: report.previousPeriod?.sameDays, oneMonth });
+
+  /** Income for "Show income", net flow for "Show net flow", else spending. */
+  const focus: "spending" | "income" | "net" = metric === "income" ? "income" : metric === "net" ? "net" : "spending";
+  const flowOf = (point: { totalIn: number; totalOut: number }) => (focus === "income" ? point.totalIn : point.totalOut);
+  const heroValue = (totals: Totals) =>
+    focus === "income" ? totals.totalIn : focus === "net" ? totals.net : totals.totalOut;
+  const heroLabel = focus === "income" ? "Income" : focus === "net" ? "Net flow" : "Spending";
+  const current = heroValue(report.summary);
+  const before = previous ? heroValue(previous) : 0;
+  // Nothing in yet is not a fall: no income by mid-month says nothing.
+  const showHeroDelta = hasPrevious && !(partial && current === 0 && focus !== "spending") && (focus === "net" || before > 0);
+  const waitingAmount = focus === "income" ? report.waiting?.amountIn ?? 0 : report.waiting?.amountOut ?? 0;
+
+  // Days (or months) after today are still to come: left off the bars.
+  const upTo = interval === "day" ? today : today.slice(0, 7);
+  const series = report.timeSeries ?? report.chartSeries;
+  const pastSeries = series.filter((point) => point.key <= upTo);
+  const previousSeries = report.previousPeriod?.series ?? [];
+  const showPace = series.length > 1 && previousSeries.length > 1;
+  const currentName = oneMonth ? formatMonth(report.selectedMonth, "MMMM") : "This period";
+  const previousName = oneMonth && previousSeries[0] ? formatMonth(previousSeries[0].key.slice(0, 7), "MMMM") : "Previous period";
+
+  // Category icons from the entries, as the breakdown has none.
+  const icons = new Map<string, string | null | undefined>();
+  for (const tx of [...report.transactions, ...(context?.transactions ?? [])]) {
+    if (tx.category && !icons.has(tx.category.id)) icons.set(tx.category.id, tx.category.icon);
+  }
+  const selectedCategory = report.controls.categoryId;
+  const categoryRows = ((context ?? report).categoryBreakdown ?? (context ?? report).breakdown)
+    // A reimbursement's unlinked rest is not in the income total: kept off the donut so it adds up.
+    .filter((row) => row.key !== REIMBURSEMENT_LEFTOVER_KEY)
+    .map((row) => ({ ...row, value: flowOf(row) }))
+    .filter((row) => row.value > 0.004)
+    .sort((a, b) => b.value - a.value);
+  // Up to seven slices: the top six and "Other" when there are more.
+  const { shown: donutHead, rest } = splitTop(categoryRows, selectedCategory);
+  const donutRows: DonutRow[] = [
+    ...donutHead.map((row) => ({
+      key: row.key,
+      name: row.name,
+      color: row.color || UNCATEGORIZED_COLOR,
+      icon: icons.get(row.key),
+      value: row.value,
+      transactionCount: row.transactionCount,
+    })),
+    ...(rest.length
+      ? [{
+          key: OTHER_KEY,
+          name: otherName(rest),
+          color: OTHER_COLOR,
+          value: rest.reduce((sum, row) => sum + row.value, 0),
+          transactionCount: rest.reduce((sum, row) => sum + row.transactionCount, 0),
+          other: true,
+        }]
+      : []),
+  ];
+
+  // Logos and account images from the entries.
+  const merchantLook = new Map<string, { imageId?: string | null; category?: Transaction["category"] }>();
+  const accountLook = new Map<string, { color: string; imageId?: string | null }>();
+  const cardLook = new Map<string, { color: string; imageId?: string | null }>();
+  for (const tx of report.transactions) {
+    const seen = merchantLook.get(tx.merchantKey);
+    if (!seen || (!seen.imageId && tx.imageId)) merchantLook.set(tx.merchantKey, { imageId: tx.imageId, category: seen?.category ?? tx.category });
+    if (tx.account && !accountLook.has(tx.account.id)) accountLook.set(tx.account.id, tx.account);
+    if (tx.card && !cardLook.has(tx.card.id)) {
+      cardLook.set(tx.card.id, { color: tx.account?.color ?? UNCATEGORIZED_COLOR, imageId: tx.card.imageId ?? tx.account?.imageId });
+    }
+  }
+  const imageUrl = (imageId?: string | null) => (imageId ? `/api/images/${imageId}` : null);
+  const rankSource = { merchant: report.merchantBreakdown, account: report.accountBreakdown, card: report.cardBreakdown }[rankBy] ?? [];
+  const rankedRows: RankedRow[] = rankSource
+    .map((row) => ({ ...row, value: flowOf(row) }))
+    .filter((row) => row.value > 0.004)
+    .sort((a, b) => b.value - a.value)
+    .map((row) => {
+      const avatar =
+        rankBy === "merchant" ? (
+          <TransactionAvatar transaction={merchantLook.get(row.key) ?? {}} size={32} />
+        ) : (
+          <AccountAvatar
+            account={{
+              color: (rankBy === "account" ? accountLook : cardLook).get(row.key)?.color ?? row.color ?? UNCATEGORIZED_COLOR,
+              imageUrl: imageUrl((rankBy === "account" ? accountLook : cardLook).get(row.key)?.imageId),
+            }}
+            size={32}
+          />
+        );
+      return { key: row.key, name: row.name, value: row.value, transactionCount: row.transactionCount, avatar };
+    });
+  const selectedRanked = { merchant: report.controls.merchantKey, account: report.controls.accountId, card: report.controls.cardId }[rankBy];
+  const selectRanked = (key: string) => {
+    const next = key === selectedRanked ? "" : key;
+    if (rankBy === "merchant") return load({ merchantKey: next });
+    if (rankBy === "account") return load({ accountId: next, cardId: "" });
     return load({ cardId: next });
   };
-  const series = report.timeSeries ?? report.chartSeries;
-  const valueTone = metric === "income" ? "good" : metric === "net" ? "default" : "bad";
-  const metricWord = metric === "income" ? "Income" : metric === "net" ? "Net flow" : "Spending";
+
+  // The report's entries on the Transactions page: the same period and
+  // filters, and the type the report counts (spending or income).
+  const reportFilters: Partial<TxFilters> = {
+    ...(oneMonth ? { month: report.selectedMonth } : { from: dateFrom, to: dateTo }),
+    type: focus === "income" ? "income" : focus === "spending" ? "expense" : "",
+    account: report.controls.accountId || "",
+    card: report.controls.cardId || "",
+    q: merchantName || "",
+  };
+  const categoryKey = selectedCategory && !selectedCategory.startsWith("__") ? selectedCategory : "";
+  const viewHref = (patch: Partial<TxFilters> = {}) =>
+    transactionsHref({ ...reportFilters, categories: categoryKey ? [categoryKey] : [], ...patch });
+  const rankedHref = (key: string) =>
+    rankBy === "merchant"
+      ? viewHref({ q: rankSource.find((row) => row.key === key)?.name ?? "" })
+      : rankBy === "account"
+        ? viewHref({ account: key, card: "" })
+        : viewHref({ card: key });
+
+  const flowWord = focus === "income" ? "Income" : "Spending";
+  const barsMode = metric === "inOut" ? "inOut" : focus;
+  const barsTitle = `${metric === "inOut" ? "Income and spending" : heroLabel} by ${interval}`;
+  const average = pastSeries.length ? pastSeries.reduce((sum, point) => sum + flowOf(point), 0) / pastSeries.length : 0;
+
+  const reimbursable = report.reimbursable;
+  const summary = report.summary;
+  const savingsRate = summary.totalIn > 0 ? Math.round((summary.net / summary.totalIn) * 100) : null;
+  const sideStats = [
+    focus !== "income" ? (
+      <SideStat
+        key="income"
+        label="Income"
+        value={formatCurrency(summary.totalIn)}
+        sub={
+          summary.totalIn === 0
+            ? partial ? "None yet" : "None in this period"
+            : hasPrevious && <QuietChange value={summary.totalIn - previous.totalIn} previous={previous.totalIn} suffix={shortSuffix} />
+        }
+      />
+    ) : null,
+    focus !== "spending" ? (
+      <SideStat
+        key="spending"
+        label="Spending"
+        value={formatCurrency(summary.totalOut)}
+        sub={hasPrevious && <QuietChange value={summary.totalOut - previous.totalOut} previous={previous.totalOut} suffix={shortSuffix} />}
+      />
+    ) : null,
+    focus !== "net" ? (
+      <SideStat
+        key="net"
+        label="Net flow"
+        value={savingsRate === null ? "—" : formatCurrency(summary.net, { signed: true })}
+        sub={
+          savingsRate === null
+            ? partial ? "No income yet" : "No income in this period"
+            : savingsRate >= 0 ? `${savingsRate}% of income kept` : "More out than in"
+        }
+      />
+    ) : null,
+    reimbursable && reimbursable.spentFor > 0 ? (
+      <SideStat
+        key="others"
+        label="Spent for others"
+        value={formatCurrency(reimbursable.spentFor)}
+        sub={
+          <>
+            <div>{reimbursable.outstanding > 0 ? `${formatCurrency(reimbursable.outstanding)} outstanding` : "All repaid"}</div>
+            <div>{reimbursable.countsAsOwn ? "Counted in your spending" : "Not in your spending"}</div>
+          </>
+        }
+      />
+    ) : null,
+  ].filter(Boolean);
 
   return (
     <div className={cn("flex flex-col gap-6", loading && "[&>*:not(:first-child)]:opacity-60")}>
-      <Card className="flex flex-col gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="w-40">
-            <Select
-              value={preset}
-              options={presetOptions}
-              onChange={(value) => choosePreset(value as Preset)}
-              disabled={loading}
-              buttonClassName="w-full min-w-0"
-            />
-          </div>
-          {preset === "custom" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-44"><DatePicker variant="field" value={dateFrom} onChange={(value) => void load({ dateFrom: value, interval: intervalFor(value, dateTo) }, true)} /></div>
-              <span className="text-sm text-dark-5 dark:text-dark-6">to</span>
-              <div className="w-44"><DatePicker variant="field" value={dateTo} onChange={(value) => void load({ dateTo: value, interval: intervalFor(dateFrom, value) }, true)} /></div>
-            </div>
-          ) : (
-            <MonthSwitcher
-              months={report.importedMonths}
-              value={report.selectedMonth}
-              onChange={(month) => void load({ month })}
-              loading={loading}
-              currentMonth={report.currentMonth}
-            />
-          )}
-          <div className="w-60">
-            <Select
-              value={metric}
-              options={metricOptions}
-              onChange={(value) => void load({ metric: value as Metric })}
-              disabled={loading}
-              buttonClassName="w-full min-w-0"
-            />
-          </div>
-          <span className="text-sm text-dark-5 dark:text-dark-6">
-            {formatDay(dateFrom, "d MMM yyyy")} – {formatDay(dateTo, "d MMM yyyy")}
-            {partial ? ` · day ${partial.elapsedDays} of ${partial.totalDays}` : ""}
-          </span>
+      <Card className="flex flex-wrap items-center gap-3 p-3 sm:gap-x-1.5 sm:gap-y-2">
+        <div className="w-full sm:w-[8.5rem]">
+          <Select
+            value={preset}
+            options={presetOptions}
+            onChange={(value) => choosePreset(value as Preset)}
+            disabled={loading}
+            buttonClassName="w-full min-w-0"
+          />
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="w-52">
+        {preset === "custom" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-40"><DatePicker variant="field" value={dateFrom} onChange={(value) => void load({ dateFrom: value, interval: intervalFor(value, dateTo) }, true)} /></div>
+            <span className="text-sm text-dark-5 dark:text-dark-6">to</span>
+            <div className="w-40"><DatePicker variant="field" value={dateTo} onChange={(value) => void load({ dateTo: value, interval: intervalFor(dateFrom, value) }, true)} /></div>
+          </div>
+        ) : (
+          <MonthSwitcher
+            months={report.importedMonths}
+            value={report.selectedMonth}
+            onChange={(month) => void load({ month })}
+            loading={loading}
+            currentMonth={report.currentMonth}
+            compact
+          />
+        )}
+        <div className="w-[calc(50%-6px)] sm:w-40">
+          <Select
+            value={metric}
+            options={metricOptions}
+            onChange={(value) => void load({ metric: value as Metric })}
+            disabled={loading}
+            buttonClassName="w-full min-w-0"
+          />
+        </div>
+        <div className="w-[calc(50%-6px)] sm:w-[9.25rem]">
+          <Select
+            value={report.controls.categoryId || ""}
+            options={[
+              { value: "", label: "All categories" },
+              ...report.categories.map((item) => ({ value: item.id, label: item.name, color: item.color || UNCATEGORIZED_COLOR })),
+            ]}
+            onChange={(categoryId) => void load({ categoryId })}
+            buttonClassName="w-full min-w-0"
+          />
+        </div>
+        {accountOptions.length > 0 || report.controls.accountId ? (
+          <div className="w-[calc(50%-6px)] sm:w-36">
             <Select
-              value={report.controls.categoryId || ""}
+              value={report.controls.accountId || ""}
               options={[
-                { value: "", label: "All categories" },
-                ...report.categories.map((item) => ({ value: item.id, label: item.name, color: item.color || "#9ca3af" })),
+                { value: "", label: "All accounts" },
+                ...accountOptions.map((item) => ({ value: item.id, label: item.name, color: item.color || UNCATEGORIZED_COLOR })),
               ]}
-              onChange={(categoryId) => void load({ categoryId })}
+              onChange={(accountId) => void load({ accountId, cardId: "" })}
               buttonClassName="w-full min-w-0"
             />
           </div>
-          {accountOptions.length > 0 || report.controls.accountId ? (
-            <div className="w-52">
-              <Select
-                value={report.controls.accountId || ""}
-                options={[
-                  { value: "", label: "All accounts" },
-                  ...accountOptions.map((item) => ({
-                    value: item.id,
-                    label: item.name,
-                    color: item.color || "#9ca3af",
-                  })),
-                ]}
-                onChange={(accountId) => void load({ accountId, cardId: "" })}
-                buttonClassName="w-full min-w-0"
-              />
-            </div>
-          ) : null}
-          {cardOptions.length > 0 || report.controls.cardId ? (
-            <div className="w-48">
-              <Select
-                value={report.controls.cardId || ""}
-                options={[
-                  { value: "", label: "All cards" },
-                  ...cardOptions.map((item) => ({ value: item.id, label: item.name, color: item.color || "#9ca3af" })),
-                  { value: "none", label: "No card" },
-                ]}
-                onChange={(cardId) => void load({ cardId })}
-                buttonClassName="w-full min-w-0"
-              />
-            </div>
-          ) : null}
-          {merchantName ? (
-            <span className="inline-flex h-11 items-center gap-2 rounded-lg border border-stroke bg-white px-3 text-sm text-dark dark:border-dark-3 dark:bg-dark-2 dark:text-white">
-              {merchantName}
-              <button type="button" aria-label="Remove merchant filter" onClick={() => void load({ merchantKey: "" })} className="text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white">
-                <X className="size-4" />
-              </button>
-            </span>
-          ) : null}
-          {filtered ? (
-            <button
-              type="button"
-              onClick={() => void load({ categoryId: "", merchantKey: "", accountId: "", cardId: "" })}
-              className="inline-flex items-center gap-1 text-sm font-medium text-primary"
-            >
-              <X className="size-4" /> Clear filters
-            </button>
-          ) : null}
-          <div className="ml-auto">
-            <Button variant="secondary" size="sm" onClick={exportCsv} leftIcon={<Download className="size-4" />}>{EXPORT.csv}</Button>
+        ) : null}
+        {cardOptions.length > 0 || report.controls.cardId ? (
+          <div className="w-[calc(50%-6px)] sm:w-[7.5rem]">
+            <Select
+              value={report.controls.cardId || ""}
+              options={[
+                { value: "", label: "All cards" },
+                ...cardOptions.map((item) => ({ value: item.id, label: item.name, color: item.color || UNCATEGORIZED_COLOR })),
+                { value: "none", label: "No card" },
+              ]}
+              onChange={(cardId) => void load({ cardId })}
+              buttonClassName="w-full min-w-0"
+            />
           </div>
+        ) : null}
+        {merchantName ? (
+          <span className="inline-flex h-11 items-center gap-2 rounded-lg border border-stroke bg-white px-3 text-sm text-dark dark:border-dark-3 dark:bg-dark-2 dark:text-white">
+            {merchantName}
+            <button type="button" aria-label="Remove merchant filter" onClick={() => void load({ merchantKey: "" })} className="text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white">
+              <X className="size-4" />
+            </button>
+          </span>
+        ) : null}
+        {filtered ? (
+          <button
+            type="button"
+            onClick={() => void load({ categoryId: "", merchantKey: "", accountId: "", cardId: "" })}
+            className="inline-flex items-center gap-1 text-sm font-medium text-primary"
+          >
+            <X className="size-4" /> Clear filters
+          </button>
+        ) : null}
+        <div className="ml-auto">
+          <Button variant="secondary" size="sm" onClick={exportCsv} leftIcon={<Download className="size-4" />}>{EXPORT.csv}</Button>
         </div>
       </Card>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Income"
-          value={formatCurrency(report.summary.totalIn)}
-          tone="good"
-          sub={hasPrevious ? <Delta value={report.summary.totalIn - previous.totalIn} previous={previous.totalIn} suffix={previousSuffix} invert /> : "No previous period to compare"}
-        />
-        <StatCard
-          label="Spending"
-          value={formatCurrency(report.summary.totalOut)}
-          tone="bad"
-          sub={
-            <>
-              <div>{hasPrevious ? <Delta value={report.summary.totalOut - previous.totalOut} previous={previous.totalOut} suffix={previousSuffix} /> : "No previous period to compare"}</div>
-              <WaitingLine amount={report.waiting?.amountOut ?? 0} count={report.waiting?.count ?? 0} />
-            </>
-          }
-        />
-        <StatCard
-          label="Net flow"
-          value={formatCurrency(report.summary.net, { signed: true })}
-          tone={report.summary.net >= 0 ? "good" : "bad"}
-          sub={savingsRate === null ? "No income in this period" : `${savingsRate}% of income kept`}
-        />
-        <StatCard
-          label="Transactions"
-          value={String(report.summary.transactionCount)}
-          sub={hasPrevious ? `${previous.transactionCount} in the previous period${report.previousPeriod?.sameDays ? " (same days)" : ""}` : undefined}
-        />
-      </div>
-
-      {report.reimbursable && report.reimbursable.spentFor > 0 ? (
-        <SectionCard
-          title="Spent for others"
-          action={
-            <span className="text-xs text-dark-5 dark:text-dark-6">
-              {report.reimbursable.countsAsOwn ? "Counted in your spending until repaid" : "Not in your spending"}
-            </span>
-          }
-        >
-          {formatCurrency(report.reimbursable.spentFor)} · repaid {formatCurrency(report.reimbursable.repaid)} · outstanding {formatCurrency(report.reimbursable.outstanding)}
-        </SectionCard>
-      ) : null}
-
-      <SectionCard
-        title={`${metric === "inOut" ? "Income and spending" : metricWord} ${interval === "day" ? "by day" : "by month"}`}
-        action={
-          <span className="text-xs text-dark-5 dark:text-dark-6">
-            {interval === "month" ? "Click a month to see it day by day" : dateFrom === dateTo ? "" : "Click a day to see just that day"}
-          </span>
-        }
-      >
-        <div className="h-[320px]">
-          <SeriesChart data={series} metric={metric} interval={interval} onSelect={zoomTo} />
+      <Card className="grid p-0 xl:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0 p-4 sm:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p className="label-caps text-dark-5 dark:text-dark-6">{heroLabel}</p>
+            <p className="text-xs text-dark-5 dark:text-dark-6">
+              {formatDay(dateFrom, "d MMM yyyy")} – {formatDay(dateTo, "d MMM yyyy")}
+              {partial ? ` · day ${partial.elapsedDays} of ${partial.totalDays}` : ""}
+            </p>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="figure text-figure-xl text-dark dark:text-white">
+              {formatCurrency(current, { signed: focus === "net" })}
+            </p>
+            {showHeroDelta ? (
+              <DeltaBadge
+                value={current - before}
+                previous={focus === "net" ? null : before}
+                suffix={previousSuffix}
+                invert={focus !== "spending"}
+              />
+            ) : !hasPrevious ? (
+              <span className="text-sm text-dark-5 dark:text-dark-6">No previous period to compare</span>
+            ) : before === 0 && current > 0 ? (
+              <span className="text-sm text-dark-5 dark:text-dark-6">{noneBefore}</span>
+            ) : null}
+          </div>
+          <WaitingLine amount={waitingAmount} count={report.waiting?.count ?? 0} />
+          {showPace ? (
+            <div className="mt-5">
+              <PaceChart
+                current={series}
+                previous={previousSeries}
+                value={focus === "net" ? (point) => point.net : flowOf}
+                upTo={upTo}
+                currentName={currentName}
+                previousName={previousName}
+              />
+            </div>
+          ) : null}
         </div>
-      </SectionCard>
+        {sideStats.length ? (
+          <div className="grid grid-cols-2 gap-4 border-t border-stroke p-4 sm:grid-cols-3 sm:p-6 xl:grid-cols-1 xl:content-start xl:gap-6 xl:border-l xl:border-t-0 dark:border-stroke-dark">
+            {sideStats}
+          </div>
+        ) : null}
+      </Card>
 
-      <div>
+      <div className="grid gap-6 xl:grid-cols-2">
         <SectionCard
-          title={`${metric === "inOut" ? "Spending" : metricWord} by ${breakdownBy}`}
-          action={
-            <Segmented
+          title={`${flowWord} by category`}
+          action={<ViewTransactionsLink href={viewHref()} label={categoryKey ? `View ${donutRows.find((row) => row.key === categoryKey)?.name ?? "category"} transactions` : "View transactions"} />}
+        >
+          {donutRows.length === 0 ? (
+            <EmptyText>No {flowWord.toLowerCase()} in this period.</EmptyText>
+          ) : (
+            <CategoryDonut
+              rows={donutRows}
+              selectedKey={selectedCategory}
+              onSelect={(key) => void load({ categoryId: key === selectedCategory ? "" : key })}
+            />
+          )}
+        </SectionCard>
+        <Card className="flex flex-col">
+          <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-col">
+              <h3 className="text-lg font-semibold text-dark dark:text-white">
+                {rankBy === "merchant" ? "Top merchants" : rankBy === "account" ? "Top accounts" : "Top cards"}
+              </h3>
+              {selectedRanked ? (
+                <ViewTransactionsLink href={rankedHref(selectedRanked)} label="View transactions" className="mt-0.5" />
+              ) : null}
+            </div>
+            <SmallSegmented
               options={[
-                { value: "category", label: "Category" },
                 { value: "merchant", label: "Merchant" },
                 { value: "account", label: "Account" },
                 { value: "card", label: "Card" },
               ]}
-              value={breakdownBy}
-              onChange={setBreakdownBy}
+              value={rankBy}
+              onChange={setRankBy}
             />
-          }
-        >
-          {breakdownRows.length === 0 ? (
-            <EmptyText>Nothing to break down in this period.</EmptyText>
+          </div>
+          {rankedRows.length === 0 ? (
+            <EmptyText>No {flowWord.toLowerCase()} in this period.</EmptyText>
           ) : (
-            <>
-              <p className="mb-2 text-xs text-dark-5 dark:text-dark-6">Click a row to filter the report to it.</p>
-              <BarList
-                limit={12}
-                valueTone={valueTone}
-                selectedKey={selectedBreakdownKey}
-                onSelect={(key) => void selectBreakdown(key)}
-                rows={breakdownRows.map((row) => ({
-                  key: row.key,
-                  name: row.name,
-                  color: row.color || (breakdownBy === "merchant" ? "#5750F1" : undefined),
-                  tile: breakdownBy === "category",
-                  value: row.metricValue,
-                  helper: plural(row.transactionCount, "transaction"),
-                }))}
-              />
-            </>
+            <RankedList key={rankBy} rows={rankedRows} selectedKey={selectedRanked} onSelect={(key) => void selectRanked(key)} />
           )}
-        </SectionCard>
-
+        </Card>
       </div>
-    </div>
-  );
-}
 
-function SeriesChart({
-  data,
-  metric,
-  interval,
-  onSelect,
-}: {
-  data: SeriesPoint[];
-  metric: Metric;
-  interval: Interval;
-  onSelect?: (key: string) => void;
-}) {
-  if (data.length === 0 || data.every((item) => !item.totalIn && !item.totalOut)) {
-    return <div className="flex h-full items-center justify-center text-sm text-dark-5 dark:text-dark-6">No transactions in this period.</div>;
-  }
-  const rows = data.map((item) => ({
-    ...item,
-    label: interval === "day" ? formatDay(item.key) : formatMonth(item.key, "MMM yy"),
-  }));
-  const barSize = barSizeFor(rows.length * (metric === "inOut" ? 2 : 1));
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      <BarChart
-        data={rows}
-        barGap={3}
-        barCategoryGap={interval === "day" ? "12%" : "28%"}
-        onClick={(state) => {
-          const key = (state?.activePayload?.[0]?.payload as SeriesPoint | undefined)?.key;
-          if (key && onSelect) onSelect(key);
-        }}
-        style={onSelect ? { cursor: "pointer" } : undefined}
+      <SectionCard
+        title={barsTitle}
+        action={
+          (barsMode === "spending" || barsMode === "income") && average > 0 && pastSeries.length > 1 ? (
+            <span className="text-xs text-dark-5 dark:text-dark-6">
+              Average {formatCurrency(average)} a {interval}
+            </span>
+          ) : null
+        }
       >
-        <CartesianGrid {...chartGrid} />
-        <XAxis dataKey="label" {...chartXAxis} minTickGap={16} />
-        <YAxis {...chartYAxis} />
-        <Tooltip content={<ChartTooltip />} cursor={chartCursor} />
-        {(metric === "income" || metric === "inOut") && <Bar dataKey="totalIn" name="Income" fill="#22AD5C" radius={BAR_RADIUS} maxBarSize={barSize} />}
-        {(metric === "spending" || metric === "inOut") && <Bar dataKey="totalOut" name="Spending" fill="#F23030" radius={BAR_RADIUS} maxBarSize={barSize} />}
-        {metric === "net" && (
-          <Bar dataKey="net" name="Net flow" radius={BAR_RADIUS} maxBarSize={barSize}>
-            {rows.map((item) => (
-              <Cell key={item.key} fill={item.net >= 0 ? "#22AD5C" : "#F23030"} />
-            ))}
-          </Bar>
+        {pastSeries.some((point) => (barsMode === "income" ? point.totalIn : barsMode === "spending" ? point.totalOut : point.totalIn || point.totalOut)) ? (
+          <div className="h-[260px]">
+            <FlowBars data={pastSeries} mode={barsMode} onSelect={dateFrom === dateTo ? undefined : zoomTo} />
+          </div>
+        ) : (
+          <EmptyText>No {metric === "inOut" ? "income or spending" : heroLabel.toLowerCase()} in this period.</EmptyText>
         )}
-      </BarChart>
-    </ResponsiveContainer>
+      </SectionCard>
+    </div>
   );
 }
 
-function RecurringList({ items }: { items: RecurringPayment[] }) {
-  if (items.length === 0) return <EmptyText>Merchants charged in two or more months show up here.</EmptyText>;
+/** "View transactions →": the report's entries on the Transactions page. */
+function ViewTransactionsLink({ href, label, className }: { href: string; label: string; className?: string }) {
   return (
-    <div className="divide-y divide-stroke dark:divide-stroke-dark">
-      {items.map((item) => (
-        <div key={item.key} className="flex items-center justify-between gap-3 py-2.5">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-dark dark:text-white">{item.name}</p>
-            <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
-              {plural(item.monthsSeen, "month")} · {item.stability === "fixed" ? "fixed amount" : "varies"}
-              {item.lastDate ? ` · last ${formatDay(item.lastDate)}` : ""}
-            </p>
-          </div>
-          <div className="shrink-0 text-right">
-            <p className="text-sm font-semibold tabular-nums text-dark dark:text-white">{formatCurrency(item.averageAmount)}</p>
-            <p className="text-xs text-dark-5 dark:text-dark-6">{formatCurrency(item.totalOut)} total</p>
-          </div>
-        </div>
-      ))}
-    </div>
+    <Link
+      href={href}
+      className={cn("inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary hover:underline", className)}
+    >
+      {label} <ArrowRight className="size-3.5" />
+    </Link>
   );
 }
 
@@ -645,127 +741,120 @@ function InsightsTab({
 }: {
   insights: InsightsData;
   loading: boolean;
-  loadInsights: (month: string) => void;
+  loadInsights: (month: string) => Promise<void> | void;
 }) {
-  if (!insights.hasTransactions) {
+  if (!insights.hasTransactions || !insights.selectedMonth) {
     return <Card><EmptyText>Import statements to see monthly insights.</EmptyText></Card>;
   }
+  const month = insights.selectedMonth;
+  const partial = insights.partial;
   const summary = insights.monthlySummary;
-  const previousLabel = summary.previousMonth ? formatMonth(summary.previousMonth, "MMM") : null;
-  const changes = insights.categoryChanges.filter((item) => Math.abs(item.delta) > 0.004);
+  const { title, detail } = insightsTitle(month, partial);
+  const previousName = summary.previousMonth ? shortMonth(summary.previousMonth) : null;
+  const averageMonths = summary.threeMonthMonths ?? [];
+  // One earlier month makes the average last month again: shown once.
+  const showAverage = summary.threeMonthAverage !== null && summary.threeMonthDelta !== null && averageMonths.length > 1;
+  const averageWords = averageName(averageMonths);
+  const bars = paceBars(month, summary);
+  const changes = changeRows(insights.categoryChanges);
+  const big = bigSpendings(insights.bigSpendings);
+  const savingsRate = summary.totalIn > 0 ? Math.round((summary.net / summary.totalIn) * 100) : null;
+  const sameDays = partial ? `1–${partial.elapsedDays}` : null;
 
   return (
     <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-dark dark:text-white">
-          {formatMonth(insights.selectedMonth, "MMMM yyyy")}
-          {insights.partial ? <span className="ml-2 text-base font-medium text-dark-5 dark:text-dark-6">so far</span> : null}
+          {title}
+          {detail ? <span className="font-medium text-dark-5 dark:text-dark-6"> · {detail}</span> : null}
         </h2>
         <MonthSwitcher
           months={insights.importedMonths}
-          value={insights.selectedMonth}
+          value={month}
           onChange={loadInsights}
           loading={loading}
           currentMonth={insights.currentMonth}
+          compact
         />
       </div>
-      {insights.partial ? (
-        <p className="-mt-3 text-sm text-dark-5 dark:text-dark-6">
-          So far: day {insights.partial.elapsedDays} of {insights.partial.totalDays}
-          {previousLabel ? ` · compared with the same days of ${previousLabel} and earlier months` : ""}
-        </p>
-      ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Spending"
-          value={formatCurrency(summary.totalOut)}
-          tone="bad"
-          sub={
-            <>
-              <div>{summary.spendingDelta !== null && previousLabel ? <Delta value={summary.spendingDelta} previous={summary.previousTotalOut} suffix={`vs ${previousLabel}`} /> : "No earlier month to compare"}</div>
-              <WaitingLine amount={insights.waiting?.amountOut ?? 0} count={insights.waiting?.count ?? 0} />
-            </>
-          }
-        />
-        <StatCard
-          label="3-month average"
-          value={summary.threeMonthAverage !== null ? formatCurrency(summary.threeMonthAverage) : "—"}
-          sub={summary.threeMonthDelta !== null ? <Delta value={summary.threeMonthDelta} previous={summary.threeMonthAverage} suffix="this month vs average" /> : "Needs earlier months"}
-        />
-        <StatCard label="Income" value={formatCurrency(summary.totalIn)} tone="good" />
-        <StatCard label="Transactions" value={String(summary.transactionCount)} />
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <SectionCard title={previousLabel ? `What changed since ${previousLabel}` : "What changed"}>
-          {changes.length === 0 ? (
-            <EmptyText>{previousLabel ? "Category spending is the same as last month." : "Needs an earlier month to compare."}</EmptyText>
-          ) : (
-            <div className="divide-y divide-stroke dark:divide-stroke-dark">
-              {changes.map((item) => (
-                <div key={item.key} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <CategoryIcon category={{ name: item.name, color: item.color }} size={32} />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-dark dark:text-white">{item.name}</p>
-                      <p className="text-xs tabular-nums text-dark-5 dark:text-dark-6">
-                        {formatCurrency(item.previousTotalOut)} → {formatCurrency(item.totalOut)}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-sm">
-                    {item.previousTotalOut ? <Delta value={item.delta} previous={item.previousTotalOut} /> : <span className="font-medium text-red">New</span>}
-                  </span>
-                </div>
-              ))}
+      <Card className="grid p-0 xl:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="grid min-w-0 gap-6 p-4 sm:p-6 lg:grid-cols-2 lg:gap-10 2xl:grid-cols-[minmax(0,1fr)_minmax(0,40rem)]">
+          <div className="min-w-0">
+            <p className="label-caps text-dark-5 dark:text-dark-6">{partial ? "Spent so far" : "Spending"}</p>
+            <p className="figure mt-2 text-figure-xl text-dark dark:text-white">{formatCurrency(summary.totalOut)}</p>
+            <div className="mt-3 flex flex-col items-start gap-2">
+              {summary.spendingDelta !== null && previousName ? (
+                summary.previousTotalOut ? (
+                  <DeltaBadge value={summary.spendingDelta} previous={summary.previousTotalOut} suffix={versus(previousName, partial)} />
+                ) : (
+                  <span className="text-sm text-dark-5 dark:text-dark-6">None in {partial ? `the same days of ${previousName}` : previousName}</span>
+                )
+              ) : (
+                <span className="text-sm text-dark-5 dark:text-dark-6">No earlier month to compare</span>
+              )}
+              {showAverage ? (
+                <DeltaBadge
+                  value={summary.threeMonthDelta!}
+                  previous={summary.threeMonthAverage}
+                  suffix={partial ? `vs ${averageWords}, same days` : `vs ${averageWords}`}
+                />
+              ) : null}
             </div>
+            <WaitingLine amount={insights.waiting?.amountOut ?? 0} count={insights.waiting?.count ?? 0} />
+          </div>
+          {bars.length > 1 ? (
+            <div className="min-w-0 lg:pt-1">
+              <p className="mb-3 text-xs text-dark-5 dark:text-dark-6">
+                {partial ? `Days ${sameDays} of each month` : "Whole months"}
+              </p>
+              <PaceBars bars={bars} />
+            </div>
+          ) : null}
+        </div>
+        <div className="grid grid-cols-2 gap-4 border-t border-stroke p-4 sm:p-6 xl:grid-cols-1 xl:content-start xl:gap-6 xl:border-l xl:border-t-0 dark:border-stroke-dark">
+          <SideStat label="Income" value={formatCurrency(summary.totalIn)} sub={summary.totalIn === 0 ? (partial ? "None yet" : "None this month") : null} />
+          <SideStat
+            label="Net flow"
+            value={savingsRate === null ? "—" : formatCurrency(summary.net, { signed: true })}
+            sub={
+              savingsRate === null
+                ? partial ? "No income yet" : "No income this month"
+                : savingsRate >= 0 ? `${savingsRate}% of income kept` : "More out than in"
+            }
+          />
+        </div>
+      </Card>
+
+      {/* The changes full width up to 1536px with Big Spendings under them; side by side on wider screens. */}
+      <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <SectionCard
+          title={previousName ? `What changed since ${previousName}` : "What changed"}
+          action={
+            previousName && changes.length > 0 ? (
+              <span className="hidden text-right text-xs text-dark-5 sm:inline dark:text-dark-6">
+                {partial && summary.previousMonth
+                  ? `${sameDays} ${shortMonth(month)} vs ${sameDays} ${previousName}`
+                  : `${shortMonth(month)} vs ${previousName}`}
+              </span>
+            ) : null
+          }
+        >
+          {changes.length === 0 ? (
+            <EmptyText>{previousName ? "Category spending is the same as last month." : "Needs an earlier month to compare."}</EmptyText>
+          ) : (
+            <CategoryChanges key={month} rows={changes} />
           )}
         </SectionCard>
 
-        <SectionCard title="Top merchants">
-          {insights.merchantInsights.topMerchants.length === 0 ? (
+        <SectionCard title="Big Spendings">
+          {big.length === 0 ? (
             <EmptyText>No spending this month.</EmptyText>
           ) : (
-            <BarList
-              valueTone="bad"
-              rows={insights.merchantInsights.topMerchants
-                .filter((item) => item.totalOut > 0)
-                .map((item) => ({ key: item.key, name: item.name, color: "#5750F1", value: item.totalOut, helper: plural(item.transactionCount, "transaction") }))}
-            />
-          )}
-        </SectionCard>
-
-        <SectionCard title="First time this month">
-          {insights.merchantInsights.newMerchants.length === 0 ? (
-            <EmptyText>No new merchants compared with last month.</EmptyText>
-          ) : (
-            <div className="divide-y divide-stroke dark:divide-stroke-dark">
-              {insights.merchantInsights.newMerchants.map((item) => (
-                <div key={item.key} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-dark dark:text-white">{item.name}</p>
-                    <p className="text-xs text-dark-5 dark:text-dark-6">{plural(item.transactionCount, "transaction")}</p>
-                  </div>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-red">{item.totalOut ? `-${formatCurrency(item.totalOut)}` : "—"}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard title="Unusually large">
-          {insights.anomalies.length === 0 ? (
-            <EmptyText>Nothing over 3× the month&apos;s average transaction.</EmptyText>
-          ) : (
-            <TransactionRows transactions={insights.anomalies} />
+            <BigSpendingsList key={month} entries={big} onChanged={() => loadInsights(month)} />
           )}
         </SectionCard>
       </div>
-
-      <SectionCard title="Recurring payments">
-        <RecurringList items={insights.recurringMerchants} />
-      </SectionCard>
     </div>
   );
 }

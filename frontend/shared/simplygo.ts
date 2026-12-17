@@ -1,3 +1,5 @@
+import { DEFAULT_TIME_ZONE, formatDateTimeIn } from "./timezone";
+
 /** The SimplyGo add-on (data-service /api/agent/simplygo), as the apps get it. */
 
 export type SimplyGoState = "off" | "disabled" | "stopped" | "signed_out" | "otp" | "paused" | "backoff" | "ok";
@@ -72,8 +74,9 @@ export const BUS_MRT_QUESTION = "Mark BUS/MRT charges from linked cards as Inter
 export const BUS_MRT_EXPLAINER =
   "Each ride is now its own entry, from SimplyGo. Your bank also charges the day's rides as one BUS/MRT line, so without this your transport is counted twice. Statement reconcile still matches those lines.";
 
-export const sgWhen = (value: string | null) =>
-  value ? new Date(value).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+/** "17 Dec, 14:05" in the user's time zone (Singapore unless given), or "never". */
+export const sgWhen = (value: string | null, zone: string = DEFAULT_TIME_ZONE) =>
+  value ? formatDateTimeIn(value, zone, false) || "never" : "never";
 
 /** The last run in a few words: "7 legs read, 3 written, 2 waiting for a card". */
 export function sgRunText(run: SimplyGoStatus["lastRun"]) {

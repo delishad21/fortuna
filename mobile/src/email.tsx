@@ -2,8 +2,9 @@ import React, { useState } from "react";
 import { Linking, RefreshControl, View } from "react-native";
 import { useApi, useResource } from "./api";
 import { useChatApi } from "./chat/api";
-import { Button, Card, confirm, fmtDate, Group, Input, KeyValue, ListItem, notice, Pill, Screen, Section, State, toast, Txt } from "./ui";
+import { Button, Card, confirm, fmtWhen, Group, Input, KeyValue, ListItem, notice, Pill, Screen, Section, State, toast, Txt } from "./ui";
 import { ConnectionStatus } from "./connections";
+import { GmailSetupSheet } from "./gmailSetup";
 import {
   aiCostText,
   kindLabel,
@@ -12,6 +13,7 @@ import {
   type EmailReaderStatus,
   type EmailTemplateRow,
 } from "../../frontend/shared/emailReader";
+import { currentTimeZone } from "./timezone";
 import { connectionWhen, emailBanksText, emailRunText, emailSummary, type ConnectionAction } from "../../frontend/shared/connections";
 
 const TONES = { active: "green", candidate: "purple", broken: "red", retired: "neutral", rejected: "neutral" } as const;
@@ -32,6 +34,7 @@ export function GmailScreen({ navigation }: any) {
   const [formOpen, setFormOpen] = useState(false);
   const [address, setAddress] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [guide, setGuide] = useState(false);
   const data = status.data;
 
   const run = async (key: string, work: () => Promise<unknown>, done?: string | ((result: any) => string | void)) => {
@@ -52,7 +55,7 @@ export function GmailScreen({ navigation }: any) {
     run(key, () => call(operation, ...args), done);
 
   if (!data) return <Screen><State {...status} /></Screen>;
-  const summary = emailSummary(data);
+  const summary = emailSummary(data, new Date(), currentTimeZone());
   const connected = data.connection.connected;
   const showForm = !connected || formOpen;
   const mailAddress = address ?? data.connection.address ?? "";
@@ -124,6 +127,12 @@ export function GmailScreen({ navigation }: any) {
       {showForm ? (
         <Card>
           <Txt bold>{connected ? "New app password" : "Connect Gmail"}</Txt>
+          {!connected ? (
+            <>
+              <Txt size={14}>Fortuna needs a Google app password. Setting one up takes a few steps in your Google Account.</Txt>
+              <Button title="How to set this up" secondary compact icon="book-outline" onPress={() => setGuide(true)} />
+            </>
+          ) : null}
           <Input
             label="Gmail address"
             value={mailAddress}
@@ -146,7 +155,10 @@ export function GmailScreen({ navigation }: any) {
           <Txt muted size={13}>
             Google doesn’t list app passwords in its menus; open the page directly (2-Step Verification must be on). Fortuna keeps it encrypted and only reads mail.
           </Txt>
-          <Button title="Create an app password" secondary compact onPress={() => void Linking.openURL("https://myaccount.google.com/apppasswords")} />
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Button title="Create an app password" secondary compact onPress={() => void Linking.openURL("https://myaccount.google.com/apppasswords")} />
+            <Button title="How to set this up" ghost compact onPress={() => setGuide(true)} />
+          </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button
               title="Save and test"
@@ -180,8 +192,8 @@ export function GmailScreen({ navigation }: any) {
             <Card>
               <KeyValue label="Address" value={data.connection.address ?? ""} />
               {data.mailboxCheck ? <Txt size={13} tone={data.mailboxCheck.status === "ok" ? undefined : "red"}>{data.mailboxCheck.detail}</Txt> : null}
-              <KeyValue label="Last worked" value={connectionWhen(data.lastSuccessAt)} />
-              {data.lastError ? <Txt muted size={13}>{`Last error (${connectionWhen(data.lastErrorAt)}): ${data.lastError}`}</Txt> : null}
+              <KeyValue label="Last worked" value={connectionWhen(data.lastSuccessAt, currentTimeZone())} />
+              {data.lastError ? <Txt muted size={13}>{`Last error (${connectionWhen(data.lastErrorAt, currentTimeZone())}): ${data.lastError}`}</Txt> : null}
               <KeyValue
                 label="AI, 30 days"
                 value={`${data.aiLast30Days.calls} ${data.aiLast30Days.calls === 1 ? "email" : "emails"}${data.aiLast30Days.costUsd ? ` · US$${data.aiLast30Days.costUsd.toFixed(4)}` : ""}${data.waitingForAi ? ` · ${data.waitingForAi} waiting` : ""}`}
@@ -253,7 +265,7 @@ export function GmailScreen({ navigation }: any) {
                         ? "Not a transaction"
                         : row.status.replace(/_/g, " ")
                   }
-                  subtitle={`${row.sender} · ${fmtDate(row.receivedAt)}${row.reason ? `\n${row.reason}` : ""}`}
+                  subtitle={`${row.sender} · ${fmtWhen(row.receivedAt)}${row.reason ? `\n${row.reason}` : ""}`}
                   value={aiCostText(row.costUsd, row.provider)}
                 />
               ))}
@@ -287,6 +299,7 @@ export function GmailScreen({ navigation }: any) {
           />
         </>
       ) : null}
+      <GmailSetupSheet visible={guide} onClose={() => setGuide(false)} />
     </Screen>
   );
 }

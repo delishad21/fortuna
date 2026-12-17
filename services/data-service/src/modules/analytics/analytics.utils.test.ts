@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildCategoryBreakdown,
+  buildFlowSeries,
   buildStatementCoverage,
   centeredWindow,
   getEffectiveIn,
@@ -160,5 +161,40 @@ describe("centered month window", () => {
 
   it("shows everything when there are fewer months than the window", () => {
     assert.deepEqual(centeredWindow(5, 4, 6), [0, 5]);
+  });
+});
+
+describe("flow series", () => {
+  const tx = (id: string, day: string, amounts: { amountIn?: number; amountOut?: number }) => ({
+    id,
+    date: new Date(`${day}T00:00:00Z`),
+    description: id,
+    ...amounts,
+  });
+  const rows = [
+    tx("a", "2026-11-02", { amountOut: 10 }),
+    tx("b", "2026-11-02", { amountOut: 5.5 }),
+    tx("c", "2026-11-03", { amountIn: 100 }),
+    tx("d", "2026-12-01", { amountOut: 99 }),
+  ];
+
+  it("sums money in and out per day, keeping empty days and the keys' order", () => {
+    const series = buildFlowSeries(["2026-11-01", "2026-11-02", "2026-11-03"], rows, "day");
+    assert.deepEqual(
+      series.map(({ key, totalIn, totalOut, net, transactionCount }) => [key, totalIn, totalOut, net, transactionCount]),
+      [
+        ["2026-11-01", 0, 0, 0, 0],
+        ["2026-11-02", 0, 15.5, -15.5, 2],
+        ["2026-11-03", 100, 0, 100, 1],
+      ],
+    );
+  });
+
+  it("sums per month and leaves out rows outside the keys", () => {
+    const series = buildFlowSeries(["2026-11"], rows, "month");
+    assert.equal(series.length, 1);
+    assert.equal(series[0].totalOut, 15.5);
+    assert.equal(series[0].totalIn, 100);
+    assert.equal(series[0].transactionCount, 3);
   });
 });

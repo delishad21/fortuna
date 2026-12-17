@@ -4,7 +4,7 @@ export const SETTINGS_SECTIONS = [
   { key: "categories", title: "Categories", hint: "Categories and what counts as spending" },
   { key: "rules", title: "Rules & AI", hint: "Instructions, rules and the AI provider" },
   { key: "connections", title: "Connections", hint: "Gmail and SimplyGo" },
-  { key: "account", title: "Account", hint: "Profile, password, phones and tokens" },
+  { key: "account", title: "Account", hint: "Profile, time zone, password, phones and tokens" },
 ] as const;
 
 export type SettingsSectionKey = (typeof SETTINGS_SECTIONS)[number]["key"];
@@ -22,8 +22,8 @@ const OLD_TABS: Record<string, SettingsSectionKey> = {
 export const settingsHref = (section: SettingsSectionKey) => `/settings/${section}`;
 
 /**
- * The page an old /settings?tab=… link should go to, or null to stay on
- * /settings. A #fragment such as #instructions is kept by the browser.
+ * The page an old /settings?tab=… link should go to, or null when it names
+ * no old tab. A #fragment such as #instructions is kept by the browser.
  */
 export function settingsRedirect(tab: string | string[] | undefined | null): string | null {
   const value = Array.isArray(tab) ? tab[0] : tab;

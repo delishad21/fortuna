@@ -4,6 +4,7 @@ import { auth } from "@/lib/actionAuth";
 import { prisma } from "@/lib/db/client";
 import { compare, hash } from "bcryptjs";
 import { effectiveWorkflowMode, isWorkflowMode, type WorkflowMode } from "@/lib/workflow";
+import { cleanTimeZonePreference, DEFAULT_TIME_ZONE_PREFERENCE, isTimeZone, type TimeZonePreference } from "@/lib/timezone";
 
 export interface UserProfile {
   id: string;
@@ -270,4 +271,41 @@ export async function setWorkflowMode(mode: WorkflowMode): Promise<{ mode: Workf
     update: { workflowMode: mode },
   });
   return { mode, chosen: true };
+}
+
+/**
+ * The time zone dates and "today" are shown in (Settings › Account): the
+ * chosen zone, Singapore by default, or the device's own with useDevice on.
+ * Signed out, Singapore.
+ */
+export async function getTimeZonePreference(): Promise<TimeZonePreference> {
+  const session = await auth();
+  if (!session?.user?.id) return DEFAULT_TIME_ZONE_PREFERENCE;
+  const settings = await prisma.userSettings.findUnique({
+    where: { userId: session.user.id },
+    select: { timezone: true, useDeviceTimezone: true },
+  });
+  return cleanTimeZonePreference({ timezone: settings?.timezone, useDevice: settings?.useDeviceTimezone });
+}
+
+/**
+ * Chooses a zone or turns "Use device time zone" on or off. With it on, the
+ * apps send the device's zone, kept as the zone so the server's "today"
+ * follows the device too.
+ */
+export async function setTimeZonePreference(input: { timezone?: string; useDevice?: boolean }): Promise<TimeZonePreference> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Not authenticated");
+  if (input.timezone !== undefined && !isTimeZone(input.timezone)) throw new Error("Choose a time zone from the list");
+  const data = {
+    ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+    ...(typeof input.useDevice === "boolean" ? { useDeviceTimezone: input.useDevice } : {}),
+  };
+  const settings = await prisma.userSettings.upsert({
+    where: { userId: session.user.id },
+    create: { userId: session.user.id, ...data },
+    update: data,
+    select: { timezone: true, useDeviceTimezone: true },
+  });
+  return cleanTimeZonePreference({ timezone: settings.timezone, useDevice: settings.useDeviceTimezone });
 }

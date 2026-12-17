@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "../../lib/prisma";
 import { deleteImageIfUnused, imageBytesFromInput, saveImage } from "../images/image-store";
 import { moveAccountSources, moveCardSources } from "../sources/sources.service";
+import { ALL_ROWS, ANY_REVIEW, LEDGER_COUNT_WHERE } from "../../lib/ledger-scope";
 
 /**
  * Accounts (FinancialAccount), the statement identifiers that map to them and
@@ -62,7 +63,8 @@ export const imageUrl = (imageId: string | null | undefined) =>
 const accountInclude = {
   identifiers: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
   cards: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-  _count: { select: { transactions: true } },
+  // The ledger: no split parents, nothing waiting for review (lib/ledger-scope.ts).
+  _count: { select: { transactions: { where: LEDGER_COUNT_WHERE } } },
 } satisfies Prisma.FinancialAccountInclude;
 
 type AccountRow = Prisma.FinancialAccountGetPayload<{ include: typeof accountInclude }>;
@@ -82,7 +84,18 @@ export function publicCard(card: CardRow, account?: { imageId: string | null }) 
   };
 }
 
-export function publicAccount(account: AccountRow) {
+/** Entries waiting for review per account: outside its transaction count until reviewed. */
+async function waitingCounts(db: Db, userId: string, accountIds: string[]) {
+  if (!accountIds.length) return new Map<string, number>();
+  const rows = await db.transaction.groupBy({
+    by: ["accountId"],
+    where: { userId, splitAt: null, reviewStatus: "to_review", accountId: { in: accountIds } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((row) => [row.accountId as string, row._count._all]));
+}
+
+export function publicAccount(account: AccountRow, waitingCount = 0) {
   return {
     id: account.id,
     name: account.name,
@@ -97,7 +110,10 @@ export function publicAccount(account: AccountRow) {
     imageUrl: imageUrl(account.imageId),
     identifiers: account.identifiers.map((i) => ({ id: i.id, identifier: i.accountIdentifier })),
     cards: account.cards.map((card) => publicCard(card, account)),
+    /** Its entries in the ledger: reviewed, split parents left out. */
     transactionCount: account._count.transactions,
+    /** Its entries waiting for review. */
+    waitingCount,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
   };
@@ -119,7 +135,9 @@ export async function getAccount(db: Db, userId: string, accountId: string) {
     where: { id: accountId, userId },
     include: accountInclude,
   });
-  return publicAccount(account ?? fail(404, "Account not found"));
+  if (!account) return fail(404, "Account not found");
+  const waiting = await waitingCounts(db, userId, [account.id]);
+  return publicAccount(account, waiting.get(account.id) ?? 0);
 }
 
 export async function listAccounts(
@@ -136,7 +154,8 @@ export async function listAccounts(
     include: accountInclude,
     orderBy: [{ archived: "asc" }, { name: "asc" }],
   });
-  return accounts.map(publicAccount);
+  const waiting = await waitingCounts(db, userId, accounts.map((account) => account.id));
+  return accounts.map((account) => publicAccount(account, waiting.get(account.id) ?? 0));
 }
 
 async function assertIdentifiersFree(db: Db, userId: string, identifiers: string[]) {
@@ -197,7 +216,7 @@ export async function updateAccount(db: Db, userId: string, accountId: string, i
 export async function markAccountReviewed(db: Db, userId: string, accountId: string) {
   await db.financialAccount.update({ where: { id: accountId }, data: { autoCreated: false } });
   const flagged = await db.transaction.findMany({
-    where: { userId, accountId, reviewReasons: { has: "new_account" } },
+    where: { userId, accountId, ...ANY_REVIEW, reviewReasons: { has: "new_account" } },
     select: { id: true, reviewReasons: true },
   });
   for (const row of flagged)
@@ -219,7 +238,8 @@ export async function confirmAccount(db: Db, userId: string, accountId: string) 
 export async function deleteAccount(db: Db, userId: string, accountId: string) {
   const account = await ownedAccount(db, userId, accountId);
   const [count, cards, identifiers] = await Promise.all([
-    db.transaction.count({ where: { userId, accountId } }),
+    // Every row, split parents and entries waiting for review too.
+    db.transaction.count({ where: { userId, accountId, ...ALL_ROWS } }),
     db.card.findMany({ where: { accountId }, select: { imageId: true } }),
     db.accountIdentifier.findMany({ where: { accountId }, select: { accountIdentifier: true } }),
   ]);
@@ -227,7 +247,7 @@ export async function deleteAccount(db: Db, userId: string, accountId: string) {
     fail(409, `${account.name} has ${count} transaction${count === 1 ? "" : "s"}; archive it or merge it into another account instead`);
   if (identifiers.length) {
     const used = await db.transaction.count({
-      where: { userId, accountIdentifier: { in: identifiers.map((i) => i.accountIdentifier) } },
+      where: { userId, ...ALL_ROWS, accountIdentifier: { in: identifiers.map((i) => i.accountIdentifier) } },
     });
     if (used > 0) fail(409, `${account.name}'s identifiers are still used by transactions`);
   }
@@ -254,7 +274,7 @@ export async function mergeAccount(db: Db, userId: string, sourceId: string, tar
   for (const card of sourceCards) {
     const twin = targetByLast4.get(card.last4);
     if (twin) {
-      const rows = await db.transaction.findMany({ where: { userId, cardId: card.id }, select: { id: true } });
+      const rows = await db.transaction.findMany({ where: { userId, ...ALL_ROWS, cardId: card.id }, select: { id: true } });
       twins.push({ source: card, twin, transactionIds: rows.map((r) => r.id) });
     } else {
       await db.card.update({ where: { id: card.id }, data: { accountId: target.id } });
@@ -308,7 +328,7 @@ export async function attachIdentifier(db: Db, userId: string, accountId: string
 export async function detachIdentifier(db: Db, userId: string, identifierId: string) {
   const identifier = await db.accountIdentifier.findFirst({ where: { id: identifierId, userId } });
   if (!identifier) return fail(404, "Identifier not found");
-  const used = await db.transaction.count({ where: { userId, accountIdentifier: identifier.accountIdentifier } });
+  const used = await db.transaction.count({ where: { userId, ...ALL_ROWS, accountIdentifier: identifier.accountIdentifier } });
   if (used > 0)
     fail(409, `${identifier.accountIdentifier} is used by ${used} transaction${used === 1 ? "" : "s"}; move it to another account instead`);
   await db.accountIdentifier.delete({ where: { id: identifier.id } });
