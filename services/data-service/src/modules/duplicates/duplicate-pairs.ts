@@ -1,4 +1,5 @@
 import prisma from "../../lib/prisma";
+import { MOVEMENT_ROWS } from "../../lib/ledger-scope";
 import { scoreDuplicatePair } from "./duplicate-scoring";
 
 /**
@@ -21,12 +22,14 @@ export async function listDuplicatePairs(
   const rows = await prisma.transaction.findMany({
     where: {
       userId,
+      // The money as it moved: a split row is compared as the original, never as its parts.
+      ...MOVEMENT_ROWS,
       date: { gte: new Date(`${input.dateFrom}T00:00:00Z`), lte: new Date(`${input.dateTo}T23:59:59.999Z`) },
       ...(input.accountIdentifier ? { accountIdentifier: input.accountIdentifier } : {}),
     },
     select: {
       id: true, date: true, description: true, label: true, amountIn: true, amountOut: true, currency: true, accountIdentifier: true,
-      source: true, entrySource: true, metadata: true, reviewStatus: true, reimbursable: true, createdAt: true,
+      source: true, entrySource: true, metadata: true, reviewStatus: true, reimbursable: true, createdAt: true, splitAt: true,
       _count: { select: { tripEntries: true, tripFundings: true } },
     },
     orderBy: { date: "asc" },
@@ -59,6 +62,7 @@ export async function listDuplicatePairs(
     account: row.accountIdentifier ? `••••${row.accountIdentifier.replace(/\s/g, "").slice(-4)}` : null,
     entrySource: row.entrySource,
     linkedToTrip: row._count.tripEntries + row._count.tripFundings > 0,
+    ...(row.splitAt ? { split: true } : {}),
     addedAt: row.createdAt.toISOString(),
   });
   const pairs = [];
@@ -69,8 +73,10 @@ export async function listDuplicatePairs(
         if (notDuplicateOf(left.metadata).includes(right.id) || notDuplicateOf(right.metadata).includes(left.id)) continue;
         const score = scoreDuplicatePair(candidate(left), candidate(right));
         if (!score) continue;
-        // Keep the one other records rely on (a trip link), else the one from a statement, else the older one.
-        const weight = (row: typeof left) => row._count.tripEntries * 4 + row._count.tripFundings * 4 + (row.entrySource === "statement" ? 2 : 0);
+        // Keep a split row (its parts are the ledger), else the one other records rely on
+        // (a trip link), else the one from a statement, else the older one.
+        const weight = (row: typeof left) =>
+          (row.splitAt ? 8 : 0) + row._count.tripEntries * 4 + row._count.tripFundings * 4 + (row.entrySource === "statement" ? 2 : 0);
         const [keep, other] = weight(right) > weight(left) ? [right, left] : [left, right];
         pairs.push({
           score: Math.round(score.score * 100) / 100,

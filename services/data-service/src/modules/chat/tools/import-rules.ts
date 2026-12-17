@@ -6,6 +6,7 @@ import {
 } from "../../transactions/transactions.service";
 import { ChatContext, ChatError, idSchema } from "../contracts";
 import { ToolDefinition } from "../providers/provider";
+import { ANY_REVIEW } from "../../../lib/ledger-scope";
 
 const str = { type: "string" };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
@@ -187,7 +188,8 @@ export class RuleTools {
       : new Date(to.getTime() - 365 * 86400000);
     const saved = testSaved
       ? await this.db.transaction.findMany({
-          where: { userId, date: { gte: from, lte: to } },
+          // Rules apply to entries waiting for review too.
+          where: { userId, ...ANY_REVIEW, date: { gte: from, lte: to } },
           select: {
             id: true,
             date: true,

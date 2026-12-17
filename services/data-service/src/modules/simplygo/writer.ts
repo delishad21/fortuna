@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient, type SimplyGoCard, type SimplyGoLeg } from "@prisma/client";
+import { ANY_REVIEW, MOVEMENT_ROWS } from "../../lib/ledger-scope";
 import prisma from "../../lib/prisma";
 import { AssistantEntries, type EntryActor } from "../transactions/assistant-entries.service";
 import { CreateEntrySchema } from "../transactions/assistant-entries";
@@ -122,6 +123,8 @@ async function entriesWithLegs(db: Db, userId: string, days: string[], except: S
   const rows = await db.transaction.findMany({
     where: {
       userId,
+      // A journey split into parts is still the journey (ledger-scope.ts).
+      ...MOVEMENT_ROWS,
       date: { gte: from, lte: new Date(`${sorted[sorted.length - 1]}T00:00:00.000Z`) },
       OR: SIMPLYGO_IDS.map((prefix) => ({ externalId: { startsWith: prefix } })),
     },
@@ -385,6 +388,8 @@ async function topUpsFromBank(db: Db, userId: string, cardOf: Map<string, Simply
   const charges = await db.transaction.findMany({
     where: {
       userId,
+      // Charges waiting for review too: their top-ups are matched like any other.
+      ...ANY_REVIEW,
       accountId: { not: walletId },
       amountOut: { not: null },
       date: { gte: new Date(now.getTime() - KEEP_DAYS * DAY) },
@@ -401,6 +406,7 @@ async function topUpsFromBank(db: Db, userId: string, cardOf: Map<string, Simply
     const already = await db.transaction.findFirst({
       where: {
         userId,
+        ...MOVEMENT_ROWS,
         OR: [
           { externalId },
           { accountId: walletId, amountIn: amount, date: { gte: new Date(charge.date.getTime() - 2 * DAY), lte: new Date(charge.date.getTime() + 2 * DAY) } },

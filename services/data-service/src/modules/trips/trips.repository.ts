@@ -1,5 +1,6 @@
 import prisma from "../../lib/prisma";
 import { Prisma } from "@prisma/client";
+import { ledgerRowsSql } from "../../lib/ledger-scope";
 import { createHash, randomUUID } from "crypto";
 import {
   tripMoney,
@@ -374,7 +375,7 @@ export class TripRepository {
       const linkedRows = await tx.$queryRaw<Array<{ amountIn: unknown }>>`
         SELECT amount_in AS "amountIn"
         FROM transactions
-        WHERE id = ${linkedBankTransactionId} AND user_id = ${userId}
+        WHERE id = ${linkedBankTransactionId} AND user_id = ${userId} AND split_at IS NULL
         LIMIT 1
       `;
       if (!linkedRows[0]) {
@@ -2609,7 +2610,7 @@ export class TripRepository {
           amount_out AS "amountOut",
           currency
         FROM transactions
-        WHERE id = ${input.bankTransactionId} AND user_id = ${userId}
+        WHERE id = ${input.bankTransactionId} AND user_id = ${userId} AND split_at IS NULL
         LIMIT 1
       `;
       if (!transaction[0]) {
@@ -2817,7 +2818,7 @@ export class TripRepository {
           amount_out AS "amountOut",
           currency
         FROM transactions
-        WHERE id = ${transactionId} AND user_id = ${userId}
+        WHERE id = ${transactionId} AND user_id = ${userId} AND split_at IS NULL
         LIMIT 1
       `;
       const transaction = rows[0];
@@ -4157,6 +4158,7 @@ export class TripRepository {
           FROM transactions t
           WHERE
             t.user_id = ${userId}
+            AND ${ledgerRowsSql("t")}
             AND t.amount_out IS NOT NULL
             AND t.date BETWEEN ${startWindow} AND ${endWindow}
             AND t.amount_out = ${expected}
@@ -5728,7 +5730,7 @@ export class TripRepository {
     const query = search?.trim();
     const cappedLimit = Math.max(1, Math.min(limit, 300));
     const cappedOffset = Math.max(0, offset);
-    const whereConditions: Prisma.Sql[] = [Prisma.sql`t.user_id = ${userId}`];
+    const whereConditions: Prisma.Sql[] = [Prisma.sql`t.user_id = ${userId}`, ledgerRowsSql("t")];
 
     if (query) {
       whereConditions.push(
@@ -5808,7 +5810,7 @@ export class TripRepository {
     const query = search?.trim();
     const cappedLimit = Math.max(1, Math.min(limit, 300));
     const cappedOffset = Math.max(0, offset);
-    const whereConditions: Prisma.Sql[] = [Prisma.sql`t.user_id = ${userId}`];
+    const whereConditions: Prisma.Sql[] = [Prisma.sql`t.user_id = ${userId}`, ledgerRowsSql("t")];
 
     if (query) {
       whereConditions.push(
@@ -6277,7 +6279,7 @@ export class TripRepository {
         t.currency,
         t.metadata
       FROM transactions t
-      WHERE t.user_id = ${userId} AND t.id IN (${Prisma.join(uniqueIds)})
+      WHERE t.user_id = ${userId} AND split_at IS NULL AND t.id IN (${Prisma.join(uniqueIds)})
     `;
 
     for (const source of sourceTransactions) {

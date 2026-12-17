@@ -5,6 +5,7 @@ import { authenticatedUserId, requireAccountAuth, requireAccountAuthAnyOf } from
 import { applyBusMrtToPast, pastBusMrt, setBusMrtInternal } from "./bus-mrt";
 import { linkCard } from "./cards";
 import { checkNow, resendCode, setEnabled, setStopped, signIn, signOut, simplygoCards, simplygoStatus, submitCode } from "./service";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * /api/agent/simplygo: the SimplyGo add-on, for the web and mobile apps
@@ -43,6 +44,8 @@ export async function recentJourneys(userId: string, options: { days: number; li
   const rows = await prisma.transaction.findMany({
     where: {
       userId,
+      // The journeys Fortuna wrote, waiting for review or not.
+      ...ANY_REVIEW,
       date: { gte: new Date(`${since.toISOString().slice(0, 10)}T00:00:00.000Z`) },
       OR: [{ externalId: { startsWith: "simplygo:" } }, { externalId: { startsWith: "notif:sg.com.transitlink:" } }],
     },

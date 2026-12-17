@@ -10,6 +10,7 @@
  * the row to the entry for swapCommittedRows).
  */
 import { Prisma } from "@prisma/client";
+import { MOVEMENT_ROWS } from "../../lib/ledger-scope";
 import {
   RECONCILE_LAG_DAYS,
   RECONCILE_LEAD_DAYS,
@@ -25,6 +26,7 @@ import {
 } from "../reimbursements/links.service";
 import { transactionKey } from "../reimbursements/links.core";
 import { TripRepository } from "../trips/trips.repository";
+import { splitPartIds } from "../transactions/split-parts";
 import { knownAmountPatch, refreshEstimates, rowOriginal } from "../transactions/foreign-amounts";
 import { draftStatementSpans } from "../statements/statement-periods.service";
 import {
@@ -189,6 +191,8 @@ export async function loadReconcilePlan(
       ? db.transaction.findMany({
           where: {
             userId,
+            // A split entry is matched as the original, by the amount that moved, never by its parts.
+            ...MOVEMENT_ROWS,
             reconciled: false,
             OR: windows.map((window) => ({
               accountId: window.accountId,
@@ -200,7 +204,7 @@ export async function loadReconcilePlan(
         })
       : [],
     manualIds.length
-      ? db.transaction.findMany({ where: { userId, id: { in: manualIds } }, select: entrySelect })
+      ? db.transaction.findMany({ where: { userId, ...MOVEMENT_ROWS, id: { in: manualIds } }, select: entrySelect })
       : [],
   ]);
   // A SimplyGo statement's journeys may be booked to each card's own account (the SimplyGo add-on): they match too.
@@ -209,6 +213,7 @@ export async function loadReconcilePlan(
     ? await db.transaction.findMany({
         where: {
           userId,
+          ...MOVEMENT_ROWS,
           reconciled: false,
           accountId: { notIn: transitAccounts },
           OR: JOURNEY_ID_PREFIXES.map((prefix) => ({ externalId: { startsWith: prefix } })),
@@ -266,6 +271,7 @@ async function findElsewhere(
   const saved = await db.transaction.findMany({
     where: {
       userId,
+      ...MOVEMENT_ROWS,
       reconciled: true,
       accountId: { not: null, notIn: [...periods.keys()] },
       date: { gte: from, lt: to },
@@ -331,7 +337,7 @@ export async function nextOverrides(
   ];
   const found = wanted.length
     ? await db.transaction.findMany({
-        where: { userId, id: { in: [...new Set(wanted)] } },
+        where: { userId, ...MOVEMENT_ROWS, id: { in: [...new Set(wanted)] } },
         select: { id: true, reconciled: true },
       })
     : [];
@@ -405,9 +411,10 @@ export async function applyReconcilePlan(
   if (ids.length) await lockEnds(db, userId, ids.map(transactionKey));
   const current = ids.length
     ? await db.transaction.findMany({
-        where: { userId, id: { in: ids } },
+        where: { userId, ...MOVEMENT_ROWS, id: { in: ids } },
         select: {
           id: true,
+          splitAt: true,
           externalId: true,
           reconciled: true,
           accountId: true,
@@ -470,6 +477,12 @@ export async function applyReconcilePlan(
         : {}),
     };
     const accountId = input.accountOf(match.rowId);
+    // A split entry's parts add up to its amount: a statement that says otherwise
+    // can't confirm it without undoing the split.
+    if (entry.splitAt && !sameAmount)
+      throw new ReconcileError(
+        `${input.draft.sourceFilename}: row ${match.rowIndex + 1} has a different amount from the split entry it matches. Undo the split or unmatch the row.`,
+      );
     // A foreign purchase's SGD amount is the statement's now, whatever it was
     // (an estimate, missing, or what the user gave); the old one stays in metadata.
     const original = rowOriginal(payload);
@@ -497,6 +510,19 @@ export async function applyReconcilePlan(
       },
     });
     if (!sameAmount) amountChanged.push(entry.id);
+    // Its parts are confirmed with it (and move with it to the statement's account).
+    if (entry.splitAt)
+      await db.transaction.updateMany({
+        where: { userId, splitParentId: entry.id },
+        data: {
+          reconciled: true,
+          reconciledAt: now,
+          importBatchId: input.batchId,
+          ...(accountId && accountId !== entry.accountId && !(isTransitRow(payload) && isJourneyId(entry.externalId))
+            ? { accountId, accountIdentifier: String(payload.accountIdentifier || "").trim() || undefined }
+            : {}),
+        },
+      });
     if (entry.originalCurrency) foreignCurrencies.add(entry.originalCurrency);
   }
   if (amountChanged.length) {
@@ -521,10 +547,14 @@ export async function applyReconcilePlan(
     if (leftover.action === "delete") toDelete.push(entry.id);
     else if (leftover.accountId) {
       await db.transaction.update({ where: { id: entry.id }, data: { accountId: leftover.accountId } });
+      if (entry.splitAt)
+        await db.transaction.updateMany({ where: { userId, splitParentId: entry.id }, data: { accountId: leftover.accountId } });
       moved += 1;
     }
   }
   if (toDelete.length) {
+    // A split entry goes with its parts (they cascade).
+    toDelete.push(...(await splitPartIds(db, userId, toDelete)));
     // Same path as deleting a transaction: trip records let go of it and links are cleaned up.
     await TripRepository.detachBankTransactionsTx(db, userId, toDelete, "deleted");
     const counterparts = await counterpartsOf(db, userId, toDelete);

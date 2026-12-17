@@ -4,6 +4,7 @@ import { GUESS_BATCH, requestGuesses, type Guess, type GuessInput } from "./doma
 import { LogoRejected, normaliseLogo } from "./logo-image";
 import { findLogo, logoDevKey, warnIfPublishableKey, type LogoResult } from "./logo-sources";
 import { cleanDomain, matchMerchant } from "./merchant";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * Merchant logos: each transaction is filed under its normalised merchant,
@@ -41,7 +42,8 @@ const later = (now: Date, attempts: number) => new Date(now.getTime() + Math.min
 export async function fileTransactions(db: Db, userId: string, options: LogoJobOptions = {}) {
   const now = options.now ?? new Date();
   const rows = await db.transaction.findMany({
-    where: { userId, logoCheckedAt: null, imageId: null, imageSource: null },
+    // Logos for every entry, waiting for review too.
+    where: { userId, ...ANY_REVIEW, logoCheckedAt: null, imageId: null, imageSource: null },
     select: { id: true, description: true, label: true, category: { select: { name: true } } },
     orderBy: { date: "desc" },
     take: options.maxTransactions ?? 2000,
@@ -219,7 +221,7 @@ export async function applyLogos(db: Db, userId: string, merchantKeys?: string[]
   let attached = 0;
   for (const merchant of merchants) {
     const replaced = await db.transaction.findMany({
-      where: { userId, logoMerchantKey: merchant.merchantKey, imageSource: "auto", imageId: { not: merchant.imageId } },
+      where: { userId, ...ANY_REVIEW, logoMerchantKey: merchant.merchantKey, imageSource: "auto", imageId: { not: merchant.imageId } },
       select: { imageId: true },
       distinct: ["imageId"],
     });
@@ -302,7 +304,7 @@ async function merchantOf(db: Db, userId: string, subject: MerchantSubject) {
  */
 async function repointMerchant(db: Db, userId: string, transactionId: string | null, merchantKey: string, imageId: string | null) {
   const previous = await db.transaction.findMany({
-    where: { userId, OR: [{ logoMerchantKey: merchantKey, imageSource: "auto" }, ...(transactionId ? [{ id: transactionId }] : [])] },
+    where: { userId, ...ANY_REVIEW, OR: [{ logoMerchantKey: merchantKey, imageSource: "auto" }, ...(transactionId ? [{ id: transactionId }] : [])] },
     select: { imageId: true },
     distinct: ["imageId"],
   });
@@ -322,7 +324,7 @@ async function repointMerchant(db: Db, userId: string, transactionId: string | n
   for (const old of previous) if (old.imageId !== imageId) await deleteImageIfUnused(db, old.imageId);
   // How many of the merchant's entries now show this logo (or none).
   return db.transaction.count({
-    where: { userId, logoMerchantKey: merchantKey, imageId, ...(imageId ? {} : { imageSource: null }) },
+    where: { userId, ...ANY_REVIEW, logoMerchantKey: merchantKey, imageId, ...(imageId ? {} : { imageSource: null }) },
   });
 }
 
@@ -429,7 +431,7 @@ export async function listMerchantLogos(db: Db, userId: string, search?: string)
   });
   const counts = await db.transaction.groupBy({
     by: ["logoMerchantKey"],
-    where: { userId, logoMerchantKey: { not: null } },
+    where: { userId, ...ANY_REVIEW, logoMerchantKey: { not: null } },
     _count: { _all: true },
   });
   const countByKey = new Map(counts.map((row) => [row.logoMerchantKey, row._count._all]));

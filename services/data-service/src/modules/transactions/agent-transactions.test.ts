@@ -76,7 +76,7 @@ test("transactions:write is required to write assistant entries", () =>
     }
   }));
 
-test("the same externalId updates the entry, which shows in the ledger and analytics at once", () =>
+test("the same externalId updates the entry, which waits in To review outside the ledger", () =>
   withChatDb(async (db) => {
     const user = await db.user.create({ data: { username: "entries-idem" } });
     const other = await db.user.create({ data: { username: "entries-idem-other" } });
@@ -151,22 +151,27 @@ test("the same externalId updates the entry, which shows in the ledger and analy
       );
       assert.equal(await db.transaction.count({ where: { userId: other.id } }), 1);
 
-      // In the ledger, filterable by source and reconciled state.
+      // Waiting for review: outside the ledger's list until reviewed, filterable by source and reconciled state.
       await withDatabase(db, async () => {
+        assert.deepEqual(
+          (await TransactionService.getTransactions(user.id, { entrySources: ["assistant"] })).transactions,
+          [],
+        );
         const assistantOnly = await TransactionService.getTransactions(user.id, {
           entrySources: ["assistant"],
           reconciled: false,
+          reviewStatus: "to_review",
         });
         assert.deepEqual(assistantOnly.transactions.map((row: any) => row.id), [created.transaction.id]);
         const reconciled = await TransactionService.getTransactions(user.id, { reconciled: true });
         assert.deepEqual(reconciled.transactions.map((row: any) => row.entrySource), ["statement"]);
       });
 
-      // And in analytics straight away.
+      // Nor in analytics: it counts once reviewed (review-ledger.test.ts).
       const spending = (await (
         await fetch(`${base}/analytics/spending?groupBy=category&from=2026-11-01&to=2026-11-30`, { headers: writer })
       ).json()) as any;
-      assert.deepEqual(spending.rows.find((row: any) => row.label === "Food"), { label: "Food", amount: 7.2 });
+      assert.equal(spending.rows.find((row: any) => row.label === "Food"), undefined);
 
       // Changes by external id; money in clears money out.
       const patched = await fetch(`${base}/transactions/external/notif-42`, {

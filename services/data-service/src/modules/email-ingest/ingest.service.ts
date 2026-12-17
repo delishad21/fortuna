@@ -1,4 +1,5 @@
 import { Prisma, type EmailTemplate } from "@prisma/client";
+import { ALL_ROWS } from "../../lib/ledger-scope";
 import prisma from "../../lib/prisma";
 import { AssistantEntries, type EmailDiscovery, type EntryActor } from "../transactions/assistant-entries.service";
 import { CreateEntrySchema, type CreateEntryInput } from "../transactions/assistant-entries";
@@ -548,7 +549,8 @@ export async function refreshTrust(userId: string) {
       select: { transactionId: true, facts: true },
     });
     const entries = await prisma.transaction.findMany({
-      where: { userId, id: { in: messages.map((message) => message.transactionId!) } },
+      // A message's entry may have been split since: the original keeps what the message said.
+      where: { userId, ...ALL_ROWS, id: { in: messages.map((message) => message.transactionId!) } },
       select: { id: true, reviewStatus: true, date: true, amountIn: true, amountOut: true, originalAmount: true, originalCurrency: true, metadata: true },
     });
     const byId = new Map(entries.map((entry) => [entry.id, entry]));

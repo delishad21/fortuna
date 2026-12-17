@@ -1,4 +1,5 @@
 import { databaseContext } from "./database-context";
+import { ledgerScoped } from "./ledger-scope";
 import { PrismaClient } from "@prisma/client";
 
 const prismaClientSingleton = () => {
@@ -12,10 +13,14 @@ declare global {
 const prisma = globalThis.prismaGlobal ?? prismaClientSingleton();
 
 // Domain services may join an outer approval transaction without opening a second connection.
+// Every client it hands out leaves split parents and entries waiting for review out of
+// transaction reads (ledger-scope.ts).
+const scopedRoot = ledgerScoped(prisma);
 const scopedPrisma: PrismaClient = new Proxy(prisma, {
-  get(target, property) {
+  get(_target, property) {
     const context = databaseContext.getStore();
-    const client = context?.client && context.client !== scopedPrisma ? context.client : target;
+    const client =
+      context?.client && context.client !== scopedPrisma ? ledgerScoped(context.client) : scopedRoot;
     if (property === "$transaction" && context?.transaction) {
       return (work: unknown) =>
         typeof work === "function"

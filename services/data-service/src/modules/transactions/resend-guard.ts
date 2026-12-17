@@ -66,7 +66,7 @@ export function editedFieldsOf(body: Record<string, unknown> | null | undefined)
   return fields;
 }
 
-export type Ownership = "reviewed" | "corrected" | "edited" | "reviewed_before";
+export type Ownership = "split" | "reviewed" | "corrected" | "edited" | "reviewed_before";
 
 /**
  * Why an entry belongs to the user now, or null when nobody has looked at it:
@@ -74,8 +74,10 @@ export type Ownership = "reviewed" | "corrected" | "edited" | "reviewed_before";
  * hand, or it was reviewed before and went back into the queue.
  */
 export function ownership(entry: { reviewStatus: string; metadata: unknown }): Ownership | null {
-  if (entry.reviewStatus === "reviewed") return "reviewed";
   const metadata = record(entry.metadata);
+  // Split into parts (transactions/split.service.ts): the parts are the user's, the original stays as it is.
+  if (metadata.split && typeof metadata.split === "object") return "split";
+  if (entry.reviewStatus === "reviewed") return "reviewed";
   if (record(metadata.classification).decidedBy === "correction") return "corrected";
   if (userEditedFields(metadata).length) return "edited";
   if (typeof metadata.reviewedBefore === "string") return "reviewed_before";
@@ -83,6 +85,7 @@ export function ownership(entry: { reviewStatus: string; metadata: unknown }): O
 }
 
 export const OWNERSHIP_REASONS: Record<Ownership, string> = {
+  split: "The user split the entry into parts",
   reviewed: "The entry is reviewed",
   corrected: "The user corrected the entry's category",
   edited: "The user edited the entry by hand",

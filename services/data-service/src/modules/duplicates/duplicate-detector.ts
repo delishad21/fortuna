@@ -1,4 +1,5 @@
 import prisma from "../../lib/prisma";
+import { MOVEMENT_ROWS } from "../../lib/ledger-scope";
 import { DATE_THRESHOLD_DAYS, scoreDuplicatePair } from "./duplicate-scoring";
 
 export interface DuplicateMatch {
@@ -75,6 +76,8 @@ export class DuplicateDetector {
     const candidates = await prisma.transaction.findMany({
       where: {
         userId,
+        // The money as it moved: a split row is found by its original amount, never by its parts.
+        ...MOVEMENT_ROWS,
         date: {
           gte: dateFrom,
           lte: dateTo,

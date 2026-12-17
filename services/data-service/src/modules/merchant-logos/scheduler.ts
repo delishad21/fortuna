@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { logoDevKey } from "./logo-sources";
 import { runMerchantLogos, type LogoJobStats } from "./merchant-logos.service";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * Runs the merchant-logo job in the data service (the only process with the
@@ -46,7 +47,7 @@ async function usersWithWork(client: PrismaClient) {
   const now = new Date();
   const [unfiled, due] = await Promise.all([
     client.transaction.findMany({
-      where: { logoCheckedAt: null, imageId: null, imageSource: null },
+      where: { ...ANY_REVIEW, logoCheckedAt: null, imageId: null, imageSource: null },
       select: { userId: true },
       distinct: ["userId"],
     }),

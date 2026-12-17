@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
+import { ANY_REVIEW, ledgerRowsSql } from "../../lib/ledger-scope";
 import {
   CLOSED_DRAFT_STATUSES,
   EPSILON,
@@ -198,12 +199,12 @@ export async function listCandidates(input: {
   const [ids, totalRows] = await Promise.all([
     prisma.$queryRaw<Array<{ id: string }>>`
       SELECT t.id FROM transactions t
-      WHERE t.user_id = ${userId} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}
+      WHERE t.user_id = ${userId} AND ${ledgerRowsSql("t")} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}
       ORDER BY ${afterFirst}, ABS(EXTRACT(EPOCH FROM (t.date - ${subjectDate}))), t.id
       LIMIT ${limit} OFFSET ${offset}`,
     prisma.$queryRaw<Array<{ count: bigint }>>`
       SELECT COUNT(*) AS count FROM transactions t
-      WHERE t.user_id = ${userId} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}`,
+      WHERE t.user_id = ${userId} AND ${ledgerRowsSql("t")} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}`,
   ]);
   const savedKeys = [
     ...(offset === 0 && !narrowed ? linkedSavedIds : []),
@@ -346,9 +347,11 @@ export async function auditLinks(options: { userId?: string; fix?: boolean } = {
 
 async function auditUser(db: Db, userId: string, fix: boolean) {
   const findings: AuditFinding[] = [];
+  // Every link, also on entries waiting for review.
   const transactions = await db.transaction.findMany({
     where: {
       userId,
+      ...ANY_REVIEW,
       OR: [
         { linkage: { not: Prisma.DbNull } },
         { reimbursementLinksAsReimbursement: { some: {} } },

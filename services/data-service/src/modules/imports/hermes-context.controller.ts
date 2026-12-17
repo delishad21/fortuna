@@ -5,6 +5,7 @@ import { TripRepository } from "../trips/trips.repository";
 import { authenticatedUserId, requireAccountAuth } from "../auth/auth.middleware";
 import { TransactionService } from "../transactions/transactions.service";
 import { listCandidates } from "../reimbursements/links.queries";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 export const hermesContextRouter = Router();
 
@@ -379,7 +380,8 @@ hermesContextRouter.get("/patterns/:patternId/evidence", requireAccountAuth(["ru
     const pattern = await prisma.classificationPattern.findFirst({ where: { id: request.params.patternId, userId }, include: { category: true } });
     if (!pattern) return response.status(404).json({ error: "Classification pattern not found" });
     const examples = await prisma.transaction.findMany({
-      where: { userId, description: { contains: pattern.patternValue, mode: "insensitive" } },
+      // Classification evidence: entries waiting for review count too.
+      where: { userId, ...ANY_REVIEW, description: { contains: pattern.patternValue, mode: "insensitive" } },
       select: { id: true, date: true, description: true, label: true, categoryId: true, amountIn: true, amountOut: true },
       orderBy: { date: "desc" },
       take: 20,

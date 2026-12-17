@@ -163,6 +163,7 @@ export async function deleteAccountIdentifier(id: string): Promise<void> {
     throw new Error("Account not found or unauthorized");
   }
 
+  // Every row that carries it: split originals and entries waiting for review too.
   const transactionCount = await prisma.transaction.count({
     where: {
       userId: session.user.id,

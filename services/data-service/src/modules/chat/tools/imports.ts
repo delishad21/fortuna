@@ -23,6 +23,7 @@ import {
   stateHash,
   json,
 } from "./transactions";
+import { ANY_REVIEW } from "../../../lib/ledger-scope";
 const actor = { actorType: "system" as const, actorId: "fortuna-chat" };
 /** Why a row edit was refused when the row changed after the model read it. */
 const STALE_ROW =
@@ -77,8 +78,9 @@ export class ImportActions implements ActionHandler {
     });
     if (drafts.length !== draftIds.length)
       throw new ChatError(404, "Import draft not found");
+    // The whole ledger and the entries waiting for review: a commit checks against both.
     const ledger = await tx.transaction.findMany({
-      where: { userId },
+      where: { userId, ...ANY_REVIEW },
       orderBy: { id: "asc" },
       select: { id: true, updatedAt: true },
     });

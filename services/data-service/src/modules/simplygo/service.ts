@@ -34,6 +34,7 @@ import {
 } from "./schedule";
 import { writeJourneys, type WriteCounts } from "./writer";
 import { BUS_MRT_REASON_PREFIX, syncBusMrtRules } from "./bus-mrt";
+import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
  * The SimplyGo add-on, per user (DESIGN: plan-ea6370, fortu-ef11): Fortuna
@@ -163,6 +164,7 @@ export async function simplygoStatus(userId: string, deps: Deps = {}) {
     db.transaction.count({
       where: {
         userId,
+        ...ANY_REVIEW,
         OR: [{ externalId: { startsWith: "simplygo:history:" } }, { externalId: { startsWith: "notif:sg.com.transitlink:" } }],
         date: { gte: new Date(`${dayOf(now.getTime() - 13 * DAY)}T00:00:00.000Z`) },
       },

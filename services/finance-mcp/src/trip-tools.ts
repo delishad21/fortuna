@@ -218,7 +218,7 @@ export const ledgerTools: DeclaredTool[] = [
     name: "spending_summary",
     title: "Spending totals",
     description:
-      "The user's spending in their base currency for a date range, grouped by category, merchant, account or month, the way the app's analytics count it: categories the user excludes from analytics are left out, and reimbursable spending is apart unless the user counts it as their own (reimbursable says how much). category narrows to one category. Needs analytics:read.",
+      "The user's spending in their base currency for a date range, grouped by category, merchant, account or month, the way the app's analytics count it: categories the user excludes from analytics are left out, and reimbursable spending is apart unless the user counts it as their own (reimbursable says how much). category narrows to one category. Entries waiting for review are left out until reviewed (list_review_queue has them). Needs analytics:read.",
     inputSchema: z.object({
       groupBy: z.enum(["category", "merchant", "account", "month"]),
       from: day,
@@ -232,7 +232,7 @@ export const ledgerTools: DeclaredTool[] = [
     name: "find_transactions",
     title: "Search the ledger",
     description:
-      "Search saved transactions by date range (ISO timestamps with offset; dateTo is exclusive), text in the description or label, currency, account, category or ids, newest first, a page at a time (total and nextOffset). Internal transfers are left out unless includeInternal. Accounts come back masked. Needs analytics:read or transactions:review.",
+      "Search saved transactions by date range (ISO timestamps with offset; dateTo is exclusive), text in the description or label, currency, account, category or ids, newest first, a page at a time (total and nextOffset). Internal transfers are left out unless includeInternal; entries waiting for review are left out until reviewed (list_review_queue has them), except when asked for by transactionIds. Accounts come back masked. Needs analytics:read or transactions:review.",
     inputSchema: z.object({
       dateFrom: z.string().describe("e.g. 2026-12-01T00:00:00+08:00"),
       dateTo: z.string().describe("Exclusive"),
