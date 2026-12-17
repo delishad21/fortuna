@@ -1,5 +1,7 @@
 import { REVIEW, STATEMENT } from "../../frontend/shared/glossary";
 import { formatDay } from "../../frontend/shared/dates";
+import { formatDateTimeIn, formatDayIn, shiftDay } from "../../frontend/shared/timezone";
+import { currentTimeZone, userToday } from "./timezone";
 import React, {
   createContext,
   useContext,
@@ -1235,12 +1237,15 @@ export function Screen({
   refreshControl,
   footer,
   padded = true,
+  stickyHeaderIndices,
 }: any) {
   const { colors } = useTheme();
   return (
     <KeyboardAvoid style={{ backgroundColor: colors.bg }}>
       <ScrollView
         refreshControl={refreshControl}
+        // Children at these positions stick to the top while their section scrolls (give them a background).
+        stickyHeaderIndices={stickyHeaderIndices}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={padded ? styles.content : { paddingBottom: 48 }}
       >
@@ -1441,7 +1446,7 @@ export function IconBubble({
   color?: string;
   size?: number;
   text?: string;
-  /** A solid tile in a deeper shade of `color` with a white icon (category tiles). */
+  /** A solid circle in a deeper shade of `color` with a white icon (category icons). */
   solid?: boolean;
 }) {
   const { colors, isDark } = useTheme();
@@ -1455,7 +1460,7 @@ export function IconBubble({
       style={{
         width: size,
         height: size,
-        borderRadius: RADIUS.control,
+        borderRadius: size / 2,
         backgroundColor: fill ? fill.fill : color ? tintHex(color) : t.bg,
         alignItems: "center",
         justifyContent: "center",
@@ -1777,11 +1782,15 @@ export function Progress({
 export function CompositionBar({
   data,
   legend = 4,
+  onPressItem,
 }: {
   data: Array<{ key: string; label: string; value: number; color?: string | null }>;
   legend?: number;
+  /** Makes each legend item a link (e.g. to the category's transactions). */
+  onPressItem?: (key: string) => void;
 }) {
   const { colors } = useTheme();
+  const [showAll, setShowAll] = useState(false);
   const shown = data.filter((d) => d.value > 0);
   const total = shown.reduce((sum, d) => sum + d.value, 0);
   if (!total) return null;
@@ -1794,18 +1803,41 @@ export function CompositionBar({
         ))}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 }}>
-        {shown.slice(0, legend).map((d) => (
-          <View key={d.key} style={[styles.row, { gap: 5 }]}>
-            <Dot color={d.color || colors.faint} size={7} />
-            <Txt muted size={12}>
-              {d.label} {share(d.value)}%
-            </Txt>
-          </View>
-        ))}
+        {(showAll ? shown : shown.slice(0, legend)).map((d) => {
+          const item = (
+            <View style={[styles.row, { gap: 5 }]}>
+              <Dot color={d.color || colors.faint} size={7} />
+              <Txt muted size={12}>
+                {d.label} {share(d.value)}%
+              </Txt>
+            </View>
+          );
+          return onPressItem ? (
+            <Pressable
+              key={d.key}
+              accessibilityRole="link"
+              accessibilityLabel={`${d.label}, ${share(d.value)}%. Show its transactions`}
+              hitSlop={6}
+              onPress={() => onPressItem(d.key)}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              {item}
+            </Pressable>
+          ) : (
+            <View key={d.key}>{item}</View>
+          );
+        })}
         {shown.length > legend && (
-          <Txt muted size={12}>
-            {shown.length - legend} more
-          </Txt>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAll }}
+            hitSlop={6}
+            onPress={() => setShowAll((open) => !open)}
+          >
+            <Txt bold size={12} tone="purple">
+              {showAll ? "Show less" : `${shown.length - legend} more`}
+            </Txt>
+          </Pressable>
         )}
       </View>
     </View>
@@ -1958,10 +1990,16 @@ const MONTHS = [
 ];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const pad = (n: number) => String(n).padStart(2, "0");
-export const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+/** Today in the user's time zone (Settings › Account › Time zone), as YYYY-MM-DD. */
+export const today = () => userToday();
+/**
+ * A moment (staged, uploaded, used, expires) as its day in the user's time
+ * zone: "17 Dec 2026", or "17 Dec" without the year. fmtDate is for calendar
+ * days such as a transaction's date.
+ */
+export const fmtWhen = (value: any, withYear = true) => (value ? formatDayIn(value, currentTimeZone(), withYear) : "");
+/** A moment's day and time in the user's time zone: "17 Dec, 07:30". */
+export const fmtWhenTime = (value: any) => (value ? formatDateTimeIn(value, currentTimeZone(), false) : "");
 /** "2026-09-20" → "20 Sep 2026" (or "20 Sep"), as on the web. */
 export const fmtDate = (value: any, withYear = true) => formatDay(String(value || "").slice(0, 10), withYear);
 /** "2026-09" → "September 2026" (short: "Sep 2026") */
@@ -1988,14 +2026,12 @@ export const fmtMonth = (value: any, short = false) => {
 /** Section header for a day: Today, Yesterday or "Wed, 8 Oct". */
 export const dayLabel = (value: any) => {
   const s = String(value || "").slice(0, 10);
-  if (s === today()) return "Today";
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  if (s === `${y.getFullYear()}-${pad(y.getMonth() + 1)}-${pad(y.getDate())}`)
-    return "Yesterday";
-  const d = new Date(`${s}T12:00:00`);
+  const now = today();
+  if (s === now) return "Today";
+  if (s === shiftDay(now, -1)) return "Yesterday";
+  const d = new Date(`${s}T00:00:00Z`);
   if (!Number.isFinite(d.getTime())) return s;
-  return `${DAYS[d.getDay()]}, ${fmtDate(s, d.getFullYear() !== new Date().getFullYear())}`;
+  return `${DAYS[d.getUTCDay()]}, ${fmtDate(s, s.slice(0, 4) !== now.slice(0, 4))}`;
 };
 /** Group rows into SectionList sections by calendar day. */
 export function groupByDay<T extends { date?: any }>(rows: T[]) {
@@ -2493,7 +2529,7 @@ export function DateField({
 }) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
-  const parsed = value ? new Date(value + "T12:00:00") : new Date();
+  const parsed = new Date((value || today()) + "T12:00:00");
   const date = Number.isFinite(parsed.getTime()) ? parsed : new Date();
   if (Platform.OS === "web")
     return (

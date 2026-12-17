@@ -229,7 +229,7 @@ export function TripSharedOverviewClient({
                             <span>Reimbursement</span>
                           ) : entry.category ? (
                             <span className="inline-flex items-center gap-1">
-                              <CategoryIcon category={{ name: entry.category.name, color: entry.category.color || "#94a3b8" }} size={18} className="rounded" />
+                              <CategoryIcon category={{ name: entry.category.name, color: entry.category.color || "#94a3b8" }} size={18} />
                               {entry.category.name}
                             </span>
                           ) : null}

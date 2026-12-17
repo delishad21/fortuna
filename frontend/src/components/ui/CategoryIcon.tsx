@@ -102,7 +102,7 @@ export const CATEGORY_LUCIDE_ICONS: Record<CategoryIconKey, LucideIcon> = {
 
 type CategoryLike = { icon?: string | null; name?: string | null; color?: string | null };
 
-/** A category's icon in white on a solid tile in a deeper shade of its colour. */
+/** A category's icon in white on a solid circle in a deeper shade of its colour. */
 export function CategoryIcon({
   category,
   size = 36,
@@ -115,7 +115,7 @@ export function CategoryIcon({
   const Icon = CATEGORY_LUCIDE_ICONS[categoryIconKey(category)];
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-lg ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full ${className}`}
       style={{ width: size, height: size, ...solidTile(category?.color || UNCATEGORIZED_COLOR) }}
       title={category?.name || "Uncategorized"}
     >
@@ -135,14 +135,16 @@ export function TransactionAvatar({
   className?: string;
 }) {
   if (transaction.imageId) {
+    // White behind the image keeps transparent logos visible in dark mode. It stops 1px short of
+    // the edge, and the outline is drawn over the image, so no white shows through the
+    // antialiased rim on a dark page.
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={`/api/images/${transaction.imageId}`}
-        alt=""
-        className={`shrink-0 rounded-lg border border-stroke bg-white object-cover dark:border-dark-3 ${className}`}
-        style={{ width: size, height: size }}
-      />
+      <span className={`relative inline-block shrink-0 rounded-full ${className}`} style={{ width: size, height: size }}>
+        <span className="absolute inset-px rounded-full bg-white" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/api/images/${transaction.imageId}`} alt="" className="relative block h-full w-full rounded-full object-cover" />
+        <span className="absolute inset-0 rounded-full ring-1 ring-inset ring-stroke dark:ring-dark-3" />
+      </span>
     );
   }
   return <CategoryIcon category={transaction.category} size={size} className={className} />;
