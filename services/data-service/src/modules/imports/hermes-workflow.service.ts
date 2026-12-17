@@ -22,6 +22,7 @@ import {
 import { cleanupExpiredWorkflowData } from "./workflow-cleanup";
 import { statementFilesInUse } from "./statement-files";
 import { applyDraftRowImages } from "./draft-row-images";
+import { bookTransitRowsToCards } from "./transit-cards";
 import { enrichImportRows } from "./import-enrichment";
 import { findStagedDuplicates, type DuplicateFinding, type StagedRowSummary } from "./staged-duplicates";
 import {
@@ -2095,7 +2096,8 @@ export class HermesWorkflowService {
             );
             const committed = await TransactionService.commitImport(
               userId,
-              rows.map(materializeDraftTransaction) as never[],
+              // A transit statement's new journeys go to the card that paid.
+              (await bookTransitRowsToCards(tx, userId, rows.map(materializeDraftTransaction))) as never[],
               createIndices,
               {
                 filename: draft.sourceFilename,

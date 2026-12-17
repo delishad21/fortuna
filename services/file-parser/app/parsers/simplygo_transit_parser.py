@@ -52,6 +52,8 @@ FURNITURE = re.compile(
 )
 # The statement's period, printed under its title: "01 Oct 2026 - 31 Oct 2026".
 PERIOD = re.compile(r"^(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\s+-\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})$")
+# The card that paid, in the letterhead: "4265 88** **** 0000".
+CARD_NUMBER = re.compile(r"^[\d*][\d* ]{10,}?(\d{4})$")
 ACCOUNT = "SimplyGo"
 
 
@@ -79,6 +81,7 @@ def parse(content):
     journeys = []
     totals = []
     period = None
+    card_last4 = None
     current = None
     leg = None  # the open leg's lines
     route_start = []  # lines above a time line that belong to its leg
@@ -102,6 +105,8 @@ def parse(content):
             if period is None:
                 period = _period(lines)
             heading = next((i for i, line in enumerate(lines) if COLUMN_HEADINGS.match(line)), -1)
+            if card_last4 is None:
+                card_last4 = _card_last4(lines[:heading])
             for line in lines[heading + 1:]:
                 if not line:
                     continue
@@ -171,6 +176,10 @@ def parse(content):
     if period:
         for transaction in transactions:
             transaction["metadata"]["statementPeriodStart"], transaction["metadata"]["statementPeriodEnd"] = period
+    if card_last4:
+        # Fortuna books a journey no logged entry matches to this card's account.
+        for transaction in transactions:
+            transaction["metadata"]["cardLast4"] = card_last4
     warning = _total_warning(journeys, totals)
     if warning:
         for transaction in transactions:
@@ -191,6 +200,15 @@ def _period(lines):
             continue
         if start <= end:
             return start.isoformat(), end.isoformat()
+    return None
+
+
+def _card_last4(lines):
+    """The last 4 digits of the card the letterhead prints (masked), or None."""
+    for line in lines:
+        match = CARD_NUMBER.match(line)
+        if match and "*" in line:
+            return match.group(1)
     return None
 
 

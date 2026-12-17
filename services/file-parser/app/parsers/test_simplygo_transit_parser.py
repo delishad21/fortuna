@@ -126,6 +126,15 @@ def test_reads_the_printed_statement_period(monkeypatch):
     assert not any("statementPeriodStart" in r["metadata"] for r in rows)
 
 
+def test_reads_the_card_that_paid(monkeypatch):
+    rows = _parse_pages(monkeypatch, [PAGE_1, PAGE_2])
+
+    assert {r["metadata"]["cardLast4"] for r in rows} == {"0000"}
+    # Without the card line the rows name no card (Fortuna keeps the SimplyGo account).
+    rows = _parse_pages(monkeypatch, [PAGE_1.replace("4265 88** **** 0000\n", "")])
+    assert not any("cardLast4" in r["metadata"] for r in rows)
+
+
 def test_flags_legs_that_do_not_add_up(monkeypatch):
     page = PAGE_1.replace("09:24 AM - 09:31 AM Bus 222 Bedok Int - Bedok $ 0.60", "")
     rows = _parse_pages(monkeypatch, [page])
