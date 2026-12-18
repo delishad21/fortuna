@@ -34,6 +34,8 @@ export const DEFAULT_HERMES_SCOPES: ApiTokenScope[] = [
   "accounts:read",
   "accounts:write",
   "instructions:read",
+  // Answers "how much did I spend on …" (spending_summary) and searches the ledger (find_transactions).
+  "analytics:read",
 ];
 
 /** The scope a phone's sign-in holds; such tokens are listed as signed-in phones, not API tokens. */

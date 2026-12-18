@@ -21,7 +21,7 @@ function requestHost(value: string | undefined) {
 }
 
 const identity = await resolveAccountIdentity();
-console.error(`Finance MCP bound to account ${identity.user.username} (${identity.user.id})`);
+console.error(`Finance MCP bound to account ${identity.user.username} (${identity.user.id}) with scopes ${identity.token.scopes.join(", ")}`);
 
 const handler = createMcpHandler(() => createFinanceMcpServer(identity), { responseMode: "json" });
 const nodeHandler = toNodeHandler(handler);
