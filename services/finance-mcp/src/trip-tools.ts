@@ -20,6 +20,8 @@ export interface DeclaredTool {
   description: string;
   inputSchema: z.ZodObject<z.ZodRawShape>;
   request: (input: any) => ToolRequest;
+  /** Reshapes Fortuna's answer for the model; such answers go out as one-line JSON. */
+  compact?: (body: any) => unknown;
 }
 
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
@@ -67,6 +69,48 @@ const proposal = {
 const propose = (action: Record<string, unknown>, input: { idempotencyKey?: string; summary?: string }) =>
   ({ path: "/api/agent/trips/proposals", init: post({ action, idempotencyKey: input.idempotencyKey, summary: input.summary }) });
 const APPROVAL = " It is a proposal: the user approves or rejects it in Fortuna (Chat → Assistant proposals) and nothing changes until then; check it with get_proposal_status.";
+
+const amount = (value: unknown) => (value === null || value === undefined || value === "" ? null : Number(value));
+
+/** A linkage without its allocation lists: reimbursesAllocations [...] becomes reimburses: <count>. */
+function linkageSummary(linkage: unknown) {
+  if (!linkage || typeof linkage !== "object") return null;
+  const summary: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(linkage as Record<string, unknown>)) {
+    if (key === "autoDetected" || key === "detectionReason" || value === null || value === undefined) continue;
+    if (Array.isArray(value)) summary[key.replace(/Allocations$/, "")] = value.length;
+    else summary[key] = value;
+  }
+  return summary;
+}
+
+export const TRANSACTION_COLUMNS = ["id", "date", "description", "label", "amountOut", "amountIn", "currency", "category", "account", "linkage"] as const;
+
+/**
+ * find_transactions' page as columns and one array per transaction: no repeated keys, colours,
+ * update times or allocation lists, amounts as numbers. 30 rows pretty-printed were 10–15k
+ * characters, most of it keys, nulls and reimbursement allocations.
+ */
+export function compactTransactionPage(body: { total: number; offset: number; nextOffset: number | null; rows: Record<string, any>[] }) {
+  return {
+    total: body.total,
+    offset: body.offset,
+    nextOffset: body.nextOffset,
+    columns: TRANSACTION_COLUMNS,
+    rows: body.rows.map((row) => [
+      row.id,
+      typeof row.date === "string" ? row.date.replace(/\.000Z$/, "Z") : row.date,
+      row.description,
+      row.label ?? null,
+      amount(row.amountOut),
+      amount(row.amountIn),
+      row.currency,
+      row.category?.name ?? null,
+      row.accountIdentifier ?? null,
+      linkageSummary(row.linkage),
+    ]),
+  };
+}
 
 export const tripTools: DeclaredTool[] = [
   {
@@ -232,7 +276,7 @@ export const ledgerTools: DeclaredTool[] = [
     name: "find_transactions",
     title: "Search the ledger",
     description:
-      "Search saved transactions by date range (ISO timestamps with offset; dateTo is exclusive), text in the description or label, currency, account, category or ids, newest first, a page at a time (total and nextOffset). Internal transfers are left out unless includeInternal; entries waiting for review are left out until reviewed (list_review_queue has them), except when asked for by transactionIds. Accounts come back masked. Needs analytics:read or transactions:review.",
+      "Search saved transactions by date range (ISO timestamps with offset; dateTo is exclusive), text in the description or label, currency, account, category or ids, newest first, a page at a time (total and nextOffset). Internal transfers are left out unless includeInternal; entries waiting for review are left out until reviewed (list_review_queue has them), except when asked for by transactionIds. Each row is an array in the order of columns (id, date, description, label, amountOut, amountIn, currency, category name, masked account, linkage), with only the linkage's type and how many items it links; get_transaction has one in full. Needs analytics:read or transactions:review.",
     inputSchema: z.object({
       dateFrom: z.string().describe("e.g. 2026-12-01T00:00:00+08:00"),
       dateTo: z.string().describe("Exclusive"),
@@ -246,6 +290,7 @@ export const ledgerTools: DeclaredTool[] = [
       limit: z.number().int().min(1).max(100).optional(),
     }),
     request: (input) => ({ path: "/api/agent/ledger/transactions/search", init: post(input) }),
+    compact: compactTransactionPage,
   },
   {
     name: "list_duplicate_pairs",

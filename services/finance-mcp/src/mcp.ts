@@ -42,10 +42,10 @@ export const setReimbursableInput = z.object({
   confirmed: z.boolean().optional().describe("Required (true) to apply a search"),
 });
 
-function result(value: unknown) {
+function result(value: unknown, compact = false) {
   const safeValue = sanitizeForMcp(value);
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(safeValue, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(safeValue, null, compact ? undefined : 2) }],
     structuredContent: safeValue as Record<string, unknown>,
   };
 }
@@ -1494,7 +1494,8 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
       { title: tool.title, description: tool.description, inputSchema: tool.inputSchema },
       async (input: unknown) => {
         const { path: requestPath, init } = tool.request(input);
-        return result(await dataServiceRequest(requestPath, init));
+        const body = await dataServiceRequest(requestPath, init);
+        return tool.compact ? result(tool.compact(body), true) : result(body);
       },
     );
   }

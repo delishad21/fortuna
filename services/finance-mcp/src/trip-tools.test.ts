@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ledgerTools, statementContentType, tripTools } from "./trip-tools.js";
+import { compactTransactionPage, ledgerTools, statementContentType, tripTools } from "./trip-tools.js";
 
 const all = [...tripTools, ...ledgerTools];
 const tool = (name: string) => all.find((t) => t.name === name)!;
@@ -63,6 +63,40 @@ describe("trip and ledger tools", () => {
     assert.equal(statementContentType("/inbox/Kyushu Trip Spending.xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     assert.equal(statementContentType("/inbox/old.XLS"), "application/vnd.ms-excel");
     assert.equal(statementContentType("/inbox/dbs.pdf"), "application/pdf");
+  });
+
+  it("answer find_transactions as columns and small rows: no colours, update times or allocation lists", () => {
+    const allocations = Array.from({ length: 40 }, (_, i) => ({ amount: 2.11, transactionId: `cmwd7ih22014kxtbevr0sha${String(i).padStart(3, "0")}` }));
+    const row = (i: number) => ({
+      id: `cmwd7ih22014kxtbevr0sh${String(i).padStart(3, "0")}`,
+      date: "2026-12-17T04:12:00.000Z",
+      description: "GRAB* A-8XKQ2 SINGAPORE SG",
+      label: i === 0 ? "Lunch with Alex" : null,
+      amountIn: null,
+      amountOut: "12.30",
+      currency: "SGD",
+      category: { id: "cmoiuum4r0000qy5mqar8w226", name: "Food", color: "#E07A5F" },
+      accountIdentifier: "••••1234",
+      linkage: i === 1 ? { type: "reimbursement", counterparty: "Alex", autoDetected: true, detectionReason: "Reserved category mapped to reimbursement linkage", reimbursesAllocations: allocations } : null,
+      updatedAt: "2026-12-17T04:15:31.120Z",
+    });
+    const body = { total: 120, offset: 0, nextOffset: 30, rows: Array.from({ length: 30 }, (_, i) => row(i)) };
+    const page = compactTransactionPage(body);
+    assert.equal(tool("find_transactions").compact, compactTransactionPage);
+    assert.deepEqual({ ...page, rows: [] }, {
+      total: 120,
+      offset: 0,
+      nextOffset: 30,
+      columns: ["id", "date", "description", "label", "amountOut", "amountIn", "currency", "category", "account", "linkage"],
+      rows: [],
+    });
+    assert.deepEqual(page.rows[0], ["cmwd7ih22014kxtbevr0sh000", "2026-12-17T04:12:00Z", "GRAB* A-8XKQ2 SINGAPORE SG", "Lunch with Alex", 12.3, null, "SGD", "Food", "••••1234", null]);
+    assert.deepEqual(page.rows[1][9], { type: "reimbursement", counterparty: "Alex", reimburses: 40 });
+    const income = compactTransactionPage({ ...body, rows: [{ ...row(2), amountOut: null, amountIn: "0.00", category: null, accountIdentifier: null }] });
+    assert.deepEqual(income.rows[0].slice(4, 9), [null, 0, "SGD", null, null]);
+    const before = JSON.stringify(body, null, 2).length;
+    const after = JSON.stringify(page).length;
+    assert.ok(after < 5000 && after * 4 < before, `30 rows: ${before} → ${after} characters`);
   });
 
   it("describe each trip tool the way Fortuna's chat describes it", () => {

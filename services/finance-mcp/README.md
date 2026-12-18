@@ -591,7 +591,14 @@ Routes: `/api/agent/trips/spreadsheets/:fileRef`,
   `GET /api/agent/analytics/spending`.
 - `find_transactions` (analytics:read or transactions:review): the ledger by
   date range, text, currency, account, category or ids, paginated.
-  `POST /api/agent/ledger/transactions/search`.
+  `POST /api/agent/ledger/transactions/search`. The tool answers compactly, as
+  `columns` and one array per row (id, date, description, label, amountOut,
+  amountIn, currency, category name, masked account, linkage type and how many
+  items it links), on one line: 30 rows are about 4k characters instead of
+  10–15k. `get_transaction` has one in full.
+- Hermes's default scopes (Settings → API Tokens) include analytics:read for
+  these two; tokens made from the defaults before 18 Dec 2026 got it from the
+  `hermes_analytics_scope` migration.
 - `list_duplicate_pairs` and `propose_duplicate_resolution`
   (transactions:review): saved transactions that look recorded twice, and a
   proposal to delete the second or keep both (approved in Fortuna).
