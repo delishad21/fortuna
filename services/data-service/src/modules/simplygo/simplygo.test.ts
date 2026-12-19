@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import express from "express";
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { withChatDb } from "../chat/test-harness";
 import { withDatabase } from "../../lib/database-context";
 import { hashApiTokenSecret } from "../auth/api-token";
@@ -15,6 +15,7 @@ import { API_URL, compareVersions, forgetLearnedVersion, parseTrips, type CardIn
 import {
   checkNow,
   liftForcedUpdatePauses,
+  refreshCheck,
   runUser,
   setEnabled,
   setStopped,
@@ -27,7 +28,7 @@ import {
 import { linkCard } from "./cards";
 import { applyBusMrtToPast, pastBusMrt, setBusMrtInternal } from "./bus-mrt";
 import { sweepSimplyGo } from "./job";
-import { ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS } from "./schedule";
+import { ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS, REFRESH_MS } from "./schedule";
 import { simplygoRouter } from "./simplygo.controller";
 
 /**
@@ -662,6 +663,84 @@ test("errors back off hard and the third in a row pauses; a refused sign-in paus
     }),
   ));
 
+test("pull-to-refresh: runs only when the job would, at most once in 10 minutes, and never clears a pause, the backoff or the kill switch", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "sg-refresh");
+      const sg = fakeSimplyGo();
+      const minute = 60_000;
+      const hour = 60 * minute;
+      const at = (ms: number) => new Date(NOW.getTime() + ms);
+      const row = () => db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+      const pull = async (now: Date) => {
+        sg.state.calls = [];
+        const { result } = await refreshCheck(user.id, deps(db, sg, now));
+        return { result, calls: sg.state.calls.length };
+      };
+
+      // Off, then signed out: skipped, nothing asked.
+      assert.deepEqual(await pull(at(hour)), { result: { status: "skipped", reason: "off" }, calls: 0 });
+      await setEnabled(user.id, true, { db, now: NOW });
+      assert.deepEqual(await pull(at(hour)), { result: { status: "skipped", reason: "signed_out" }, calls: 0 });
+
+      // Waiting for the emailed code: skipped, and the code is still waited for.
+      await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: NOW });
+      assert.deepEqual(await pull(at(minute)), { result: { status: "skipped", reason: "otp" }, calls: 0 });
+      assert.notEqual((await row()).otp, null);
+      await submitCode(user.id, "123456", deps(db, sg));
+
+      // Just read (with the code): within 10 minutes, a pull doesn't ask SimplyGo.
+      assert.deepEqual(await pull(at(minute)), { result: { status: "skipped", reason: "recent" }, calls: 0 });
+      assert.deepEqual(await pull(at(REFRESH_MS - minute)), { result: { status: "skipped", reason: "recent" }, calls: 0 });
+
+      // After 10 minutes it reads, as a run does; two pulls a minute apart ask SimplyGo once.
+      const first = await pull(at(REFRESH_MS + minute));
+      assert.equal(first.result.status, "ok");
+      assert.ok(first.calls > 0 && first.calls <= MAX_REQUESTS);
+      assert.equal((await row()).lastCheckAt!.getTime(), at(REFRESH_MS + minute).getTime());
+      assert.deepEqual(await pull(at(REFRESH_MS + 2 * minute)), { result: { status: "skipped", reason: "recent" }, calls: 0 });
+
+      // Backing off after an error: skipped until the backoff ends, which stays as it was.
+      sg.state.fail = 503;
+      let now = at(hour);
+      assert.equal((await runUser(user.id, deps(db, sg, now))).status, "error");
+      const notBefore = (await row()).notBefore!;
+      assert.equal(notBefore.getTime(), now.getTime() + ERROR_BACKOFF[0]);
+      sg.state.fail = null;
+      assert.deepEqual(await pull(new Date(now.getTime() + hour)), { result: { status: "skipped", reason: "backoff" }, calls: 0 });
+      assert.equal((await row()).notBefore!.getTime(), notBefore.getTime());
+      assert.equal((await row()).errors, 1);
+
+      // Paused after a failure: skipped, and the pause stays (only Check now clears it).
+      now = new Date(notBefore.getTime() + hour);
+      const pause = { reason: "changed", message: "SimplyGo answered 418.", at: now.toISOString(), until: new Date(now.getTime() + PAUSE_MS.changed).toISOString() };
+      await db.simplyGoConnection.update({ where: { userId: user.id }, data: { pause, notBefore: null, errors: 0 } });
+      assert.deepEqual(await pull(new Date(now.getTime() + hour)), { result: { status: "skipped", reason: "paused" }, calls: 0 });
+      assert.deepEqual((await row()).pause, pause);
+      assert.equal((await simplygoStatus(user.id, { db, now: new Date(now.getTime() + hour) })).state, "paused");
+
+      // Stopped by the kill switch: skipped, still stopped.
+      await db.simplyGoConnection.update({ where: { userId: user.id }, data: { pause: Prisma.DbNull } });
+      await setStopped(user.id, true, { db, now });
+      assert.deepEqual(await pull(new Date(now.getTime() + hour)), { result: { status: "skipped", reason: "stopped" }, calls: 0 });
+      assert.equal((await row()).stopped, true);
+
+      // Off again on the server: skipped.
+      await setStopped(user.id, false, { db, now });
+      process.env.SIMPLYGO = "off";
+      try {
+        assert.deepEqual(await pull(new Date(now.getTime() + hour)), { result: { status: "skipped", reason: "disabled" }, calls: 0 });
+      } finally {
+        delete process.env.SIMPLYGO;
+      }
+
+      // Nothing holding it back: it reads.
+      const ok = await pull(new Date(now.getTime() + hour));
+      assert.equal(ok.result.status, "ok");
+      assert.ok(ok.calls > 0);
+    }),
+  ));
+
 test("a forced update: the App Store's version is looked up and the run goes on with it; without one it pauses for hours, saying why", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
@@ -790,7 +869,7 @@ test("the SimplyGo API: read scopes for status, cards and journeys, accounts:wri
     const { user, uobCard } = await withDatabase(db, () => setup(db, "sg-api"));
     const sg = fakeSimplyGo();
     await withDatabase(db, async () => {
-      const status = await signedIn(db, user.id, sg, new Date());
+      const status = await signedIn(db, user.id, sg);
       await linkCard(user.id, status.cards[0].id, { action: "link", cardId: uobCard.id }, { db, now: NOW });
     });
     const token = async (id: string, scopes: string[]) => {
@@ -825,6 +904,11 @@ test("the SimplyGo API: read scopes for status, cards and journeys, accounts:wri
       assert.equal((await fetch(`${base}/stopped`, { method: "POST", headers: reader, body: JSON.stringify({ stopped: true }) })).status, 403);
       const stopped = (await (await fetch(`${base}/stopped`, { method: "POST", headers: writer, body: JSON.stringify({ stopped: true }) })).json()) as any;
       assert.equal(stopped.state, "stopped");
+      // Pull-to-refresh while stopped: a quiet skip, not an error.
+      assert.equal((await fetch(`${base}/refresh`, { method: "POST", headers: reader })).status, 403);
+      const refreshed = await fetch(`${base}/refresh`, { method: "POST", headers: writer });
+      assert.equal(refreshed.status, 200);
+      assert.deepEqual(await refreshed.json(), { result: { status: "skipped", reason: "stopped" } });
       assert.equal((await fetch(`${base}/code`, { method: "POST", headers: writer, body: JSON.stringify({ code: "123456" }) })).status, 409);
     } finally {
       server.close();

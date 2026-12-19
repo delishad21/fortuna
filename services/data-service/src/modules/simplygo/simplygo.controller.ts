@@ -4,7 +4,7 @@ import prisma from "../../lib/prisma";
 import { authenticatedUserId, requireAccountAuth, requireAccountAuthAnyOf } from "../auth/auth.middleware";
 import { applyBusMrtToPast, pastBusMrt, setBusMrtInternal } from "./bus-mrt";
 import { linkCard } from "./cards";
-import { checkNow, resendCode, setEnabled, setStopped, signIn, signOut, simplygoCards, simplygoStatus, submitCode } from "./service";
+import { checkNow, refreshCheck, resendCode, setEnabled, setStopped, signIn, signOut, simplygoCards, simplygoStatus, submitCode } from "./service";
 import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
@@ -160,6 +160,13 @@ simplygoRouter.post(
   "/check",
   write,
   handle(async (_request, response, userId) => response.json(await checkNow(userId))),
+);
+
+/** Pull-to-refresh: skips quietly when paused, stopped, backing off or checked in the last 10 minutes; never clears a pause. */
+simplygoRouter.post(
+  "/refresh",
+  write,
+  handle(async (_request, response, userId) => response.json(await refreshCheck(userId))),
 );
 
 simplygoRouter.post(

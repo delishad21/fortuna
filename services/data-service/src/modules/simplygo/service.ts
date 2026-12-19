@@ -31,6 +31,7 @@ import {
   nextSlot,
   OTP_MINUTES,
   PAUSE_MS,
+  REFRESH_MS,
   type PauseReason,
 } from "./schedule";
 import { writeJourneys, type WriteCounts } from "./writer";
@@ -447,6 +448,29 @@ export async function checkNow(userId: string, deps: Deps = {}) {
   await db.simplyGoConnection.update({ where: { userId }, data: { pause: Prisma.DbNull, errors: 0, notBefore: null } });
   const result = await runSimplyGo(userId, deps);
   return { result, status: await simplygoStatus(userId, deps) };
+}
+
+/**
+ * Pull-to-refresh in the apps: a light action, not Check now. It never clears
+ * a pause or the backoff, and skips quietly (no error) when the add-on wouldn't
+ * run: off, switched off on the server, stopped, signed out, waiting for a
+ * code, paused, backing off, or checked less than REFRESH_MS ago. Otherwise one
+ * run, as the job's (same lease, same error handling).
+ */
+export async function refreshCheck(userId: string, deps: Deps = {}): Promise<{ result: RunResult }> {
+  const db = deps.db ?? prisma;
+  const now = deps.now ?? new Date();
+  const c = await expireOtp(db, await connectionOf(userId, db), now);
+  const skip = (reason: string) => ({ result: { status: "skipped" as const, reason } });
+  if (globallyOff()) return skip("disabled");
+  if (!c.enabled) return skip("off");
+  if (c.stopped) return skip("stopped");
+  if (!c.email || !c.secret) return skip("signed_out");
+  if (otpOf(c)) return skip("otp");
+  if (pauseHolds(c, now)) return skip("paused");
+  if (c.notBefore && c.notBefore > now) return skip("backoff");
+  if (c.lastCheckAt && now.getTime() - c.lastCheckAt.getTime() < REFRESH_MS) return skip("recent");
+  return { result: await runSimplyGo(userId, deps) };
 }
 
 // ── One run ───────────────────────────────────────────────────────────────

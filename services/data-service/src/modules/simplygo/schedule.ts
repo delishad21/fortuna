@@ -66,5 +66,7 @@ export type PauseReason = "login" | "otp" | "changed" | "errors" | "outdated";
 export const PAUSE_MS: Record<PauseReason, number> = { login: 7 * DAY, otp: 3 * DAY, changed: 3 * DAY, errors: 2 * DAY, outdated: 3 * HOUR };
 /** Check now: at most once in this long. */
 export const MANUAL_MS = 2 * MINUTE;
+/** Pulling a list down to refresh: at most once in this long (it never clears a pause or a backoff). */
+export const REFRESH_MS = 10 * MINUTE;
 /** Legs are kept this long, so journeys can be grouped again and a card linked later is filled. */
 export const KEEP_DAYS = 60;
