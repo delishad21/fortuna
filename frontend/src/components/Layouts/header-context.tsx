@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 
 export interface HeaderConfig {
   title?: string;
   subtitle?: string;
   showBack?: boolean;
   backHref?: string;
+  /** The page's own controls, before the theme toggle (e.g. the dashboard's Check for new). */
+  actions?: ReactNode;
 }
 
 interface HeaderContextValue {

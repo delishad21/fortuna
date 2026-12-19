@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
-import { usePullToCheck } from "./pullToCheck";
 import {
   BRAND,
   Button,
@@ -569,8 +568,6 @@ export function ReviewScreen({ navigation }: any) {
   const reload = async () => {
     await Promise.all([queue.reload(), counts.reload(), accounts.reload()]);
   };
-  // Pulling down also asks the email reader and SimplyGo for new entries (pullToCheck.tsx).
-  const pull = usePullToCheck(reload);
   const markReviewed = async (ids: string[]) => {
     try {
       const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
@@ -774,7 +771,7 @@ export function ReviewScreen({ navigation }: any) {
 
   return (
     <Screen
-      refreshControl={<RefreshControl refreshing={pull.refreshing || (queue.loading && queue.loaded)} onRefresh={() => void pull.onRefresh()} />}
+      refreshControl={<RefreshControl refreshing={queue.loading && queue.loaded} onRefresh={() => void reload()} />}
       footer={
         selecting ? (
           <>

@@ -1,7 +1,7 @@
 "use client";
 import { TABS } from "@/lib/glossary";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { CheckForNew } from "@/components/analytics/CheckForNew";
+import { useHeaderConfig } from "@/components/Layouts/header-context";
 import {
   BarList,
   ChartTooltip,
@@ -130,6 +131,20 @@ export function DashboardClient({
     }
   };
 
+  // Check for new sits in the page header; after it, the page and the chosen month reload.
+  const { setHeaderConfig } = useHeaderConfig();
+  const afterCheck = useRef<() => unknown>(() => undefined);
+  useEffect(() => {
+    afterCheck.current = () => {
+      router.refresh();
+      return overview.selectedMonth ? changeMonth(overview.selectedMonth) : undefined;
+    };
+  });
+  useEffect(() => {
+    setHeaderConfig({ actions: <CheckForNew onChecked={() => afterCheck.current()} /> });
+    return () => setHeaderConfig(null);
+  }, [setHeaderConfig]);
+
   const monthTab = { key: "month" as const, label: TABS.dashboard.month };
   const overviewTab = { key: "overview" as const, label: mode === "daily" ? TABS.dashboard.statements : TABS.dashboard.overview };
 
@@ -139,14 +154,6 @@ export function DashboardClient({
         tabs={mode === "daily" ? [monthTab, overviewTab] : [overviewTab, monthTab]}
         activeTab={activeTab}
         onChange={setActiveTab}
-        right={
-          <CheckForNew
-            onChecked={() => {
-              router.refresh();
-              return overview.selectedMonth ? changeMonth(overview.selectedMonth) : undefined;
-            }}
-          />
-        }
       />
 
       {!initialDaily.workflow.chosen && !promptDismissed ? (

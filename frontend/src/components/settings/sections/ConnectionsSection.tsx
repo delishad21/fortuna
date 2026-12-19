@@ -7,8 +7,13 @@ import { SimplyGoPanel } from "@/components/settings/SimplyGoPanel";
 export function ConnectionsSection() {
   return (
     <div className="grid items-start gap-6 xl:grid-cols-2">
-      <EmailReaderPanel />
-      <SimplyGoPanel />
+      {/* Anchors for links straight to one card (the dashboard's Check for new). */}
+      <div id="gmail" className="scroll-mt-24">
+        <EmailReaderPanel />
+      </div>
+      <div id="simplygo" className="scroll-mt-24">
+        <SimplyGoPanel />
+      </div>
     </div>
   );
 }

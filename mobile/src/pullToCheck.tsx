@@ -5,8 +5,8 @@ import { useApi } from "./api";
 import { toast } from "./ui";
 
 /**
- * Pull-to-refresh on the lists new entries land in (Home, Transactions,
- * Review): asks the email reader and SimplyGo for new entries (gently; the
+ * Pull-to-refresh on Home (only there; the other screens just reload): asks
+ * the email reader and SimplyGo for new entries (gently; the
  * server skips what's paused, stopped or checked a moment ago, and waits for
  * neither past 15 s), then reloads the screen. Quiet unless something came in
  * or a check failed; a failure links to its page. The add-ons' own Check now

@@ -1,6 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export interface PageTab<T extends string> {
@@ -34,8 +33,6 @@ interface PageTabsProps<T extends string> {
   activeTab: T;
   onChange: (tab: T) => void;
   className?: string;
-  /** Shown at the row's end, e.g. a page action. */
-  right?: ReactNode;
 }
 
 export function PageTabs<T extends string>({
@@ -43,7 +40,6 @@ export function PageTabs<T extends string>({
   activeTab,
   onChange,
   className,
-  right,
 }: PageTabsProps<T>) {
   return (
     <div
@@ -68,7 +64,6 @@ export function PageTabs<T extends string>({
             </button>
           );
         })}
-        {right ? <div className="ml-auto flex shrink-0 items-center gap-3 self-center py-1.5">{right}</div> : null}
       </div>
     </div>
   );

@@ -77,6 +77,7 @@ export function Header({
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-2 min-[375px]:gap-4">
+        {headerConfig?.actions}
         {/* Theme Toggle */}
         <button
           onClick={toggleTheme}
