@@ -128,6 +128,7 @@ import {
   getSimplyGoBusMrtPast,
   applySimplyGoBusMrtToPast,
 } from "@/app/actions/simplygo";
+import { checkForNewEntries } from "@/app/actions/newEntries";
 import {
   bootstrapDefaultImportRules,
   getImportRules,
@@ -378,6 +379,7 @@ export const mobileOperations = {
   setSimplyGoBusMrt,
   getSimplyGoBusMrtPast,
   applySimplyGoBusMrtToPast,
+  checkForNewEntries,
   getSources,
   getSourceSuggestions,
   createSource,

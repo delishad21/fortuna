@@ -25,6 +25,7 @@ import { useTimeZone, useToday } from "@/components/providers/TimeZoneProvider";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { PageTabs } from "@/components/ui/PageTabs";
+import { CheckForNew } from "@/components/analytics/CheckForNew";
 import {
   BarList,
   ChartTooltip,
@@ -138,6 +139,14 @@ export function DashboardClient({
         tabs={mode === "daily" ? [monthTab, overviewTab] : [overviewTab, monthTab]}
         activeTab={activeTab}
         onChange={setActiveTab}
+        right={
+          <CheckForNew
+            onChecked={() => {
+              router.refresh();
+              return overview.selectedMonth ? changeMonth(overview.selectedMonth) : undefined;
+            }}
+          />
+        }
       />
 
       {!initialDaily.workflow.chosen && !promptDismissed ? (

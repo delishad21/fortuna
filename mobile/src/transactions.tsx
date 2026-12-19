@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
+import { usePullToCheck } from "./pullToCheck";
 import {
   RADIUS,
   ActionMenu,
@@ -466,6 +467,8 @@ export function TransactionsScreen({ navigation, route }: any) {
   // The list is reviewed entries only; this says how many wait in To review.
   const toReview = useResource<{ total: number }>("getReviewQueue", { limit: 1 });
   const waiting = toReview.data?.total ?? 0;
+  // Pulling down also asks the email reader and SimplyGo for new entries; new ones wait in To review.
+  const pull = usePullToCheck(() => Promise.all([list.reload(), toReview.reload()]));
   const names = useMemo(
     () => Object.fromEntries((accounts.data || []).map((a: any) => [a.accountIdentifier, a.label || a.accountIdentifier])),
     [accounts.data],
@@ -562,7 +565,7 @@ export function TransactionsScreen({ navigation, route }: any) {
         onEndReached={list.loadMore}
         onEndReachedThreshold={0.4}
         refreshControl={
-          <RefreshControl refreshing={list.loading && list.loaded} onRefresh={list.reload} />
+          <RefreshControl refreshing={pull.refreshing || (list.loading && list.loaded)} onRefresh={() => void pull.onRefresh()} />
         }
         ListHeaderComponent={
           <View style={[styles.stack, { marginBottom: 6 }]}>

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useResource } from "./api";
+import { usePullToCheck } from "./pullToCheck";
 import {
   RADIUS,
   BRAND,
@@ -952,6 +953,10 @@ export function HomeScreen({ navigation }: any) {
   const r = review.data;
   const currency = user.data?.baseCurrency || "SGD";
   const { colors } = useTheme();
+  // Pulling down also asks the email reader and SimplyGo for new entries (pullToCheck.tsx).
+  const pull = usePullToCheck(() =>
+    Promise.all([resource.reload(), resource !== daily && daily.reload(), review.reload(), user.reload(), workflow.reload()]),
+  );
   // The Transactions tab, filtered, as the month tab opens it ("at" makes each tap a fresh visit).
   const openTransactions = (filters: Partial<TxFilters>, place: { entry?: string } = {}) =>
     navigation.navigate("Transactions", { ...txFilterParams(filters, place), at: String(Date.now()) });
@@ -967,15 +972,7 @@ export function HomeScreen({ navigation }: any) {
   return (
     <Screen
       refreshControl={
-        <RefreshControl
-          refreshing={resource.loading && !!resource.data}
-          onRefresh={() => {
-            void resource.reload();
-            if (resource !== daily) void daily.reload();
-            void user.reload();
-            void workflow.reload();
-          }}
-        />
+        <RefreshControl refreshing={pull.refreshing || (resource.loading && !!resource.data)} onRefresh={() => void pull.onRefresh()} />
       }
     >
       <Tabs

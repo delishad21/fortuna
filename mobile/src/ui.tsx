@@ -2078,17 +2078,18 @@ export const confirm = (
     },
   ]);
 };
-type ToastMessage = { id: number; text: string; tone: Tone };
+export type ToastAction = { label: string; onPress: () => void };
+type ToastMessage = { id: number; text: string; tone: Tone; action?: ToastAction };
 let pushToast: (m: ToastMessage) => void = () => {};
-/** Short confirmation shown at the bottom of the screen. */
-export const toast = (text: string, tone: Tone = "green") => {
+/** Short confirmation shown at the bottom of the screen; with an action (a link), it stays a little longer and takes a tap. */
+export const toast = (text: string, tone: Tone = "green", action?: ToastAction) => {
   if (Platform.OS !== "web")
     void Haptics.notificationAsync(
       tone === "red"
         ? Haptics.NotificationFeedbackType.Error
         : Haptics.NotificationFeedbackType.Success,
     ).catch(() => {});
-  pushToast({ id: Date.now(), text, tone });
+  pushToast({ id: Date.now(), text, tone, action });
 };
 function ToastHost() {
   const { colors } = useTheme();
@@ -2115,15 +2116,16 @@ function ToastHost() {
           duration: 220,
           useNativeDriver: Platform.OS !== "web",
         }).start(() => setMessage(null)),
-      2600,
+      message.action ? 5000 : 2600,
     );
     return () => clearTimeout(timer);
   }, [message, fade]);
   if (!message) return null;
   const t = toneColors(colors, message.tone);
+  const action = message.action;
   return (
     <Animated.View
-      pointerEvents="none"
+      pointerEvents={action ? "box-none" : "none"}
       accessibilityLiveRegion="polite"
       style={{
         position: "absolute",
@@ -2163,9 +2165,23 @@ function ToastHost() {
           size={18}
           color={t.fg}
         />
-        <Txt bold size={14} style={{ color: colors.bg }}>
+        <Txt bold size={14} style={{ color: colors.bg, flexShrink: 1 }}>
           {message.text}
         </Txt>
+        {action ? (
+          <Pressable
+            accessibilityRole="link"
+            hitSlop={10}
+            onPress={() => {
+              setMessage(null);
+              action.onPress();
+            }}
+          >
+            <Txt bold size={14} style={{ color: colors.bg, textDecorationLine: "underline" }}>
+              {action.label}
+            </Txt>
+          </Pressable>
+        ) : null}
       </View>
     </Animated.View>
   );
