@@ -29,13 +29,20 @@ import { createHash } from "node:crypto";
  * Shapes beyond the app's models weren't all seen live, so reading is
  * tolerant, and an answer it can't read is a SimplyGoError "changed" carrying
  * the answer's shape (keys and value types, never values). Nothing here logs.
+ *
+ * The BFF turns away app versions older than its minimum with a 400 ("A newer
+ * version of the app is available…", seen 19 Dec 2026 when 9.32.0 stopped
+ * being taken). That answer is "outdated": the App Store's current version is
+ * looked up (Apple's public lookup API), and the request sent once more with
+ * it when it's newer; later requests in this process send it too.
  */
 
 // ── Requests ──────────────────────────────────────────────────────────────
 
 /** EZ-Link's BFF (RemoteDataSourceModule's base URL in 9.32.0). */
 export const API_URL = "https://simplygobff.ezlink.com.sg/";
-export const APP_VERSION = "9.32.0";
+/** The X-APP-VERSION sent unless SIMPLYGO_APP_VERSION says otherwise, or the App Store has a newer one (latestAppVersion). */
+export const APP_VERSION = "9.34.0";
 export const ENDPOINTS = {
   login: "v2/users/login",
   loginWithCode: "v1/users/authentication",
@@ -87,6 +94,8 @@ export type ErrorKind =
   | "otp"
   /** A code that wasn't taken. */
   | "badCode"
+  /** SimplyGo wants a newer app version than Fortuna sent (its forced-update 400). */
+  | "outdated"
   /** An answer Fortuna can't read: SimplyGo changed its API. */
   | "changed";
 
@@ -135,6 +144,8 @@ const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ?
 const CODE_NEEDED = new Set(["E412", "E451"]);
 /** A request the BFF couldn't take as sent ("Api Request Error: fields … require not empty"): Fortuna sends the wrong shape. */
 const BAD_REQUEST = /api request error|require not empty|invalid request/i;
+/** The BFF's forced update: "A newer version of the app is available. To continue using this service, please update to the latest version and try again." */
+export const FORCED_UPDATE = /newer version of the app|update to the latest version/i;
 
 /**
  * An answer: EZ-Link's envelope `{code, message, data, error}` (remote/Response;
@@ -150,6 +161,7 @@ export function readAnswer(status: number, json: unknown, during: "signIn" | "ot
   const code = text(pick(json, "code", "status_code")) ?? "";
   const said = (text(pick(json, "message", "status_text")) ?? "").slice(0, 200);
   const extra = said ? { said } : {};
+  if (FORCED_UPDATE.test(said)) throw new SimplyGoError("outdated", "SimplyGo needs a newer app version.", extra);
   if (status === 400 && BAD_REQUEST.test(said)) throw new SimplyGoError("changed", "SimplyGo didn't take Fortuna's request as sent.", extra);
   if (during === "signIn") {
     if (CODE_NEEDED.has(code)) {
@@ -518,7 +530,7 @@ export interface SimplyGoConfig {
   password: string;
   /** API_URL unless SIMPLYGO_API_URL moves it. */
   apiUrl: string;
-  /** X-APP-VERSION: the app version Fortuna says it is (SIMPLYGO_APP_VERSION). */
+  /** X-APP-VERSION: the app version Fortuna says it is at least (SIMPLYGO_APP_VERSION, else APP_VERSION); a newer one from the App Store after a forced update. */
   appVersion: string;
   /** SIMPLYGO_USER_AGENT; unset, Node's own (the app's OkHttp sends okhttp/4.10.0). */
   userAgent?: string;
@@ -537,6 +549,56 @@ const MAX_TEXT = 1_000_000;
 
 export type Fetch = typeof fetch;
 
+// ── The app's version ─────────────────────────────────────────────────────
+
+/** Apple's public lookup of the SimplyGo app (App Store id 667933103) in Singapore's store: results[0].version. */
+export const APP_STORE_LOOKUP = "https://itunes.apple.com/lookup?id=667933103&country=sg";
+const LOOKUP_TIMEOUT_MS = 10_000;
+const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}$/;
+
+/** -1, 0 or 1 as version a is older than, the same as or newer than b ("9.34.0" > "9.33.1"; missing parts are 0). */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+/** The SimplyGo app's current version on the App Store, or null when it can't be had or doesn't look like a version. */
+export async function latestAppVersion(fetchFn: Fetch = fetch): Promise<string | null> {
+  try {
+    const res = await fetchFn(APP_STORE_LOOKUP, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const raw = await res.text();
+    if (raw.length > MAX_TEXT) return null;
+    const json: unknown = JSON.parse(raw);
+    const first = isObj(json) && Array.isArray(json.results) ? json.results[0] : null;
+    const version = isObj(first) ? text(first.version) : null;
+    return version && VERSION.test(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A newer version than the configured one, learned from the App Store after a forced update; kept for this process. */
+let learnedVersion: string | null = null;
+
+/** The version to send: the configured one (SIMPLYGO_APP_VERSION or APP_VERSION), or a newer one learned since; never older. */
+export function appVersionFor(configured: string): string {
+  return learnedVersion && compareVersions(learnedVersion, configured) > 0 ? learnedVersion : configured;
+}
+
+/** Forgets the learned version (tests). */
+export function forgetLearnedVersion() {
+  learnedVersion = null;
+}
+
+const outdated = (e: SimplyGoError, version: string) =>
+  new SimplyGoError("outdated", `SimplyGo needs a newer app version than ${version}; Fortuna will retry.`, e.said ? { said: e.said } : {});
+
 /** One request at a time. `count` is how many were sent, for the per-run cap. */
 export class SimplyGoApi {
   count = 0;
@@ -545,10 +607,40 @@ export class SimplyGoApi {
     private readonly fetchFn: Fetch = fetch,
   ) {}
 
+  /**
+   * One request. SimplyGo's forced update (outdated) looks up the App Store's
+   * version: newer than the one sent, it's kept and the request sent once more
+   * with it. Not had, or turned away again, the outdated error stands, naming
+   * the version sent.
+   */
   async request(
     method: "GET" | "POST",
     endpoint: string,
     o: { body?: Obj; session?: Partial<Session>; during?: "signIn" | "otp" | "call" } = {},
+  ): Promise<unknown> {
+    const sent = appVersionFor(this.config.appVersion);
+    try {
+      return await this.send(method, endpoint, o, sent);
+    } catch (e) {
+      if (!(e instanceof SimplyGoError) || e.kind !== "outdated") throw e;
+      // Another request may have learned a newer one meanwhile.
+      const known = appVersionFor(this.config.appVersion);
+      const latest = compareVersions(known, sent) > 0 ? known : await latestAppVersion(this.fetchFn);
+      if (!latest || compareVersions(latest, sent) <= 0) throw outdated(e, sent);
+      if (!learnedVersion || compareVersions(latest, learnedVersion) > 0) learnedVersion = latest;
+      try {
+        return await this.send(method, endpoint, o, latest);
+      } catch (again) {
+        throw again instanceof SimplyGoError && again.kind === "outdated" ? outdated(again, latest) : again;
+      }
+    }
+  }
+
+  private async send(
+    method: "GET" | "POST",
+    endpoint: string,
+    o: { body?: Obj; session?: Partial<Session>; during?: "signIn" | "otp" | "call" },
+    appVersion: string,
   ): Promise<unknown> {
     const url = `${this.config.apiUrl}${endpoint}`;
     this.count++;
@@ -557,7 +649,7 @@ export class SimplyGoApi {
       res = await this.fetchFn(url, {
         method,
         headers: appHeaders({
-          appVersion: this.config.appVersion,
+          appVersion,
           ...(o.session?.token ? { token: o.session.token } : {}),
           ...(o.session?.clientId ? { clientId: o.session.clientId } : {}),
           ...(this.config.userAgent ? { userAgent: this.config.userAgent } : {}),

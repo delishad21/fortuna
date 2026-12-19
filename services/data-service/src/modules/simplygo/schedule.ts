@@ -58,9 +58,12 @@ export const MAX_CODES = 3;
 export const ERROR_BACKOFF = [2 * HOUR, 4 * HOUR, 8 * HOUR, 24 * HOUR];
 export const MAX_ERRORS = 3;
 
-export type PauseReason = "login" | "otp" | "changed" | "errors";
-/** How long a pause lasts unless the user acts: a refused sign-in a week (retrying could lock the account), the rest 2–3 days. */
-export const PAUSE_MS: Record<PauseReason, number> = { login: 7 * DAY, otp: 3 * DAY, changed: 3 * DAY, errors: 2 * DAY };
+export type PauseReason = "login" | "otp" | "changed" | "errors" | "outdated";
+/**
+ * How long a pause lasts unless the user acts: a refused sign-in a week (retrying could lock the account), a forced
+ * update a few hours (the App Store's version is looked up again then), the rest 2–3 days.
+ */
+export const PAUSE_MS: Record<PauseReason, number> = { login: 7 * DAY, otp: 3 * DAY, changed: 3 * DAY, errors: 2 * DAY, outdated: 3 * HOUR };
 /** Check now: at most once in this long. */
 export const MANUAL_MS = 2 * MINUTE;
 /** Legs are kept this long, so journeys can be grouped again and a card linked later is filled. */

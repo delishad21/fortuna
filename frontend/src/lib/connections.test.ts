@@ -147,6 +147,14 @@ test("a SimplyGo pause after errors offers Check now", () => {
   assert.equal(summary.problem?.action, "check");
 });
 
+test("a SimplyGo forced update says it needs a newer app version and will retry", () => {
+  const summary = simplyGoSummary(sg({ state: "paused", pause: { reason: "outdated", message: "", at: "", until: "2026-12-19T12:00:00.000Z" } }));
+  assert.equal(summary.label, "Waiting to retry");
+  assert.match(summary.line, /needs a newer app version/);
+  assert.match(summary.problem!.text, /^SimplyGo needs a newer app version\. Fortuna will retry /);
+  assert.equal(summary.problem?.action, "check");
+});
+
 test("the banks line names banks read and banks whose layout broke", () => {
   const row = (bank: string, status: "active" | "candidate" | "broken" | "retired") =>
     ({ bank, status }) as EmailReaderStatus["templates"][number];

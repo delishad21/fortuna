@@ -4,7 +4,11 @@ import {
   API_URL,
   apiSettings,
   appHeaders,
+  APP_STORE_LOOKUP,
+  compareVersions,
+  forgetLearnedVersion,
   historyKeyOf,
+  latestAppVersion,
   last4Of,
   nextPageOf,
   parseCards,
@@ -149,7 +153,8 @@ describe("requests, as the 9.32.0 app sends them", () => {
 
   test("the API's address from the environment: https only; the app version by default", () => {
     assert.equal(apiSettings({}).apiUrl, "https://simplygobff.ezlink.com.sg/");
-    assert.equal(apiSettings({}).appVersion, "9.32.0");
+    assert.equal(apiSettings({}).appVersion, "9.34.0");
+    assert.equal(apiSettings({ SIMPLYGO_APP_VERSION: " 9.35.1 " }).appVersion, "9.35.1");
     assert.equal(apiSettings({ SIMPLYGO_API_URL: "https://fake.test" }).apiUrl, "https://fake.test/");
     assert.throws(() => apiSettings({ SIMPLYGO_API_URL: "http://x/" }), /https/);
   });
@@ -316,5 +321,89 @@ describe("reading answers", () => {
       (e: SimplyGoError) => e.kind === "changed" && /time/.test(e.message),
     );
     assert.throws(() => parseTrips("nope", CARD), (e: SimplyGoError) => e.kind === "changed");
+  });
+});
+
+describe("SimplyGo's forced update (19 Dec 2026: 9.32.0 turned away)", () => {
+  const FORCED = {
+    status: 400,
+    json: { code: null, data: null, message: "A newer version of the app is available. To continue using this service, please update to the latest version and try again." },
+  };
+  const store = (version: unknown) => ({ status: 200, json: { resultCount: 1, results: [{ trackId: 667933103, version }] } });
+  const cards = { status: 200, json: { code: "", message: "", data: { allCards: [] } } };
+  const session = { token: "tok", refresh: "ref", clientId: "client-42" };
+
+  test("the answer reads as outdated, whoever asks, with what SimplyGo said", () => {
+    for (const during of ["signIn", "otp", "call"] as const)
+      assert.throws(
+        () => readAnswer(400, FORCED.json, during),
+        (e: SimplyGoError) => e.kind === "outdated" && /newer app version/.test(e.message) && /update to the latest version/.test(e.said!),
+      );
+  });
+
+  test("versions compare part by part", () => {
+    assert.equal(compareVersions("9.34.0", "9.33.1"), 1);
+    assert.equal(compareVersions("9.32.0", "9.34.0"), -1);
+    assert.equal(compareVersions("9.34", "9.34.0"), 0);
+    assert.equal(compareVersions("10.0.0", "9.99.9"), 1);
+  });
+
+  test("the App Store's version: results[0].version, or null when it can't be had", async () => {
+    const { sent, fetchFn } = recorder([store("9.35.0")]);
+    assert.equal(await latestAppVersion(fetchFn), "9.35.0");
+    assert.equal(sent[0].url, APP_STORE_LOOKUP);
+    assert.equal(APP_STORE_LOOKUP, "https://itunes.apple.com/lookup?id=667933103&country=sg");
+    assert.equal(await latestAppVersion(recorder([{ status: 503, json: {} }]).fetchFn), null);
+    assert.equal(await latestAppVersion(recorder([{ status: 200, json: { resultCount: 0, results: [] } }]).fetchFn), null);
+    assert.equal(await latestAppVersion(recorder([store("<script>")]).fetchFn), null);
+    const failing = (async () => {
+      throw new Error("ENOTFOUND");
+    }) as unknown as typeof fetch;
+    assert.equal(await latestAppVersion(failing), null);
+  });
+
+  test("turned away: the App Store's newer version is looked up, the request sent once more with it, and kept for later requests", async () => {
+    forgetLearnedVersion();
+    try {
+      const { sent, fetchFn } = recorder([FORCED, store("9.35.0"), cards, cards]);
+      const api = new SimplyGoApi(CONFIG, fetchFn);
+      assert.deepEqual(await api.cards(session), []);
+      assert.deepEqual(
+        sent.map((s) => [s.url.replace(API_URL, ""), s.headers["x-app-version"] ?? null]),
+        [["v2/cards", "9.32.0"], [APP_STORE_LOOKUP, null], ["v2/cards", "9.35.0"]],
+      );
+      // Only SimplyGo's requests count toward the run's cap.
+      assert.equal(api.count, 2);
+      // A later client in this process sends it from the start.
+      await new SimplyGoApi(CONFIG, fetchFn).cards(session);
+      assert.equal(sent[3].headers["x-app-version"], "9.35.0");
+      // Never below the configured version: a newer SIMPLYGO_APP_VERSION wins over what was learned.
+      const newer = recorder([cards]);
+      await new SimplyGoApi({ ...CONFIG, appVersion: "9.36.0" }, newer.fetchFn).cards(session);
+      assert.equal(newer.sent[0].headers["x-app-version"], "9.36.0");
+    } finally {
+      forgetLearnedVersion();
+    }
+  });
+
+  test("the lookup fails, gives nothing newer, or the retry is turned away too: outdated stands, naming the version sent", async () => {
+    forgetLearnedVersion();
+    try {
+      for (const lookup of [{ status: 500, json: {} }, store("9.32.0"), store("9.31.5")]) {
+        const { sent, fetchFn } = recorder([FORCED, lookup]);
+        const api = new SimplyGoApi(CONFIG, fetchFn);
+        await assert.rejects(api.cards(session), (e: SimplyGoError) => e.kind === "outdated" && /newer app version than 9\.32\.0; Fortuna will retry/.test(e.message));
+        assert.equal(sent.length, 2);
+        assert.equal(api.count, 1);
+      }
+      const { sent, fetchFn } = recorder([FORCED, store("9.35.0"), FORCED]);
+      await assert.rejects(
+        new SimplyGoApi(CONFIG, fetchFn).cards(session),
+        (e: SimplyGoError) => e.kind === "outdated" && /than 9\.35\.0/.test(e.message) && /update to the latest version/.test(e.said!),
+      );
+      assert.equal(sent.length, 3);
+    } finally {
+      forgetLearnedVersion();
+    }
   });
 });

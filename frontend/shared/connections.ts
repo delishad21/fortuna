@@ -215,10 +215,13 @@ export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_T
     const text =
       status.pause.reason === "otp"
         ? "SimplyGo didn't take the one-time codes. Check now signs in again and asks for a new code."
-        : status.pause.reason === "changed"
-          ? `SimplyGo answered in a way Fortuna doesn't read, so nothing was used. It tries again ${connectionWhen(status.pause.until, zone)}, or check now.`
-          : `Several checks in a row failed. It tries again ${connectionWhen(status.pause.until, zone)}, or check now.`;
-    return { ...base, tone: "warn", label: "Waiting to retry", line: `${who}reading stopped for now`, problem: { text, action: "check", button: "Check now" } };
+        : status.pause.reason === "outdated"
+          ? `SimplyGo needs a newer app version. Fortuna will retry ${connectionWhen(status.pause.until, zone)} with the App Store's current version, or check now.`
+          : status.pause.reason === "changed"
+            ? `SimplyGo answered in a way Fortuna doesn't read, so nothing was used. It tries again ${connectionWhen(status.pause.until, zone)}, or check now.`
+            : `Several checks in a row failed. It tries again ${connectionWhen(status.pause.until, zone)}, or check now.`;
+    const line = status.pause.reason === "outdated" ? `${who}SimplyGo needs a newer app version` : `${who}reading stopped for now`;
+    return { ...base, tone: "warn", label: "Waiting to retry", line, problem: { text, action: "check", button: "Check now" } };
   }
   if (status.state === "backoff")
     return {

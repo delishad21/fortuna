@@ -6,6 +6,7 @@ import { openCredential, sealCredential, type EncryptedSecret } from "../chat/cr
 import { dayOf } from "./journeys";
 import {
   apiSettings,
+  FORCED_UPDATE,
   last4Of,
   SimplyGoApi,
   SimplyGoError,
@@ -46,9 +47,11 @@ import { ANY_REVIEW } from "../../lib/ledger-scope";
  * per user (chat/credentials.ts, as Gmail's app password is) and never
  * returned or logged; a one-time code is never stored. Failures stop it: a
  * refused sign-in pauses it a week (retrying could lock the account), a code
- * not given in time or an answer Fortuna can't read pause it 3 days, network
- * errors back off 2, 4, 8 h and the third in a row pauses it 2 days. The kill
- * switch stops every request at once. SIMPLYGO=off stops it for everyone.
+ * not given in time or an answer Fortuna can't read pause it 3 days, SimplyGo
+ * wanting a newer app version than the App Store gives pauses it 3 hours,
+ * network errors back off 2, 4, 8 h and the third in a row pauses it 2 days.
+ * The kill switch stops every request at once. SIMPLYGO=off stops it for
+ * everyone.
  */
 
 export type Deps = { db?: PrismaClient; fetch?: Fetch; now?: Date; random?: () => number };
@@ -384,7 +387,7 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
     const err = error instanceof SimplyGoError ? error : new SimplyGoError("changed", "Fortuna couldn't read SimplyGo's answer.");
     if (err.kind === "badCode" && tries < MAX_CODES) throw new SimplyGoServiceError(400, `${err.message} Check it and try again.`);
     if (err.kind === "network") throw new SimplyGoServiceError(502, `${err.message} Try again in a moment.`);
-    const reason: PauseReason = err.kind === "badCode" ? "otp" : err.kind === "login" ? "login" : "changed";
+    const reason: PauseReason = err.kind === "badCode" ? "otp" : err.kind === "login" ? "login" : err.kind === "outdated" ? "outdated" : "changed";
     const message = err.kind === "badCode" ? `SimplyGo didn't take ${MAX_CODES} codes.` : err.message;
     const pause = pauseValue(reason, message, now);
     await db.simplyGoConnection.update({
@@ -677,7 +680,7 @@ async function failed(db: PrismaClient, userId: string, error: unknown, now: Dat
     });
     return { status: "error", kind: err.kind, error: err.message };
   }
-  const reason: PauseReason = err.kind === "login" ? "login" : "changed";
+  const reason: PauseReason = err.kind === "login" ? "login" : err.kind === "outdated" ? "outdated" : "changed";
   const pause = pauseValue(reason, err.message, now);
   await db.simplyGoConnection.update({
     where: { userId },
@@ -685,11 +688,31 @@ async function failed(db: PrismaClient, userId: string, error: unknown, now: Dat
       ...base,
       ...(err.kind === "login" ? { session: Prisma.DbNull } : {}),
       pause,
-      // Not before the pause runs out (a week for a refused sign-in), unless the user acts.
+      // Not before the pause runs out (a week for a refused sign-in, hours for a forced update), unless the user acts.
       nextRunAt: dueAt({ ...c, pause } as SimplyGoConnection, now, random),
     },
   });
   return { status: "error", kind: err.kind, error: err.message };
+}
+
+/**
+ * At startup: lifts the "changed" pauses that were SimplyGo's forced update
+ * (its last error says so; before fortu-a307 that answer wasn't told apart), so
+ * the next sweep tries again with the newer app version. Nothing else is
+ * cleared. Returns how many were lifted.
+ */
+export async function liftForcedUpdatePauses(db: PrismaClient = prisma, now = new Date()) {
+  const rows = await db.simplyGoConnection.findMany({ where: { pause: { not: Prisma.DbNull } } });
+  let lifted = 0;
+  for (const c of rows) {
+    const said = c.lastError ? record(c.lastError).said : undefined;
+    if (pauseOf(c)?.reason !== "changed" || typeof said !== "string" || !FORCED_UPDATE.test(said)) continue;
+    // Due at once when it would run at all (on, not stopped, signed in, no code waited for).
+    const runs = dueAt({ ...c, pause: null } as SimplyGoConnection, now) !== null;
+    await db.simplyGoConnection.update({ where: { userId: c.userId }, data: { pause: Prisma.DbNull, nextRunAt: runs ? now : null } });
+    lifted++;
+  }
+  return lifted;
 }
 
 /** Runs one user's check unless one is already running in this process; the BUS/MRT rules follow the links afterwards. */

@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { globallyOff, runSimplyGo, type Deps } from "./service";
+import { globallyOff, liftForcedUpdatePauses, runSimplyGo, type Deps } from "./service";
 
 /**
  * Started by the data service: every 5 minutes, the users whose next SimplyGo
@@ -27,5 +27,9 @@ export function startSimplyGoJob(db: PrismaClient, intervalMs = Number(process.e
       .finally(() => (sweeping = false));
   };
   setInterval(tick, intervalMs).unref();
+  // Pauses from a forced update Fortuna didn't tell apart before are lifted before the first sweep.
+  void liftForcedUpdatePauses(db)
+    .then((lifted) => lifted && console.log(`SimplyGo: lifted ${lifted} forced-update pause(s).`))
+    .catch((error) => console.error("SimplyGo pause lift failed:", (error as Error)?.name));
   setTimeout(tick, 60_000).unref();
 }

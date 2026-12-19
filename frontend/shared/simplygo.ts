@@ -33,7 +33,7 @@ export type SimplyGoStatus = {
   nextCheckAt: string | null;
   lastError: { at: string; message: string; said?: string; shape?: string } | null;
   lastRun: (Record<string, number | string> & { at?: string }) | null;
-  pause: { reason: "login" | "otp" | "changed" | "errors"; message: string; at: string; until: string } | null;
+  pause: { reason: "login" | "otp" | "changed" | "errors" | "outdated"; message: string; at: string; until: string } | null;
   otp: { since: string; until: string; tries: number; triesLeft: number } | null;
   cards: SimplyGoCardRow[];
   journeys: { last14Days: number; waitingLegs: number };

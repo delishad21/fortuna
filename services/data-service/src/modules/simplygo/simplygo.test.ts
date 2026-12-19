@@ -11,12 +11,23 @@ import { AssistantEntries } from "../transactions/assistant-entries.service";
 import { CreateEntrySchema } from "../transactions/assistant-entries";
 import { TransactionService } from "../transactions/transactions.service";
 import { buildReconcilePlan, type ReconcileEntry, type ReconcileRow } from "../imports/reconcile-plan";
-import { API_URL, parseTrips, type CardInfo } from "./protocol";
-import { checkNow, runUser, setEnabled, setStopped, signIn, simplygoStatus, submitCode, resendCode, signOut } from "./service";
+import { API_URL, compareVersions, forgetLearnedVersion, parseTrips, type CardInfo } from "./protocol";
+import {
+  checkNow,
+  liftForcedUpdatePauses,
+  runUser,
+  setEnabled,
+  setStopped,
+  signIn,
+  simplygoStatus,
+  submitCode,
+  resendCode,
+  signOut,
+} from "./service";
 import { linkCard } from "./cards";
 import { applyBusMrtToPast, pastBusMrt, setBusMrtInternal } from "./bus-mrt";
 import { sweepSimplyGo } from "./job";
-import { ERROR_BACKOFF, MAX_REQUESTS } from "./schedule";
+import { ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS } from "./schedule";
 import { simplygoRouter } from "./simplygo.controller";
 
 /**
@@ -58,6 +69,7 @@ const EZLINK_TRIPS = day([
 const UOB_CARD: CardInfo = { id: UOB_TOKEN, kind: "emv", card: { can: null, maskedPan: "5500 XXXX XXXX 4591" } };
 
 type Call = { path: string; body: any; headers: Record<string, string> };
+const FORCED_UPDATE_SAID = "A newer version of the app is available. To continue using this service, please update to the latest version and try again.";
 
 /** A SimplyGo that knows one account, emails "123456" to a new device, and answers from the trips above. */
 function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
@@ -67,6 +79,11 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
     token: "tok-1",
     calls: [] as Call[],
     fail: null as null | number,
+    /** Turns away an older x-app-version with the BFF's forced update (null: any). */
+    minVersion: null as null | string,
+    /** What the App Store lookup says (null: it fails); each lookup is counted. */
+    storeVersion: null as null | string,
+    lookups: 0,
     trips: { [UOB_TOKEN]: UOB_TRIPS, [EZLINK]: EZLINK_TRIPS } as Record<string, unknown>,
     cards: [
       { can: UOB_TOKEN, type: "EMV", masked_pan: "5500 XXXX XXXX 4591" },
@@ -78,11 +95,19 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
   const no = (status: number, code: string, message: string, data: unknown = null) => new Response(JSON.stringify({ code, message, data }), { status });
   const session = () => ({ access_token: state.token, refresh_token: "ref-1", client_id: "client-42" });
   const fetchFn = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url).startsWith("https://itunes.apple.com/lookup")) {
+      state.lookups++;
+      return state.storeVersion
+        ? new Response(JSON.stringify({ resultCount: 1, results: [{ trackId: 667933103, version: state.storeVersion }] }), { status: 200 })
+        : new Response("Service Unavailable", { status: 503 });
+    }
     const path = String(url).replace(API_URL, "");
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     const headers = init?.headers as Record<string, string>;
     state.calls.push({ path, body, headers });
     if (state.fail) return new Response("{}", { status: state.fail });
+    if (state.minVersion && compareVersions(headers["x-app-version"], state.minVersion) < 0)
+      return new Response(JSON.stringify({ code: null, data: null, message: FORCED_UPDATE_SAID }), { status: 400 });
     if (path === "v2/users/login") {
       if (body.password !== state.password) return no(400, "E401", "Invalid email or password.");
       return state.knownDevice ? ok(session()) : no(400, "E412", "Two-factor authentication required", "client-42");
@@ -634,6 +659,110 @@ test("errors back off hard and the third in a row pauses; a refused sign-in paus
       await setEnabled(user.id, false, { db, now });
       assert.deepEqual(await runUser(user.id, deps(db, sg, new Date(now.getTime() + 6 * hour))), { status: "skipped", reason: "off" });
       assert.equal(sg.state.calls.length, 0);
+    }),
+  ));
+
+test("a forced update: the App Store's version is looked up and the run goes on with it; without one it pauses for hours, saying why", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      forgetLearnedVersion();
+      try {
+        const { user } = await setup(db, "sg-outdated");
+        const sg = fakeSimplyGo();
+        await signedIn(db, user.id, sg);
+        const hour = 3_600_000;
+
+        // SimplyGo now wants 9.36.0 and the App Store can't be reached: one request, then a short pause.
+        sg.state.minVersion = "9.36.0";
+        sg.state.calls = [];
+        let now = new Date(NOW.getTime() + hour);
+        const refused = await runUser(user.id, deps(db, sg, now));
+        assert.deepEqual([refused.status, (refused as any).kind], ["error", "outdated"]);
+        assert.equal(sg.state.calls.length, 1);
+        assert.equal(sg.state.lookups, 1);
+        let row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+        assert.equal((row.pause as any).reason, "outdated");
+        assert.equal(new Date((row.pause as any).until).getTime() - now.getTime(), PAUSE_MS.outdated);
+        assert.ok(PAUSE_MS.outdated <= 6 * hour);
+        assert.ok(row.nextRunAt! >= new Date((row.pause as any).until));
+        assert.notEqual(row.session, null);
+        const paused = await simplygoStatus(user.id, { db, now });
+        assert.equal(paused.state, "paused");
+        assert.equal(paused.pause?.reason, "outdated");
+        assert.match(paused.lastError!.message, /SimplyGo needs a newer app version than 9\.34\.0; Fortuna will retry/);
+        assert.equal(paused.lastError!.said, FORCED_UPDATE_SAID);
+
+        // After the pause the App Store has it: the request goes again with 9.36.0, and the run reads as before.
+        sg.state.storeVersion = "9.36.0";
+        sg.state.calls = [];
+        now = new Date(new Date((row.pause as any).until).getTime() + hour);
+        const ok = await runUser(user.id, deps(db, sg, now));
+        assert.equal(ok.status, "ok");
+        assert.equal(sg.state.lookups, 2);
+        assert.deepEqual(
+          sg.state.calls.map((call) => call.headers["x-app-version"]),
+          sg.state.calls.map((_, index) => (index === 0 ? "9.34.0" : "9.36.0")),
+        );
+        row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+        assert.equal(row.pause, null);
+        assert.equal(row.lastError, null);
+        // The next run sends it from the start, without looking it up again.
+        sg.state.calls = [];
+        await runUser(user.id, deps(db, sg, new Date(now.getTime() + 2 * hour)));
+        assert.equal(sg.state.lookups, 2);
+        assert.ok(sg.state.calls.every((call) => call.headers["x-app-version"] === "9.36.0"));
+      } finally {
+        forgetLearnedVersion();
+      }
+    }),
+  ));
+
+test("at startup, a 3-day pause that was really SimplyGo's forced update is lifted, and no other pause", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const hour = 3_600_000;
+      const forced = await setup(db, "sg-lift-forced");
+      const other = await setup(db, "sg-lift-other");
+      const off = await setup(db, "sg-lift-off");
+      const sgForced = fakeSimplyGo();
+      await signedIn(db, forced.user.id, sgForced);
+      await signedIn(db, other.user.id, fakeSimplyGo());
+      await signedIn(db, off.user.id, fakeSimplyGo());
+      const at = new Date(NOW.getTime() + hour);
+      const until = new Date(at.getTime() + 3 * 24 * hour);
+      // As fortu-ef11 left it on 19 Dec: "changed", with the forced update in the last error.
+      const pausedBy = (said: string, message = "SimplyGo answered 400.") => ({
+        pause: { reason: "changed", message, at: at.toISOString(), until: until.toISOString() },
+        lastError: { at: at.toISOString(), message, said, shape: "{code:null,data:null,message:string}" },
+        nextRunAt: until,
+      });
+      await db.simplyGoConnection.update({ where: { userId: forced.user.id }, data: pausedBy(FORCED_UPDATE_SAID) });
+      await db.simplyGoConnection.update({ where: { userId: other.user.id }, data: pausedBy("Something else went wrong.", "SimplyGo answered 418.") });
+      await db.simplyGoConnection.update({ where: { userId: off.user.id }, data: { ...pausedBy(FORCED_UPDATE_SAID), enabled: false } });
+
+      const now = new Date(at.getTime() + 2 * hour);
+      assert.equal(await liftForcedUpdatePauses(db, now), 2);
+      const lifted = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: forced.user.id } });
+      assert.equal(lifted.pause, null);
+      assert.equal(lifted.nextRunAt!.getTime(), now.getTime());
+      const kept = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: other.user.id } });
+      assert.equal((kept.pause as any).reason, "changed");
+      assert.equal(kept.nextRunAt!.getTime(), until.getTime());
+      // Switched off: the pause goes, but nothing is scheduled.
+      const switchedOff = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: off.user.id } });
+      assert.equal(switchedOff.pause, null);
+      assert.equal(switchedOff.nextRunAt, null);
+      // Running it again changes nothing.
+      assert.equal(await liftForcedUpdatePauses(db, now), 0);
+
+      // The next sweep reads the lifted one at once, with the new version.
+      sgForced.state.calls = [];
+      assert.equal(await sweepSimplyGo(db, now, { fetch: sgForced.fetch, random: () => 0.5 }), 1);
+      assert.ok(sgForced.state.calls.length > 0);
+      assert.ok(sgForced.state.calls.every((call) => call.headers["x-app-version"] === "9.34.0"));
+      const after = await simplygoStatus(forced.user.id, { db, now });
+      assert.equal(after.state, "ok");
+      assert.equal(after.lastError, null);
     }),
   ));
 
