@@ -830,11 +830,6 @@ function DailyView({ data, currency, navigation }: any) {
         sameDays={`1–${fmtDate(previous.sameDay, false)}`}
         onOpen={(account) => openTransactions({ account, month: m.month })}
       />
-      {items.length > 0 && (
-        <Section title="Statements">
-          <Group>{items}</Group>
-        </Section>
-      )}
       {categories.length > 0 && (
         <Section
           title="Categories so far"
@@ -901,6 +896,11 @@ function DailyView({ data, currency, navigation }: any) {
           ))}
         </Group>
       </Section>
+      {items.length > 0 && (
+        <Section title="Statements">
+          <Group>{items}</Group>
+        </Section>
+      )}
     </>
   );
 }
