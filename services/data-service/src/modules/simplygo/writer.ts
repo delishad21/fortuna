@@ -24,6 +24,7 @@ import {
 } from "./journeys";
 import { last4Of, type Card, type HistoryTopUp } from "./protocol";
 import { DAY, KEEP_DAYS } from "./schedule";
+import { syncJourneyRule } from "./journey-rule";
 
 /**
  * Journeys into the ledger. Every run groups the legs kept (60 days) afresh,
@@ -187,6 +188,8 @@ async function remember(db: Db, userId: string, firstLegKey: string, data: { ext
 
 /** Writes what changed. Never throws for one journey: a refusal is kept and the rest go on. */
 export async function writeJourneys(userId: string, now: Date, db: Db = prisma): Promise<WriteCounts> {
+  // The MRT/Bus rule is there before the journeys are classified (upsert applies the rules).
+  await syncJourneyRule(userId, db);
   const counts: WriteCounts = { journeys: 0, written: 0, unchanged: 0, adopted: 0, kept: 0, asked: 0, removed: 0, waiting: 0, refused: 0, skipped: 0, topUps: 0 };
   const cutoff = dayOf(now.getTime() - KEEP_DAYS * DAY);
   const [cards, rows, sent] = await Promise.all([

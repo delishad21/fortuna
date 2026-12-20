@@ -1634,7 +1634,9 @@ model SimplyGoConnection {
   /// Asked "Mark BUS/MRT charges from linked cards as Internal?", and the answer.
   busMrtPrompted Boolean   @default(false) @map("bus_mrt_prompted")
   busMrtInternal Boolean   @default(false) @map("bus_mrt_internal")
-  enabledAt      DateTime? @map("enabled_at")
+  /// The import rule the add-on made to label journeys MRT/Bus (journey-rule.ts); kept while the add-on is on, even after the user deletes the rule.
+  journeyRuleId  String?   @map("journey_rule_id")
+  enabledAt     DateTime? @map("enabled_at")
   leaseUntil     DateTime? @map("lease_until")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")

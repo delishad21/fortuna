@@ -2,6 +2,8 @@ process.env.CHAT_ENCRYPTION_KEY_V1 ??= Buffer.alloc(32, 9).toString("base64");
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import express from "express";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { withChatDb } from "../chat/test-harness";
@@ -27,6 +29,9 @@ import {
 } from "./service";
 import { linkCard } from "./cards";
 import { applyBusMrtToPast, pastBusMrt, setBusMrtInternal } from "./bus-mrt";
+import { JOURNEY_RULE, syncJourneyRule } from "./journey-rule";
+import { Rules } from "../rules/rules.service";
+import { withUserEdits } from "../transactions/resend-guard";
 import { sweepSimplyGo } from "./job";
 import { ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS, REFRESH_MS } from "./schedule";
 import { simplygoRouter } from "./simplygo.controller";
@@ -542,6 +547,118 @@ test("BUS/MRT on linked cards: Internal from every source once the user says yes
       const entry: ReconcileEntry = { id: after.transaction!.id, accountId: uob.id, date: "2026-12-15", description: "BUS/MRT 942796842", amountIn: null, amountOut: 3.95, entrySource: "assistant", categoryId: internal.id };
       const plan = buildReconcilePlan({ rows: [statementRow], entries: [entry] })!;
       assert.equal(plan.matched.length, 1);
+    }),
+  ));
+
+test("journeys are labelled MRT/Bus as Transportation by a rule on the Rules page that follows the add-on; a label set by hand stays, top-ups aren't touched", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, uobCard } = await setup(db, "sg-journey-rule");
+      const transport = await db.category.create({ data: { userId: user.id, name: "Transportation" } });
+      const { internal } = await TransactionService.ensureReservedCategories(user.id);
+      const sg = fakeSimplyGo();
+
+      // Switched on: one ordinary rule, listed with the others.
+      const status = await signedIn(db, user.id, sg);
+      const listed = (await Rules.list(user.id)).rules.filter((rule) => rule.name === JOURNEY_RULE.name);
+      assert.equal(listed.length, 1);
+      assert.deepEqual(
+        [listed[0].enabled, listed[0].origin, listed[0].matchType, listed[0].matchValue, listed[0].caseSensitive, listed[0].setLabel, listed[0].setCategoryName, listed[0].markInternal],
+        [true, "user", "description_contains", "SimplyGo:", true, "MRT/Bus", "Transportation", false],
+      );
+      const ruleId = listed[0].id;
+      assert.equal((await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } })).journeyRuleId, ruleId);
+
+      // New journeys, on the bank card and the EZ-Link wallet: MRT/Bus, Transportation. The top-up stays a transfer in, unlabelled.
+      await linkCard(user.id, status.cards[0].id, { action: "link", cardId: uobCard.id }, { db, now: NOW });
+      await linkCard(user.id, status.cards[1].id, { action: "create" }, { db, now: NOW });
+      const rows = await db.transaction.findMany({ where: { userId: user.id }, orderBy: { description: "asc" } });
+      const journeys = rows.filter((row) => row.description.startsWith("SimplyGo:"));
+      assert.deepEqual(
+        journeys.map((row) => [row.description, row.label, row.categoryId]),
+        [
+          ["SimplyGo: Blk 233 - Bedok Mkt Pl", "MRT/Bus", transport.id],
+          ["SimplyGo: Lakeside - Blk 1", "MRT/Bus", transport.id],
+          ["SimplyGo: Opp Blk 1 - Outram Park", "MRT/Bus", transport.id],
+        ],
+      );
+      assert.equal((journeys[0].metadata as any).classification.ruleId, ruleId);
+      const topUp = rows.find((row) => row.description.startsWith("EZ-Link top-up"))!;
+      assert.equal(topUp.label, null);
+      assert.equal(topUp.categoryId, internal.id);
+      assert.equal((topUp.linkage as any)?.type, "internal");
+
+      // Whose ride it was, set by hand: kept when SimplyGo's fare for it changes and it's written again.
+      const evening = journeys.find((row) => row.description === "SimplyGo: Opp Blk 1 - Outram Park")!;
+      await db.transaction.update({ where: { id: evening.id }, data: { label: "MRT/Bus (Madeline)", metadata: withUserEdits(evening.metadata, ["label"]) as Prisma.InputJsonValue } });
+      sg.state.trips[UOB_TOKEN] = day([
+        { type: "Journey", trips: [trip("Rail", "Lakeside", "Redhill", "08:30 AM", "08:42 AM", "1.98"), trip("Bus", "Redhill Stn", "Blk 1", "08:50 AM", "08:57 AM", "0.09", "145")] },
+        { type: "Journey", trips: [trip("Bus", "Opp Blk 1", "Redhill Stn", "05:31 PM", "05:40 PM", "1.38", "145"), trip("Rail", "Redhill", "Outram Park", "05:45 PM", "05:58 PM", "0.49")] },
+      ]);
+      const later = new Date(NOW.getTime() + 2 * 3_600_000);
+      assert.equal((await runUser(user.id, deps(db, sg, later))).status, "ok");
+      assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: evening.id } })).label, "MRT/Bus (Madeline)");
+
+      // The rule as the user edits it is left as it is; deleted, it isn't made again while the add-on stays on.
+      await Rules.update(user.id, ruleId, { setLabel: "MRT/Bus (Johan)" }, { actorType: "trusted_service" });
+      await runUser(user.id, deps(db, sg, new Date(later.getTime() + 2 * 3_600_000)));
+      const kept = await db.importRule.findMany({ where: { userId: user.id, matchValue: "SimplyGo:" } });
+      assert.deepEqual(kept.map((rule) => [rule.id, rule.setLabel]), [[ruleId, "MRT/Bus (Johan)"]]);
+      await db.importRule.delete({ where: { id: ruleId } });
+      assert.equal(await syncJourneyRule(user.id, db), ruleId);
+      assert.equal(await db.importRule.count({ where: { userId: user.id, matchValue: "SimplyGo:" } }), 0);
+
+      // Off and on again: made afresh. Off: gone, and the BUS/MRT rules' sync leaves it alone while it's there.
+      await setEnabled(user.id, false, { db, now: NOW });
+      await setEnabled(user.id, true, { db, now: NOW });
+      const fresh = await db.importRule.findFirstOrThrow({ where: { userId: user.id, matchValue: "SimplyGo:" } });
+      assert.equal(fresh.setLabel, "MRT/Bus");
+      await setBusMrtInternal(user.id, true, db);
+      assert.equal(await db.importRule.count({ where: { id: fresh.id } }), 1);
+      await setEnabled(user.id, false, { db, now: NOW });
+      assert.equal(await db.importRule.count({ where: { userId: user.id, matchValue: "SimplyGo:" } }), 0);
+      assert.equal((await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } })).journeyRuleId, null);
+    }),
+  ));
+
+test("the backfill labels the journeys already there MRT/Bus and Uncategorized ones Transportation, once, and nothing else", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, simplygo } = await setup(db, "sg-journey-backfill");
+      const transport = await db.category.create({ data: { userId: user.id, name: "Transportation" } });
+      const food = await db.category.create({ data: { userId: user.id, name: "Food" } });
+      const { uncategorized, internal } = await TransactionService.ensureReservedCategories(user.id);
+      const row = (externalId: string | null, description: string, data: Record<string, unknown> = {}) =>
+        db.transaction.create({
+          data: { userId: user.id, accountId: simplygo.id, accountIdentifier: "SimplyGo", date: new Date("2026-12-20T00:00:00Z"), description, amountOut: 1.28, externalId, ...data },
+        });
+      const empty = await row("simplygo:history:k1", "SimplyGo: Blk 233 - Bedok Mkt Pl", { categoryId: uncategorized.id, reviewStatus: "reviewed" });
+      const blank = await row("simplygo:history:k2", "SimplyGo: Simei - Blk 560A", { label: " ", categoryId: transport.id, reviewStatus: "to_review" });
+      const twee = await row("notif:sg.com.transitlink:0|x|1", "SimplyGo: Downtown East - Blk 233");
+      const manual = await row("simplygo:history:k3", "SimplyGo: Promenade - Simei", { label: "MRT/Bus (Johan)", categoryId: food.id });
+      const asInternal = await row("simplygo:history:k4", "SimplyGo: Lakeside - Blk 1", { categoryId: internal.id, linkage: { type: "internal" } });
+      const topUp = await row("simplygo:topup:k5", "EZ-Link top-up ••4000", { amountOut: null, amountIn: 20 });
+      const statement = await row(null, "SimplyGo: Orchard NSEW - Simei");
+
+      const sql = readFileSync(path.join(__dirname, "../../../prisma/migrations/20261220000200_simplygo_journey_rule/migration.sql"), "utf8")
+        .replace(/--.*$/gm, "")
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter((statement) => statement.startsWith("UPDATE"));
+      assert.equal(sql.length, 2);
+      for (const statement of sql) await db.$executeRawUnsafe(statement);
+
+      const after = async (id: string) => {
+        const saved = await db.transaction.findUniqueOrThrow({ where: { id } });
+        return [saved.label, saved.categoryId];
+      };
+      assert.deepEqual(await after(empty.id), ["MRT/Bus", transport.id]);
+      assert.deepEqual(await after(blank.id), ["MRT/Bus", transport.id]);
+      assert.deepEqual(await after(twee.id), ["MRT/Bus", transport.id]);
+      assert.deepEqual(await after(manual.id), ["MRT/Bus (Johan)", food.id]);
+      assert.deepEqual(await after(asInternal.id), ["MRT/Bus", internal.id]);
+      assert.deepEqual(await after(topUp.id), [null, null]);
+      assert.deepEqual(await after(statement.id), [null, null]);
     }),
   ));
 

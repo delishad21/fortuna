@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { globallyOff, liftForcedUpdatePauses, runSimplyGo, type Deps } from "./service";
+import { syncJourneyRule } from "./journey-rule";
 
 /**
  * Started by the data service: every 5 minutes, the users whose next SimplyGo
@@ -14,6 +15,12 @@ export async function sweepSimplyGo(db: PrismaClient, now = new Date(), deps: Om
   });
   for (const { userId } of due) await runSimplyGo(userId, { ...deps, db, now });
   return due.length;
+}
+
+/** Every connection's MRT/Bus rule made or removed to match its switch. */
+export async function syncJourneyRules(db: PrismaClient) {
+  const rows = await db.simplyGoConnection.findMany({ select: { userId: true } });
+  for (const { userId } of rows) await syncJourneyRule(userId, db);
 }
 
 export function startSimplyGoJob(db: PrismaClient, intervalMs = Number(process.env.SIMPLYGO_SWEEP_MS) || 5 * 60 * 1000) {
@@ -31,5 +38,7 @@ export function startSimplyGoJob(db: PrismaClient, intervalMs = Number(process.e
   void liftForcedUpdatePauses(db)
     .then((lifted) => lifted && console.log(`SimplyGo: lifted ${lifted} forced-update pause(s).`))
     .catch((error) => console.error("SimplyGo pause lift failed:", (error as Error)?.name));
+  // The MRT/Bus rule follows the switch from the start, not only from the next check.
+  void syncJourneyRules(db).catch((error) => console.error("SimplyGo journey rule sync failed:", (error as Error)?.name));
   setTimeout(tick, 60_000).unref();
 }

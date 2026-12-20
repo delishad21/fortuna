@@ -36,6 +36,7 @@ import {
 } from "./schedule";
 import { writeJourneys, type WriteCounts } from "./writer";
 import { BUS_MRT_REASON_PREFIX, syncBusMrtRules } from "./bus-mrt";
+import { syncJourneyRule } from "./journey-rule";
 import { ANY_REVIEW } from "../../lib/ledger-scope";
 
 /**
@@ -255,7 +256,7 @@ export async function simplygoCards(userId: string, db: PrismaClient = prisma) {
 
 // ── The switches ──────────────────────────────────────────────────────────
 
-/** The add-on switch. On, it asks the BUS/MRT question (once) and runs at the next slot; off, nothing is asked of SimplyGo. */
+/** The add-on switch. On, it asks the BUS/MRT question (once), makes the MRT/Bus rule and runs at the next slot; off, nothing is asked of SimplyGo and the rule goes. */
 export async function setEnabled(userId: string, enabled: boolean, deps: Deps = {}) {
   const db = deps.db ?? prisma;
   const now = deps.now ?? new Date();
@@ -270,6 +271,7 @@ export async function setEnabled(userId: string, enabled: boolean, deps: Deps = 
       nextRunAt: enabled ? dueAt({ ...next, otp: null } as SimplyGoConnection, now, deps.random) : null,
     },
   });
+  await syncJourneyRule(userId, db);
   return { ...(await simplygoStatus(userId, deps)), askBusMrt: enabled && !c.busMrtPrompted };
 }
 
