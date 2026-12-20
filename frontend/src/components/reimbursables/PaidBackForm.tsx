@@ -110,7 +110,7 @@ export function PaidBackForm({
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="flex flex-col gap-1 text-xs text-dark-5 dark:text-dark-6">
           Amount
-          <NumberInput size="sm" step="0.01" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} aria-label="Amount paid back" />
+          <NumberInput step="0.01" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} aria-label="Amount paid back" />
         </label>
         <div className="flex flex-col gap-1 text-xs text-dark-5 dark:text-dark-6">
           Date
@@ -119,7 +119,6 @@ export function PaidBackForm({
         <div className="flex flex-col gap-1 text-xs text-dark-5 dark:text-dark-6">
           Into
           <Select
-            size="sm"
             value={account}
             onChange={setAccount}
             placeholder="Account"

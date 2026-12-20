@@ -193,7 +193,7 @@ export function planPayments(payments: PaymentInput[], shares: OpenShare[], logg
       const first = duplicates[0];
       return plan(
         "duplicate",
-        first.row !== null ? `Same as row ${first.row + 1}` : `Already logged: ${first.label || first.description} on ${first.date}`,
+        first.row !== null ? `Same as row ${first.row + 1}` : `Already logged: ${first.label || first.description} on ${dayLabel(first.date)}`,
         { action: "skip" },
         candidates,
         duplicates,
@@ -227,6 +227,10 @@ export function planPayments(payments: PaymentInput[], shares: OpenShare[], logg
   });
   return plans;
 }
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "18 Dec" for 2026-12-18. */
+const dayLabel = (day: string) => `${Number(day.slice(8, 10))} ${MONTH_NAMES[Number(day.slice(5, 7)) - 1]}`;
 
 function dayNumber(day: string) {
   return Date.parse(`${day.slice(0, 10)}T00:00:00Z`) / 86_400_000;

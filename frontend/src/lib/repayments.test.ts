@@ -71,7 +71,7 @@ test("recorded entries say what they pay back", () => {
     label: "Reimbursement from Ming Ann",
     links: [{ transactionId: "t", shareId: "s", name: "Ming Ann", amount: 24.5, date: "2026-12-19", description: "BSM", label: "Mookata" }],
   };
-  assert.equal(entryPaysBack(entry), "Ming Ann · Mookata (19 Dec)");
+  assert.equal(entryPaysBack(entry), "Pays back Ming Ann · Mookata (19 Dec)");
   assert.match(entryPaysBack({ ...entry, links: [] }), /Not linked/);
   assert.equal(recordedTitle({ entries: [entry], account: "Paylah" }), "Recorded 1 repayment on Paylah");
   assert.equal(recordedTitle({ entries: [entry], account: "Paylah", undone: true }), "Removed 1 repayment from Paylah");

@@ -8,6 +8,7 @@ import {
   Clock,
   Code2,
   FileText,
+  HandCoins,
   Landmark,
   ListChecks,
   Receipt,
@@ -35,6 +36,7 @@ const ICONS: Record<string, LucideIcon> = {
   commit_drafts: Upload,
   restage_draft: RefreshCw,
   discard_draft: Trash2,
+  record_repayments: HandCoins,
 };
 const STATE_STYLE: Record<string, string> = {
   [NEEDS_APPROVAL]: "bg-primary text-white",

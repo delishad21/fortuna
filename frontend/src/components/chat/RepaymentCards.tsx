@@ -70,7 +70,7 @@ export function RepaymentsRecorded({ block, onUndo }: { block: RepaymentsBlock; 
               <span className={`block truncate text-sm ${block.undone ? "line-through" : ""}`}>
                 {entry.sender || entry.label} · {repaymentDate(entry.date)}
               </span>
-              <span className="block truncate text-xs text-dark-5 dark:text-dark-6">Pays back {entryPaysBack(entry)}</span>
+              <span className="block truncate text-xs text-dark-5 dark:text-dark-6">{entryPaysBack(entry)}</span>
             </span>
             <span className="figure shrink-0 text-sm text-green">+{repaymentMoney(entry.amount)}</span>
           </li>

@@ -565,6 +565,8 @@ export function proposalSummary(proposal: {
   }
   if (proposal.kind === "restage_draft" || proposal.kind === "discard_draft")
     return { title, detail: preview.detail || "Staged import", state };
+  if (proposal.kind === "record_repayments")
+    return { title, detail: preview.detail || "Repayments", state };
   const details = preview.details || {};
   return {
     title,

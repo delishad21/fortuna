@@ -48,7 +48,7 @@ export function RepaymentsRecorded({ block, busy, onUndo }: { block: RepaymentsB
               {entry.sender || entry.label} · {repaymentDate(entry.date)}
             </Txt>
             <Txt muted size={12} numberOfLines={2}>
-              Pays back {entryPaysBack(entry)}
+              {entryPaysBack(entry)}
             </Txt>
           </View>
           <Txt mono size={14} style={{ color: colors.green }}>

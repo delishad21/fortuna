@@ -126,11 +126,11 @@ export const paymentLine = (row: RepaymentRow) =>
     row.payment.amount !== null ? money(row.payment.amount) : "No amount",
   ].join(" · ");
 
-/** What a recorded entry pays back: "Ming Ann · Mookata (19 Dec)", or that it isn't linked. */
+/** What a recorded entry pays back: "Pays back Ming Ann · Mookata (19 Dec)", or that it isn't linked. */
 export const entryPaysBack = (entry: RecordedRepayment) =>
   entry.links.length
-    ? entry.links.map((link) => `${link.name ?? "Not assigned"} · ${titleOf(link)} (${shortDate(link.date)})`).join("; ")
-    : "Not linked: shows under money in not yet matched";
+    ? `Pays back ${entry.links.map((link) => `${link.name ?? "Not assigned"} · ${titleOf(link)} (${shortDate(link.date)})`).join("; ")}`
+    : "Not linked yet: under money in not yet matched";
 
 /** How many entries a confirmed card will record. */
 export const recordedCount = (choices: RepaymentChoice[]) => choices.filter((choice) => choice.action !== "skip").length;
