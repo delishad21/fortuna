@@ -9,11 +9,12 @@ import { RowMenu } from "@/components/ui/RowMenu";
 import { formatCurrency } from "@/components/analytics/parts";
 import { formatDay } from "@/lib/dates";
 import { ENTRY_TYPE, REIMBURSEMENTS } from "@/lib/glossary";
-import { entryTitle, owedByKey, withoutPerson, type OwedGroup, type ReimbursementOverview } from "@/lib/reimbursables";
+import { entryTitle, owedByKey, withoutPerson, type OwedGroup, type ReimbursableShare, type ReimbursementOverview } from "@/lib/reimbursables";
 import { Initial } from "./OwedByField";
 import { ReimbursableEditor } from "./ReimbursableEditor";
 
-export type OwedRow = ReimbursementOverview["owed"][number];
+/** An owed item; one owed by several people shows in each person's group with what they have left (share). */
+export type OwedRow = ReimbursementOverview["owed"][number] & { share?: ReimbursableShare };
 
 const EPSILON = 0.005;
 const THIS_YEAR = String(new Date().getFullYear());
@@ -144,6 +145,7 @@ function OwedItem({
   const partOf = Math.abs(row.outstanding - row.amountOut) > EPSILON;
   // A note that only repeats the name (from before Owed by) says nothing more.
   const showNote = !!row.note && owedByKey(row.note) !== owedByKey(row.owedBy);
+  const several = (row.shares?.length ?? 0) > 1;
   return (
     <li data-owed-row className={selected ? "bg-primary/5" : ""}>
       <div className="flex items-center gap-3 px-4 py-2">
@@ -173,7 +175,8 @@ function OwedItem({
           label={`Actions for ${fullTitle}`}
           items={[
             { label: ENTRY_TYPE.reimbursedBy, onSelect: onReimbursedBy },
-            { label: REIMBURSEMENTS.assign, onSelect: onAssign },
+            // Several people: who owes what is changed with Edit….
+            ...(several ? [] : [{ label: REIMBURSEMENTS.assign, onSelect: onAssign }]),
             { label: "Mark resolved", onSelect: onResolve },
             {
               label: "Edit…",
@@ -192,6 +195,14 @@ function OwedItem({
             {formatDay(row.date)} · {formatCurrency(row.owed)} owed
             {Math.abs(row.owed - row.amountOut) > EPSILON ? ` of ${formatCurrency(row.amountOut)} spent` : ""}
           </p>
+          {several
+            ? row.shares?.map((share) => (
+                <p key={share.id ?? share.name} data-share-line className={share.name === row.share?.name ? "text-dark dark:text-white" : ""}>
+                  {share.name ?? REIMBURSEMENTS.unassigned}: {formatCurrency(share.owed)} owed · {formatCurrency(share.repaid ?? 0)} repaid ·{" "}
+                  {formatCurrency(share.left ?? share.owed)} left
+                </p>
+              ))
+            : null}
           {showNote ? <p className="break-words">Note: {row.note}</p> : null}
           {row.links.map((link) => (
             <p key={link.transactionId}>
@@ -201,7 +212,7 @@ function OwedItem({
           {editing ? (
             <div className="max-w-md pt-2 text-dark dark:text-white">
               <ReimbursableEditor
-                current={{ owed: row.owed, note: row.note, owedBy: row.owedBy }}
+                current={{ owed: row.owed, note: row.note, owedBy: row.owedBy, shares: row.shares }}
                 amountOut={row.amountOut}
                 onCancel={() => setEditing(false)}
                 onSave={async (input) => {

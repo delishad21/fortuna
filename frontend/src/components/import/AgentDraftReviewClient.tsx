@@ -8,7 +8,7 @@ import { AlertTriangle, Check, GitCompare, RefreshCw, Scissors, X } from "lucide
 import { Button } from "@/components/ui/Button";
 import { TransactionTable } from "@/components/transaction-table/TransactionTable";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
-import { flagFromRow, owedSummary } from "@/lib/reimbursables";
+import { flagFromRow, owedByOfShares, owedSummary } from "@/lib/reimbursables";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
 import { SplitTransactionModal } from "@/components/transactions/SplitTransactionModal";
 import { SPLIT, stagedSplitParts } from "../../../shared/split";
@@ -771,14 +771,16 @@ export function AgentDraftReviewClient({
                     amountOut={Number(payload.amountOut)}
                     disabled={busy}
                     onCancel={() => setEditingOwed(null)}
-                    onSave={async ({ amount, note, owedBy }) => {
+                    onSave={async ({ amount, note, owedBy, shares }) => {
                       updateRow(index, (latest) => ({
                         currentPayload: {
                           ...latest.currentPayload,
                           reimbursable: true,
-                          reimbursableAmount: amount ?? null,
+                          // Several people: their shares, with their sum and names as the row's amount and Owed by.
+                          reimbursableAmount: shares ? Math.round(shares.reduce((sum, share) => sum + share.amount * 100, 0)) / 100 : amount ?? null,
                           reimbursableNote: note,
-                          reimbursableOwedBy: owedBy ?? null,
+                          reimbursableOwedBy: shares ? owedByOfShares(shares) : owedBy ?? null,
+                          reimbursableShares: shares ?? null,
                         },
                       }));
                       setEditingOwed(null);
@@ -787,7 +789,14 @@ export function AgentDraftReviewClient({
                       flag
                         ? async () => {
                             updateRow(index, (latest) => ({
-                              currentPayload: { ...latest.currentPayload, reimbursable: false, reimbursableAmount: null, reimbursableNote: null, reimbursableOwedBy: null },
+                              currentPayload: {
+                                ...latest.currentPayload,
+                                reimbursable: false,
+                                reimbursableAmount: null,
+                                reimbursableNote: null,
+                                reimbursableOwedBy: null,
+                                reimbursableShares: null,
+                              },
                             }));
                             setEditingOwed(null);
                           }
@@ -868,6 +877,7 @@ export function AgentDraftReviewClient({
                 reimbursableAmount: null,
                 reimbursableNote: null,
                 reimbursableOwedBy: null,
+                reimbursableShares: null,
               },
             }))
           }

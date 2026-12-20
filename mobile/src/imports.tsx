@@ -10,7 +10,8 @@ import {
   RefreshControl,
   View,
 } from "react-native";
-import { reimbursementInput } from "../../frontend/shared/reimbursables";
+import { flagFromRow, owedByOfShares, sharesSummary } from "../../frontend/shared/reimbursables";
+import { ReimbursableSheet } from "./reimbursables";
 import * as DocumentPicker from "expo-document-picker";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -1461,6 +1462,8 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
   const income = Number(p.amountIn || 0) > 0;
   const kind = p.linkage?.type === "internal" ? "internal" : p.linkage?.type === "reimbursement" ? "reimbursement" : "none";
   const canOwe = main && !income && kind === "none";
+  const [owing, setOwing] = useState(false);
+  const owed = flagFromRow(p);
   const linkedViews = [...(item.row.links?.asReimbursement || []), ...(item.row.links?.asExpense || [])];
   const openPicker = (mode: "expenses" | "reimbursements") => {
     close();
@@ -1537,10 +1540,6 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
               label: p.label || "",
               amountIn: p.amountIn ? Number(p.amountIn).toFixed(2) : "",
               amountOut: p.amountOut ? Number(p.amountOut).toFixed(2) : "",
-              reimbursable: !!p.reimbursable,
-              owed: p.reimbursableAmount?.toString() || "",
-              note: p.reimbursableNote || "",
-              owedBy: p.reimbursableOwedBy || "",
               categoryId: p.categoryId || "",
               accountIdentifier: p.accountIdentifier || "",
               balance: p.balance ?? "",
@@ -1552,10 +1551,6 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
               { key: "amountIn", label: "Money in", type: "number" },
               { key: "amountOut", label: "Money out", type: "number" },
               { key: "balance", label: "Balance", type: "number", hidden: !main },
-              { key: "reimbursable", label: "Reimbursable", type: "boolean", hidden: !canOwe },
-              { key: "owedBy", label: "Owed by (optional)", placeholder: "Who owes it?", hidden: !canOwe },
-              { key: "owed", label: "Amount owed (optional)", placeholder: "Full amount", type: "number", hidden: !canOwe },
-              { key: "note", label: "Reimbursable note (optional)", hidden: !canOwe },
               {
                 key: "categoryId",
                 label: "Category",
@@ -1579,11 +1574,11 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
               const outV = v.amountOut === "" ? 0 : Number(v.amountOut);
               if (inV < 0 || outV < 0 || (inV > 0 && outV > 0))
                 throw new Error("Enter one positive money-in or money-out amount");
-              const flag = canOwe && v.reimbursable && outV > 0 ? reimbursementInput(String(v.owed), v.note, outV, { name: String(v.owedBy ?? "") }) : null;
+              // Who owes it is set with the Reimbursable button; a row that is no longer money out isn't reimbursable.
               await update((row: any) => ({
                 currentPayload: {
                   ...row.currentPayload,
-                  ...(main ? { reimbursable: !!flag, reimbursableAmount: flag?.amount ?? null, reimbursableNote: flag?.note ?? null, reimbursableOwedBy: flag?.owedBy ?? null } : {}),
+                  ...(main && p.reimbursable && !(outV > 0) ? { reimbursable: false, reimbursableAmount: null, reimbursableNote: null, reimbursableOwedBy: null, reimbursableShares: null } : {}),
                   date: v.date,
                   description: v.description,
                   label: v.label || null,
@@ -1614,6 +1609,9 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
           {!income && kind === "none" && (
             <Button title={reimbursedByText(item.row.links?.asExpense?.length || 0)} secondary icon="link-outline" onPress={() => openPicker("reimbursements")} />
           )}
+          {canOwe && (
+            <Button title={owed ? sharesSummary(owed, money) : `${ENTRY_TYPE.reimbursable}…`} secondary icon="cash-outline" onPress={() => setOwing(true)} />
+          )}
           {linkedViews.length > 0 && (
             <Group>
               {linkedViews.map((v: any, i: number) => (
@@ -1629,6 +1627,25 @@ function RowEditor({ item, busy, closed, categories, accounts, contextDraftIds, 
             </Group>
           )}
         </TypeSection>
+      )}
+      {canOwe && (
+        <ReimbursableSheet visible={owing} ids={[item.row.id]} current={owed} amountOut={Number(p.amountOut || 0)}
+          onClose={() => setOwing(false)} onSaved={() => undefined}
+          submit={async (input) => {
+            // Several people: their shares, with their sum and names as the row's amount and Owed by.
+            const shares = input?.shares;
+            await update((row: any) => ({
+              currentPayload: {
+                ...row.currentPayload,
+                reimbursable: !!input,
+                reimbursableAmount: shares ? Math.round(shares.reduce((sum, share) => sum + share.amount * 100, 0)) / 100 : input?.amount ?? null,
+                reimbursableNote: input?.note ?? null,
+                reimbursableOwedBy: shares ? owedByOfShares(shares) : input?.owedBy ?? null,
+                reimbursableShares: shares ?? null,
+              },
+            }));
+            toast(input ? "Marked reimbursable" : "No longer reimbursable");
+          }} />
       )}
       {main && !closed && (
         <Section title={SPLIT.title}>

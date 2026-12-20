@@ -1,6 +1,6 @@
 import { EMPTY, ENTRY_TYPE, REIMBURSEMENTS, amountInEntriesWaiting } from "../../frontend/shared/glossary";
-import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { PanResponder, Pressable, RefreshControl, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApi, useResource } from "./api";
 import { TransactionThumb } from "./images";
@@ -9,9 +9,11 @@ import {
   StatGrid, State, styles, tap, toast, Txt, useTheme,
 } from "./ui";
 import {
+  amountForSlider, parseAmount, percentLabel, percentOf, rowsFromFlag, sharesFromRows, sharesProblem, sharesSummary, sharesTotals, splitEvenly,
+  type PersonRow, type ReimbursableInput,
   cleanOwedBy, flagFromRow, groupOwed, initialOf, linksTotal, MATCH_LABELS, MATCH_ORDERS, OWED_BY_MAX, owedByKey, owedBySuggestions, owedSummary,
   entryTitle, mergeConfirmText, proposalFromSuggestion, proposalSummary, reimbursementInput, renameDoneText, renameProblem, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
-  type OwedByRename, type OwedGroup, type ReimbursableFlag, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
+  type OwedByRename, type OwedGroup, type ReimbursableFlag, type ReimbursableShare, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
   type RepaymentProposal,
 } from "../../frontend/shared/reimbursables";
 
@@ -101,14 +103,226 @@ export function OwedByInput({ value, onChange, visible = true, placeholder = "Wh
   );
 }
 
-export function ReimbursableSheet({ visible, ids, current, amountOut, onClose, onSaved }: {
+/**
+ * Marks an expense reimbursable, or edits it. One expense: who owes it, one
+ * row per person (a name with the names used before, an amount and a slider
+ * for their percentage of the expense, linked both ways), Split evenly, what
+ * is left unassigned and a note. Several at once: one person and an amount
+ * per expense. `submit` saves somewhere else (a staged row) instead of the
+ * ledger; null clears it.
+ */
+export function ReimbursableSheet({ visible, ids, current, amountOut, onClose, onSaved, submit }: {
   visible: boolean;
   ids: string[];
   current?: ReimbursableFlag | null;
   amountOut?: number;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  submit?: (input: ReimbursableInput | null) => Promise<void>;
 }) {
+  if (ids.length > 1 || !(amountOut && amountOut > 0))
+    return <BulkReimbursableSheet visible={visible} ids={ids} current={current} amountOut={amountOut} onClose={onClose} onSaved={onSaved} submit={submit} />;
+  return <SharesSheet visible={visible} ids={ids} current={current} amountOut={amountOut} onClose={onClose} onSaved={onSaved} submit={submit} />;
+}
+
+type SheetProps = Parameters<typeof ReimbursableSheet>[0];
+
+function SharesSheet({ visible, ids, current, amountOut, onClose, onSaved, submit }: SheetProps & { amountOut: number }) {
+  const { call } = useApi();
+  const next = useRef(0);
+  const key = () => `p${(next.current += 1)}`;
+  const [rows, setRows] = useState<PersonRow[]>(() => rowsFromFlag(current, amountOut, key));
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const names = useResource<OwedByName[]>(visible ? "getOwedByNames" : "");
+  const shareKey = (current?.shares ?? []).map((share) => `${share.name}:${share.owed}`).join("|");
+  useEffect(() => {
+    if (!visible) return;
+    setRows(rowsFromFlag(current, amountOut, key));
+    setNote(current?.note || "");
+  }, [visible, current?.owed, current?.note, current?.owedBy, shareKey, amountOut]);
+  const totals = sharesTotals(rows, amountOut);
+  const problem = sharesProblem(rows, amountOut);
+  const update = (index: number, patch: Partial<PersonRow>) => setRows((previous) => previous.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  const addPerson = () => {
+    tap();
+    setRows((previous) => {
+      const left = sharesTotals(previous, amountOut).unassigned;
+      return [...previous, { key: key(), name: "", amount: left > 0 ? left.toFixed(2) : "" }];
+    });
+  };
+  const evenly = (withMe: boolean) => {
+    tap();
+    const parts = splitEvenly(amountOut, rows.length, withMe);
+    setRows((previous) => previous.map((row, index) => ({ ...row, amount: parts[index] })));
+  };
+  const save = async (clear = false) => {
+    setSaving(true);
+    try {
+      const input: ReimbursableInput | null = clear ? null : { shares: sharesFromRows(rows, amountOut), note: note.trim() || null };
+      if (submit) await submit(input);
+      else if (!input) await call("clearTransactionsReimbursable", ids);
+      else {
+        const result = await call("setTransactionsReimbursable", { ids, ...input });
+        if (result.skipped.length) toast(result.skipped[0].reason);
+      }
+      onClose();
+      await onSaved();
+    } catch (error) {
+      notice(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Sheet visible={visible} title="Reimbursable" subtitle={`Of ${money(amountOut)}`} onClose={onClose}>
+      <OptionalLabel label={REIMBURSEMENTS.owedBy} optional={false} />
+      {rows.map((row, index) => (
+        <PersonShareRow key={row.key} row={row} index={index} rows={rows} total={amountOut} names={names.data ?? []}
+          onChange={(patch) => update(index, patch)}
+          onRemove={rows.length > 1 ? () => { tap(); setRows((previous) => previous.filter((_, at) => at !== index)); } : undefined} />
+      ))}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Button compact secondary icon="add" title="Add person" disabled={rows.length >= 30} onPress={addPerson} />
+        <Button compact secondary title="Split evenly" onPress={() => evenly(false)} />
+        <Button compact secondary title="Split evenly with me" onPress={() => evenly(true)} />
+      </View>
+      <View style={[styles.between, { flexWrap: "wrap", rowGap: 2 }]} accessibilityLiveRegion="polite">
+        <Txt size={13}>Owed {money(totals.assigned)}</Txt>
+        {totals.over > 0
+          ? <Txt size={13} tone="red">{money(totals.over)} more than the expense</Txt>
+          : <Txt muted size={13}>Left unassigned {money(totals.unassigned)} · {percentLabel(percentOf(totals.unassigned, amountOut))}</Txt>}
+      </View>
+      <OptionalLabel label="Note" />
+      <Input value={note} onChangeText={setNote} placeholder="What it was for" maxLength={500} accessibilityLabel="Note" />
+      {!!problem && !!rows.some((row) => row.name.trim() || row.amount.trim()) && <Txt muted size={12}>{problem}</Txt>}
+      <Button title={current ? "Save" : "Mark reimbursable"} loading={saving} disabled={!!problem} onPress={() => void save()} />
+      {!!current && <Button secondary title="Unmark" disabled={saving} onPress={() => void save(true)} />}
+    </Sheet>
+  );
+}
+
+/**
+ * One person in the sheet: their name (the names used before as chips until
+ * a known one is picked), what they owe, and a slider for their percentage of
+ * the expense. The slider sets the amount (never past what the others leave);
+ * typing an amount moves the slider.
+ */
+function PersonShareRow({ row, index, rows, total, names, onChange, onRemove }: {
+  row: PersonRow;
+  index: number;
+  rows: PersonRow[];
+  total: number;
+  names: OwedByName[];
+  onChange: (patch: Partial<PersonRow>) => void;
+  onRemove?: () => void;
+}) {
+  const { colors } = useTheme();
+  const amount = parseAmount(row.amount) ?? 0;
+  const percent = percentOf(amount, total);
+  const label = cleanOwedBy(row.name) || `person ${index + 1}`;
+  const taken = new Set(rows.filter((_, at) => at !== index).map((other) => owedByKey(other.name)).filter(Boolean));
+  const available = names.filter((entry) => !taken.has(owedByKey(entry.name)));
+  const known = available.some((entry) => owedByKey(entry.name) === owedByKey(row.name));
+  const chips = known ? [] : owedBySuggestions(available, row.name, 4);
+  return (
+    <View style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card }}>
+      <View style={[styles.row, { gap: 8 }]}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Input value={row.name} onChangeText={(name: string) => onChange({ name })} placeholder={rows.length > 1 ? "Name" : "Who owes it? (optional)"}
+            maxLength={OWED_BY_MAX} autoCapitalize="words" autoCorrect={false} accessibilityLabel={`Name of person ${index + 1}`}
+            style={{ minWidth: 0, width: "100%" }} />
+        </View>
+        <View style={{ width: 96 }}>
+          <Input value={row.amount} onChangeText={(value: string) => onChange({ amount: value })} placeholder="0.00" keyboardType="decimal-pad"
+            accessibilityLabel={`Amount ${label} owes`} style={{ textAlign: "right", minWidth: 0, width: "100%" }}
+            onBlur={() => { const value = parseAmount(row.amount); if (value !== null) onChange({ amount: value.toFixed(2) }); }} />
+        </View>
+        {onRemove && (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${label}`} onPress={onRemove} hitSlop={8}
+            style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colors.sunken : "transparent" })}>
+            <Ionicons name="close" size={18} color={colors.muted} />
+          </Pressable>
+        )}
+      </View>
+      <View style={[styles.row, { gap: 10 }]}>
+        <PercentSlider value={percent} label={`Share of the expense for ${label}`} valueText={`${percentLabel(percent)}, ${money(amount)}`}
+          onChange={(value) => onChange({ amount: amountForSlider(rows, index, value, total) })} />
+        <Txt muted size={12} style={{ width: 44, textAlign: "right" }}>{percentLabel(percent)}</Txt>
+      </View>
+      {!!chips.length && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {chips.map((name) => (
+            <Pressable key={name} accessibilityRole="button" accessibilityLabel={`${name} for person ${index + 1}`} onPress={() => { tap(); onChange({ name }); }}
+              style={({ pressed }) => ({
+                flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, borderRadius: 999, paddingLeft: 4, paddingRight: 10,
+                borderWidth: 1, borderColor: colors.line, backgroundColor: pressed ? colors.sunken : colors.card,
+              })}>
+              <PersonInitial name={name} size={20} />
+              <Txt bold size={12} numberOfLines={1} style={{ flexShrink: 1 }}>{name}</Txt>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A 0–100% slider: drag or tap the track; screen readers adjust it in steps
+ * of 5. Built on PanResponder, so it needs no native module.
+ */
+function PercentSlider({ value, onChange, label, valueText }: { value: number; onChange: (percent: number) => void; label: string; valueText: string }) {
+  const { colors } = useTheme();
+  const width = useRef(1);
+  const start = useRef(0);
+  const change = useRef(onChange);
+  change.current = onChange;
+  const current = useRef(value);
+  current.current = value;
+  const responder = useMemo(() => {
+    const set = (x: number) => change.current(Math.round(Math.min(Math.max(x / width.current, 0), 1) * 100));
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (event) => {
+        start.current = event.nativeEvent.locationX;
+        set(start.current);
+      },
+      onPanResponderMove: (_event, gesture) => set(start.current + gesture.dx),
+    });
+  }, []);
+  const at = Math.min(Math.max(value, 0), 100);
+  return (
+    <View
+      {...responder.panHandlers}
+      onLayout={(event) => { width.current = Math.max(event.nativeEvent.layout.width, 1); }}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(at), text: valueText }}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(at)}
+      aria-valuetext={valueText}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => change.current(Math.min(Math.max(Math.round(current.current) + (event.nativeEvent.actionName === "increment" ? 5 : -5), 0), 100))}
+      style={{ flex: 1, height: 32, justifyContent: "center" }}
+    >
+      <View pointerEvents="none" style={{ height: 6, borderRadius: 3, backgroundColor: colors.sunken, overflow: "hidden" }}>
+        <View style={{ width: `${at}%`, height: 6, backgroundColor: colors.purple }} />
+      </View>
+      <View pointerEvents="none" style={{
+        position: "absolute", left: `${at}%`, marginLeft: -11, width: 22, height: 22, borderRadius: 11,
+        backgroundColor: colors.card, borderWidth: 2, borderColor: colors.purple,
+      }} />
+    </View>
+  );
+}
+
+/** Several expenses at once: one person (or each keeps theirs) and an amount per expense. */
+function BulkReimbursableSheet({ visible, ids, current, amountOut, onClose, onSaved, submit }: SheetProps) {
   const { call } = useApi();
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -123,9 +337,10 @@ export function ReimbursableSheet({ visible, ids, current, amountOut, onClose, o
   const save = async (clear = false) => {
     setSaving(true);
     try {
-      if (clear) await call("clearTransactionsReimbursable", ids);
+      const input = clear ? null : reimbursementInput(amount, note, amountOut, { name: owedBy, keepWhenEmpty: several });
+      if (submit) await submit(input);
+      else if (!input) await call("clearTransactionsReimbursable", ids);
       else {
-        const input = reimbursementInput(amount, note, amountOut, { name: owedBy, keepWhenEmpty: several });
         const result = await call("setTransactionsReimbursable", { ids, ...input });
         if (result.skipped.length) toast(result.skipped.length + " skipped");
       }
@@ -241,9 +456,9 @@ export function ReimbursableSection({ transaction, onChanged }: { transaction: a
     <View style={{ gap: 8 }}>
       {flag && (
         <View style={[styles.row, { gap: 8 }]}>
-          {!!flag.owedBy && <PersonInitial name={flag.owedBy} size={24} />}
+          {!!flag.owedBy && (flag.shares?.length ?? 0) < 2 && <PersonInitial name={flag.owedBy} size={24} />}
           <View style={{ flex: 1, gap: 1 }}>
-            <Txt bold>{owedSummary(flag, money)}</Txt>
+            <Txt bold>{sharesSummary(flag, money)}</Txt>
             {!!flag.note && <Txt muted size={12} numberOfLines={2}>{flag.note}</Txt>}
           </View>
         </View>
@@ -481,7 +696,8 @@ export function SpentForOthers({ summary }: { summary?: ReimbursableSummary | nu
 }
 
 
-type OwedRow = ReimbursementOverview["owed"][number];
+/** An owed item; one owed by several people is in each person's group with what they have left (share). */
+type OwedRow = ReimbursementOverview["owed"][number] & { share?: ReimbursableShare };
 type MoneyIn = ReimbursementOverview["unused"][number];
 
 const THIS_YEAR = String(new Date().getFullYear());
@@ -622,7 +838,8 @@ export function ReimbursementsScreen({ navigation }: any) {
             }}
             actions={(row) => [
               { label: ENTRY_TYPE.reimbursedBy, icon: "link-outline", onPress: () => reimbursedBy(row) },
-              { label: REIMBURSEMENTS.assign, icon: "person-add-outline", onPress: () => setAssigning([row]) },
+              // Several people: who owes what is changed with Edit….
+              ...((row.shares?.length ?? 0) > 1 ? [] : [{ label: REIMBURSEMENTS.assign, icon: "person-add-outline", onPress: () => setAssigning([row]) }]),
               { label: "Mark resolved", icon: "checkmark-circle-outline", onPress: () => void resolve([row.id]) },
               { label: "Edit…", icon: "create-outline", onPress: () => setEditing(row) },
             ]}
@@ -678,7 +895,7 @@ export function ReimbursementsScreen({ navigation }: any) {
       )}
 
       <ReimbursableSheet visible={!!editing} ids={editing ? [editing.id] : []}
-        current={editing ? { owed: editing.owed, note: editing.note, owedBy: editing.owedBy } : null}
+        current={editing ? { owed: editing.owed, note: editing.note, owedBy: editing.owedBy, shares: editing.shares } : null}
         amountOut={editing?.amountOut} onClose={() => setEditing(null)} onSaved={data.reload} />
       <AssignSheet rows={assigning} onClose={() => setAssigning(null)}
         onSaved={async () => { stopSelecting(); await data.reload(); }} />
@@ -743,7 +960,12 @@ function PersonGroup({ group, open, onToggle, selecting, selected, onPress, onLo
               <TransactionThumb item={row} size={32} />
               <View style={{ flex: 1, gap: 1 }}>
                 <Txt numberOfLines={1}>{withoutPerson(row.label || row.description, group.person)}</Txt>
-                <Txt muted size={12}>{shortDay(row.date)}</Txt>
+                <Txt muted size={12} numberOfLines={1}>
+                  {shortDay(row.date)}
+                  {row.share && (row.shares?.length ?? 0) > 1
+                    ? ` · ${money(row.share.owed)} share${(row.share.repaid ?? 0) > EPS ? `, ${money(row.share.repaid ?? 0)} repaid` : ""}`
+                    : ""}
+                </Txt>
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Txt mono size={14}>{money(row.outstanding)}</Txt>

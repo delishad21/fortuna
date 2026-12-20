@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/Button";
 import { formatCurrency } from "@/components/analytics/parts";
 import { ReimbursableEditor } from "./ReimbursableEditor";
 import { Initial } from "./OwedByField";
-import { flagFromRow, owedSummary, type ReimbursableFlag } from "@/lib/reimbursables";
+import { flagFromRow, sharesSummary, type ReimbursableFlag } from "@/lib/reimbursables";
 
 /**
  * A transaction's reimbursable flag in its details: "Owed by Madeline ·
- * $7.40" and the note, with Mark / Edit / Unmark. Saves straight away.
+ * $7.40" (or each person and their amount) and the note, with Mark / Edit /
+ * Unmark. Saves straight away.
  */
 export function ReimbursableSection({
   transaction,
@@ -29,9 +30,9 @@ export function ReimbursableSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {flag ? (
           <p className="flex min-w-0 items-center gap-2 text-sm text-dark dark:text-white">
-            {flag.owedBy ? <Initial name={flag.owedBy} /> : null}
+            {flag.owedBy && (flag.shares?.length ?? 0) < 2 ? <Initial name={flag.owedBy} /> : null}
             <span className="min-w-0">
-              <span className="font-medium">{owedSummary(flag, formatCurrency)}</span>
+              <span className="font-medium">{sharesSummary(flag, formatCurrency)}</span>
               {flag.note ? <span className="block truncate text-xs text-dark-5 dark:text-dark-6">{flag.note}</span> : null}
             </span>
           </p>

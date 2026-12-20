@@ -1,7 +1,21 @@
-/** owedBy: who owes it, by name; null when not assigned. */
-export type ReimbursableFlag = { owed: number; note: string | null; owedBy?: string | null; resolvedAt?: string | null };
-/** owedBy left out leaves it as it is; null clears it. */
-export type ReimbursableInput = { amount?: number; note?: string | null; owedBy?: string | null };
+/**
+ * One person's part of a reimbursable: who (null when no one is named) and
+ * what they owe; on the Reimbursements tab also what they have repaid and
+ * have left.
+ */
+export type ReimbursableShare = { id?: string; name: string | null; owed: number; note?: string | null; repaid?: number; left?: number };
+/** owedBy: who owes it, by name (several joined, "Alice, Bob"); null when not assigned. shares: each person and their amount. */
+export type ReimbursableFlag = { owed: number; note: string | null; owedBy?: string | null; resolvedAt?: string | null; shares?: ReimbursableShare[] };
+/** A person and what they owe, as saved. */
+export type ShareInput = { name: string | null; amount: number; note?: string | null };
+/**
+ * owedBy left out leaves it as it is; null clears it. shares: several people,
+ * each with their own amount (instead of amount and owedBy).
+ */
+export type ReimbursableInput = { amount?: number; note?: string | null; owedBy?: string | null; shares?: ShareInput[] };
+
+/** A saved row's shares as the data service sends them (reimbursableShares, with Decimal amounts as text). */
+type ShareRow = { id?: string; name: string | null; amount: string | number; note?: string | null };
 
 export function flagFromRow(row: {
   reimbursable?: boolean | null;
@@ -10,13 +24,141 @@ export function flagFromRow(row: {
   reimbursableNote?: string | null;
   reimbursableOwedBy?: string | null;
   reimbursementResolvedAt?: string | null;
+  reimbursableShares?: ShareRow[] | null;
 }): ReimbursableFlag | null {
   return row.reimbursable ? {
     owed: Number(row.reimbursableAmount ?? row.amountOut),
     note: row.reimbursableNote ?? null,
     owedBy: row.reimbursableOwedBy ?? null,
     resolvedAt: row.reimbursementResolvedAt ?? null,
+    ...(row.reimbursableShares?.length
+      ? { shares: row.reimbursableShares.map((share) => ({ id: share.id, name: share.name, owed: Number(share.amount), note: share.note ?? null })) }
+      : {}),
   } : null;
+}
+
+/** The people on a flag: its shares, or one share from owedBy and what is owed (older data). */
+export const sharesOfFlag = (flag: Pick<ReimbursableFlag, "owed" | "owedBy" | "shares">): ReimbursableShare[] =>
+  flag.shares?.length ? flag.shares : [{ name: flag.owedBy || null, owed: flag.owed }];
+
+// ------------------------------------------------- several people, each with an amount
+
+/** One person in the editor: their name and what they owe, as typed. */
+export type PersonRow = { key: string; name: string; amount: string };
+
+const toCents = (value: number) => Math.round(value * 100);
+const fromCents = (value: number) => (value / 100).toFixed(2);
+
+/** An amount as typed: a number of 0 or more with at most two decimals, else null ("" is null too). */
+export function parseAmount(text: string): number | null {
+  const value = text.trim().replace(/^s?\$\s*/i, "");
+  if (!/^\d*\.?\d{0,2}$/.test(value) || !/\d/.test(value)) return null;
+  return Number(value);
+}
+
+/** What `amount` is of the expense, as a percentage from 0 to 100 (0 when the expense is 0). */
+export function percentOf(amount: number, total: number): number {
+  if (!(total > 0)) return 0;
+  return Math.min(Math.max((amount / total) * 100, 0), 100);
+}
+
+/** The amount a percentage of the expense comes to, rounded to cents, as text for the amount box. */
+export function amountForPercent(percent: number, total: number): string {
+  return fromCents(Math.round((toCents(total) * Math.min(Math.max(percent, 0), 100)) / 100));
+}
+
+/** A percentage as the slider's label shows it: whole numbers, one decimal under 10 ("2.5%"). */
+export function percentLabel(percent: number): string {
+  const rounded = percent < 10 && percent > 0 ? Math.round(percent * 10) / 10 : Math.round(percent);
+  return `${rounded}%`;
+}
+
+/**
+ * The expense split evenly between `count` people, rounded to cents, the last
+ * taking the rounding remainder. With `withMe`, you count as one more person
+ * (your part is left unassigned).
+ */
+export function splitEvenly(total: number, count: number, withMe = false): string[] {
+  if (count < 1) return [];
+  const all = toCents(total);
+  const base = Math.floor(all / (count + (withMe ? 1 : 0)));
+  const forPeople = withMe ? all - base : all;
+  return Array.from({ length: count }, (_, index) => fromCents(index === count - 1 ? forPeople - base * (count - 1) : base));
+}
+
+/**
+ * What the people owe together and what is left of the expense: unassigned
+ * (yours) and over (more than the expense). Amounts that aren't numbers
+ * count as 0.
+ */
+export function sharesTotals(rows: Array<Pick<PersonRow, "amount">>, total: number) {
+  const assigned = rows.reduce((sum, row) => sum + toCents(parseAmount(row.amount) ?? 0), 0);
+  const all = toCents(total);
+  return { assigned: assigned / 100, unassigned: Math.max(all - assigned, 0) / 100, over: Math.max(assigned - all, 0) / 100 };
+}
+
+/** The most a person can be given with the slider: the expense less what the others owe. */
+export function sliderRoom(rows: Array<Pick<PersonRow, "amount">>, index: number, total: number): number {
+  const others = rows.reduce((sum, row, at) => (at === index ? sum : sum + toCents(parseAmount(row.amount) ?? 0)), 0);
+  return Math.max(toCents(total) - others, 0) / 100;
+}
+
+/**
+ * The slider moved to `percent` for row `index`: its amount, kept within what
+ * the others leave of the expense.
+ */
+export function amountForSlider(rows: Array<Pick<PersonRow, "amount">>, index: number, percent: number, total: number): string {
+  const wanted = Math.round((toCents(total) * Math.min(Math.max(percent, 0), 100)) / 100);
+  return fromCents(Math.min(wanted, toCents(sliderRoom(rows, index, total))));
+}
+
+/** The editor's rows for a flag (one empty row when it isn't reimbursable yet: the whole expense, no one named). */
+export function rowsFromFlag(flag: ReimbursableFlag | null | undefined, total: number, key: (index: number) => string): PersonRow[] {
+  if (!flag) return [{ key: key(0), name: "", amount: total > 0 ? fromCents(toCents(total)) : "" }];
+  return sharesOfFlag(flag).map((share, index) => ({ key: key(index), name: share.name ?? "", amount: fromCents(toCents(share.owed)) }));
+}
+
+/**
+ * Why the rows can't be saved ("" when they can): each person owes more
+ * than 0 (at most two decimals), is listed once and, with several, has a
+ * name; together at most the expense.
+ */
+export function sharesProblem(rows: PersonRow[], total?: number): string {
+  const filled = rows.filter((row) => cleanOwedBy(row.name) || row.amount.trim());
+  if (!filled.length) return "Add who owes it and how much.";
+  const seen = new Set<string>();
+  for (const row of filled) {
+    const name = cleanOwedBy(row.name);
+    const amount = parseAmount(row.amount);
+    if (amount === null || !(amount > 0)) return `Enter what ${name || "is owed"}${name ? " owes" : ""}, more than 0 with at most two decimals.`;
+    if (filled.length > 1 && !name) return "Give each person a name, or remove the empty row.";
+    if (name) {
+      if (seen.has(owedByKey(name))) return `${name} is listed twice.`;
+      seen.add(owedByKey(name));
+    }
+  }
+  if (total !== undefined && sharesTotals(filled, total).over > 0)
+    return `The people owe ${sharesTotals(filled, total).over.toFixed(2)} more than the expense.`;
+  return "";
+}
+
+/** The rows as what to save (rows with neither a name nor an amount are left out); throws with sharesProblem's message. */
+export function sharesFromRows(rows: PersonRow[], total?: number): ShareInput[] {
+  const problem = sharesProblem(rows, total);
+  if (problem) throw new Error(problem);
+  return rows
+    .filter((row) => cleanOwedBy(row.name) || row.amount.trim())
+    .map((row) => ({ name: cleanOwedBy(row.name) || null, amount: parseAmount(row.amount) as number }));
+}
+
+/** "Alice, Bob" from the rows (what the transaction's Owed by becomes); null when none is named. */
+export const owedByOfShares = (shares: Array<{ name: string | null }>) => shares.map((share) => share.name).filter(Boolean).join(", ") || null;
+
+/** "Owed by Alice $30.00, Bob $25.00" for a flag with several people; owedSummary for one. */
+export function sharesSummary(flag: Pick<ReimbursableFlag, "owed" | "owedBy" | "shares">, format: (value: number) => string) {
+  const shares = sharesOfFlag(flag);
+  if (shares.length < 2) return owedSummary(flag, format);
+  return `Owed by ${shares.map((share) => `${share.name ?? "?"} ${format(share.owed)}`).join(", ")}`;
 }
 
 /**
@@ -148,13 +290,13 @@ type ProposalLink = {
   amount: number;
 };
 export type ReimbursementOverview = {
-  owed: Array<OpenItem & { amountOut: number; owed: number; note: string | null; owedBy: string | null }>;
+  owed: Array<OpenItem & { amountOut: number; owed: number; note: string | null; owedBy: string | null; shares?: ReimbursableShare[] }>;
   unused: Array<OpenItem & { amountIn: number; suggestion?: { match: keyof typeof MATCH_LABELS; named: boolean; links: ProposalLink[]; unallocated: number; remainingOnItems: number } | null }>;
   totals: { owed: number; unused: number };
   /** Owed items still waiting for review: outside the lists and totals until reviewed. */
   waiting?: { count: number; owed: number };
   /** Resolved by hand (owed or unused), or a Reimbursement whose rest was given a category (rest). */
-  resolved: Array<Item & { amount: number; note: string | null; owedBy?: string | null; kind?: "owed" | "unused" | "rest"; outstanding?: number; restCategory?: { id: string; name: string; color: string } | null }>;
+  resolved: Array<Item & { amount: number; note: string | null; owedBy?: string | null; shares?: ReimbursableShare[]; kind?: "owed" | "unused" | "rest"; outstanding?: number; restCategory?: { id: string; name: string; color: string } | null }>;
 };
 
 export type RepaymentProposal = {
@@ -187,6 +329,7 @@ export type RepaymentMatch = {
     label: string | null;
     note: string | null;
     owedBy?: string | null;
+    shares?: ReimbursableShare[];
     owed: number;
     outstanding: number;
     named: boolean;
@@ -326,12 +469,32 @@ export type OwedGroup<T> = {
 };
 
 /**
+ * An item owed by several people as one row per person with something left:
+ * owedBy is that person and outstanding what they have left (share says
+ * which). Items owed by one person (or no one named) stay as they are.
+ */
+export function perPerson<T extends { outstanding: number; owedBy?: string | null; shares?: ReimbursableShare[] }>(rows: T[]): Array<T & { share?: ReimbursableShare }> {
+  return rows.flatMap((row) =>
+    row.shares && row.shares.length > 1
+      ? row.shares
+          .filter((share) => (share.left ?? share.owed) > 0.005)
+          .map((share) => ({ ...row, owedBy: share.name, outstanding: share.left ?? share.owed, share }))
+      : [row],
+  );
+}
+
+/**
  * What is owed, by who owes it (owedBy; case doesn't matter, the newest
  * item's spelling names the group): the biggest total first, items not
- * assigned to anyone last, each group's items newest first.
+ * assigned to anyone last, each group's items newest first. An item owed by
+ * several people is in each person's group with what they have left.
  */
-export function groupOwed<T extends { date: string; outstanding: number; owedBy?: string | null }>(rows: T[]): OwedGroup<T>[] {
-  const groups = new Map<string, OwedGroup<T>>();
+export function groupOwed<T extends { date: string; outstanding: number; owedBy?: string | null; shares?: ReimbursableShare[] }>(
+  items: T[],
+): OwedGroup<T & { share?: ReimbursableShare }>[] {
+  type Row = T & { share?: ReimbursableShare };
+  const rows = perPerson(items);
+  const groups = new Map<string, OwedGroup<Row>>();
   const newestFirst = [...rows].sort((a, b) => b.date.localeCompare(a.date));
   for (const row of newestFirst) {
     const key = owedByKey(row.owedBy);
@@ -345,13 +508,17 @@ export function groupOwed<T extends { date: string; outstanding: number; owedBy?
 }
 
 /** Who a suggestion's items are owed by, from what is owed. */
-export function suggestionPeople(links: Array<{ transactionId: string }>, owed: Array<{ id: string; owedBy?: string | null }>) {
-  const names = new Map(owed.map((row) => [row.id, row.owedBy]));
+export function suggestionPeople(
+  links: Array<{ transactionId: string }>,
+  owed: Array<{ id: string; owedBy?: string | null; shares?: ReimbursableShare[] }>,
+) {
+  const names = new Map(owed.map((row) => [row.id, row.shares?.length ? row.shares.map((share) => share.name) : [row.owedBy]]));
   const people = new Map<string, string>();
-  for (const link of links) {
-    const name = cleanOwedBy(names.get(link.transactionId));
-    if (name && !people.has(owedByKey(name))) people.set(owedByKey(name), name);
-  }
+  for (const link of links)
+    for (const each of names.get(link.transactionId) ?? []) {
+      const name = cleanOwedBy(each);
+      if (name && !people.has(owedByKey(name))) people.set(owedByKey(name), name);
+    }
   return [...people.values()];
 }
 
