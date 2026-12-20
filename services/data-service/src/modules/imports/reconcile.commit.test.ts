@@ -294,6 +294,8 @@ test("reimbursement links and trip records stay with the confirmed entry", () =>
       const draft = await stage(db, user.id, [
         statementRow("2026-11-13", "JUMBO SEAFOOD RIVERSIDE", 128.6, {
           reimbursable: true, reimbursableAmount: 100, reimbursableNote: "Sam",
+          // Owed by two people, each with their own amount.
+          reimbursableShares: [{ name: "Sam", amount: 60 }, { name: "Alex", amount: 40 }],
         }),
         statementRow("2026-11-14", "PAYNOW FROM SAM", -40, { linkage: { type: "reimbursement", leftoverCategoryId: null } }),
       ]);
@@ -314,6 +316,9 @@ test("reimbursement links and trip records stay with the confirmed entry", () =>
       assert.equal(flagged.reimbursable, true);
       assert.equal(Number(flagged.reimbursableAmount), 100);
       assert.equal(flagged.reimbursableNote, "Sam");
+      assert.equal(flagged.reimbursableOwedBy, "Sam, Alex");
+      const shares = await db.reimbursableShare.findMany({ where: { transactionId: dinner.id }, orderBy: { position: "asc" } });
+      assert.deepEqual(shares.map((share) => [share.name, Number(share.amount)]), [["Sam", 60], ["Alex", 40]]);
       const sam = await db.transaction.findFirstOrThrow({ where: { userId: user.id, description: "PAYNOW FROM SAM" } });
       const links = await db.reimbursementLink.findMany({ where: { userId: user.id }, orderBy: { amount: "asc" } });
       assert.deepEqual(
