@@ -2,7 +2,7 @@
 
 import { auth } from "@/lib/actionAuth";
 import { dataServiceRequest } from "@/lib/dataService";
-import type { MatchOrder, OwedByName, OwedByRename, ReimbursableInput, ReimbursementOverview, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
+import type { MatchOrder, OwedByName, OwedByRename, PaidBackOptions, ReimbursableInput, ReimbursementOverview, RepaymentBatch, RepaymentLink, RepaymentMatch } from "@/lib/reimbursables";
 
 async function userId() {
   const session = await auth();
@@ -93,4 +93,19 @@ export async function matchRepayment(input: { transactionId: string; order?: Mat
 /** What the rest of a partly linked Reimbursement is; null makes it unused money again (undo). */
 export async function setReimbursementRemainder(transactionId: string, categoryId: string | null) {
   return call<{ rest: { amount: number; category: { id: string; name: string } | null } }>("/remainder", "POST", { transactionId, categoryId });
+}
+
+/** Each person's share of an expense with what is left, the default account (PayLah) and today, for Paid back. */
+export async function getPaidBackOptions(transactionId: string) {
+  return call<PaidBackOptions>(`/paid-back/${encodeURIComponent(transactionId)}`);
+}
+
+/** "Paid back": one incoming entry on the account, linked to the person's share. */
+export async function recordPaidBack(input: { transactionId: string; shareId: string; amount: number; date?: string; account?: string }) {
+  return call<RepaymentBatch>("/paid-back", "POST", input);
+}
+
+/** Removes a batch of recorded repayments and their links. */
+export async function undoRepayments(batchId: string) {
+  return call<{ removed: number; alreadyUndone: boolean }>("/repayments/undo", "POST", { batchId });
 }

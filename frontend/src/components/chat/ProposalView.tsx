@@ -32,6 +32,7 @@ import {
   accountDisplay,
 } from "@/lib/chat/client";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
+import { REPAYMENTS_KIND, ROW_STATUS, choiceKey, choiceOptions, paymentLine, type RepaymentsPreview } from "@/lib/chat/client";
 
 const NEUTRAL = "#9CA3AF";
 
@@ -620,6 +621,28 @@ function DraftChange({ preview }: { preview: any }) {
 /** Trip and duplicate proposals (chat/tools/trip-actions.ts) share the figures-and-lists preview. */
 const TRIP_KINDS = ["create_trip", "trip_links", "trip_fundings", "trip_splits", "resolve_duplicate"];
 
+/** A screenshot's repayments: each payment, how sure the match is, and what Fortuna suggested. */
+function RepaymentRows({ preview }: { preview: RepaymentsPreview }) {
+  return (
+    <ul className="divide-y divide-stroke rounded-lg border border-stroke dark:divide-dark-3 dark:border-stroke-dark">
+      {(preview.rows || []).map((row) => {
+        const suggested = choiceOptions(row).find((option) => option.key === choiceKey(row.choice));
+        return (
+          <li key={row.index} className="px-3 py-2 text-sm">
+            <p className="font-medium">
+              {paymentLine(row)} <span className="text-xs font-normal text-dark-5 dark:text-dark-6">· {ROW_STATUS[row.status]}</span>
+            </p>
+            <p className="text-xs text-dark-5 dark:text-dark-6">
+              {suggested?.label}
+              {row.status !== "certain" ? ` · ${row.reason}` : ""}
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Readable body for any approval proposal; never raw JSON. */
 export function ProposalView({ proposal }: { proposal: Proposal }) {
   const preview = proposal.preview || {};
@@ -627,6 +650,7 @@ export function ProposalView({ proposal }: { proposal: Proposal }) {
     return <TransactionEdits preview={preview} />;
   if (proposal.kind === "commit_drafts")
     return <CommitDrafts preview={preview} />;
+  if (proposal.kind === REPAYMENTS_KIND) return <RepaymentRows preview={preview} />;
   if (proposal.kind === "restage_draft" || proposal.kind === "discard_draft" || TRIP_KINDS.includes(proposal.kind))
     return <DraftChange preview={preview} />;
   if (

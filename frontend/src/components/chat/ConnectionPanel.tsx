@@ -14,7 +14,7 @@ import {
   modelLabel,
 } from "@/lib/chat/client";
 const DEFAULT_LABEL = {
-  codex: "gpt-6-luna · Max reasoning",
+  codex: "gpt-6.2-sol · Low reasoning",
   openrouter: "openai/gpt-6-luna-pro",
 };
 const selectClass =

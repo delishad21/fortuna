@@ -12,6 +12,7 @@ import { ENTRY_TYPE, REIMBURSEMENTS } from "@/lib/glossary";
 import { entryTitle, owedByKey, withoutPerson, type OwedGroup, type ReimbursableShare, type ReimbursementOverview } from "@/lib/reimbursables";
 import { Initial } from "./OwedByField";
 import { ReimbursableEditor } from "./ReimbursableEditor";
+import { PaidBackForm } from "./PaidBackForm";
 
 /** An owed item; one owed by several people shows in each person's group with what they have left (share). */
 export type OwedRow = ReimbursementOverview["owed"][number] & { share?: ReimbursableShare };
@@ -140,6 +141,7 @@ function OwedItem({
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [paying, setPaying] = useState(false);
   const fullTitle = entryTitle(row);
   const title = withoutPerson(row.label || row.description, person);
   const partOf = Math.abs(row.outstanding - row.amountOut) > EPSILON;
@@ -174,6 +176,14 @@ function OwedItem({
         <RowMenu
           label={`Actions for ${fullTitle}`}
           items={[
+            {
+              label: `${REIMBURSEMENTS.paidBack}…`,
+              onSelect: () => {
+                setOpen(true);
+                setEditing(false);
+                setPaying(true);
+              },
+            },
             { label: ENTRY_TYPE.reimbursedBy, onSelect: onReimbursedBy },
             // Several people: who owes what is changed with Edit….
             ...(several ? [] : [{ label: REIMBURSEMENTS.assign, onSelect: onAssign }]),
@@ -209,6 +219,19 @@ function OwedItem({
               Repaid {formatCurrency(link.amount)} by {link.label || link.description} · {shortDay(link.date)}
             </p>
           ))}
+          {paying ? (
+            <div className="max-w-xl pt-2">
+              <PaidBackForm
+                transactionId={row.id}
+                person={person}
+                onCancel={() => setPaying(false)}
+                onDone={async (message) => {
+                  setPaying(false);
+                  await onChanged(message);
+                }}
+              />
+            </div>
+          ) : null}
           {editing ? (
             <div className="max-w-md pt-2 text-dark dark:text-white">
               <ReimbursableEditor

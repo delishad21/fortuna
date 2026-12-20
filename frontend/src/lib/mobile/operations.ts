@@ -228,6 +228,8 @@ import {
   deferRepaymentSuggestion,
   matchRepayment,
   setReimbursementRemainder,
+  getPaidBackOptions,
+  recordPaidBack,
 } from "@/app/actions/reimbursables";
 import {
   getReviewQueue,
@@ -470,6 +472,8 @@ export const mobileOperations = {
   deferRepaymentSuggestion,
   matchRepayment,
   setReimbursementRemainder,
+  getPaidBackOptions,
+  recordPaidBack,
   getReviewQueue,
   correctReviewEntries,
   setReviewEntriesStatus,

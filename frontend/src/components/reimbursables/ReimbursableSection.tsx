@@ -7,6 +7,8 @@ import { getTransaction } from "@/app/actions/transactions";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency } from "@/components/analytics/parts";
 import { ReimbursableEditor } from "./ReimbursableEditor";
+import { PaidBackForm } from "./PaidBackForm";
+import { REIMBURSEMENTS } from "@/lib/glossary";
 import { Initial } from "./OwedByField";
 import { flagFromRow, sharesSummary, type ReimbursableFlag } from "@/lib/reimbursables";
 
@@ -24,6 +26,8 @@ export function ReimbursableSection({
 }) {
   const [flag, setFlag] = useState<ReimbursableFlag | null>(flagFromRow(transaction));
   const [editing, setEditing] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [done, setDone] = useState("");
 
   return (
     <div className="mt-3 flex flex-col gap-3 rounded-lg border border-stroke px-3 py-2 dark:border-dark-3">
@@ -39,12 +43,31 @@ export function ReimbursableSection({
         ) : (
           <p className="text-xs text-dark-5 dark:text-dark-6">Not reimbursable</p>
         )}
-        {!editing ? (
-          <Button type="button" size="sm" variant="secondary" leftIcon={<HandCoins className="h-4 w-4" />} onClick={() => setEditing(true)}>
-            {flag ? "Edit reimbursable" : "Reimbursable…"}
-          </Button>
+        {!editing && !paying ? (
+          <span className="flex flex-wrap gap-2">
+            {flag && !flag.resolvedAt ? (
+              <Button type="button" size="sm" variant="secondary" onClick={() => { setDone(""); setPaying(true); }}>
+                {REIMBURSEMENTS.paidBack}…
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="secondary" leftIcon={<HandCoins className="h-4 w-4" />} onClick={() => setEditing(true)}>
+              {flag ? "Edit reimbursable" : "Reimbursable…"}
+            </Button>
+          </span>
         ) : null}
       </div>
+      {done ? <p role="status" className="text-xs text-green">{done}</p> : null}
+      {paying ? (
+        <PaidBackForm
+          transactionId={transaction.id}
+          onCancel={() => setPaying(false)}
+          onDone={async (message) => {
+            setPaying(false);
+            setDone(message);
+            await onChanged();
+          }}
+        />
+      ) : null}
       {editing ? (
         <ReimbursableEditor
           current={flag}

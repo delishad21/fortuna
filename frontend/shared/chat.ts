@@ -1,6 +1,7 @@
 /** Public chat wire types shared by Next and Expo. Contains no server dependencies. */
 import { formatDay, formatMonthShort } from "./dates";
 import { proposalState } from "./proposals";
+import type { RepaymentsBlock } from "./repayments";
 export type Block =
   | { type: "review"; id: string; title: string }
   | { type: "text"; text: string }
@@ -24,6 +25,7 @@ export type Block =
       content: string;
       action: "saved" | "forgotten";
     }
+  | RepaymentsBlock
   | ComponentBlock;
 export type ComponentRow = {
   id: string;
@@ -547,3 +549,5 @@ export const generatingRun = (run?: Run) =>
 export * from "./proposals";
 
 export * from "./accounts";
+
+export * from "./repayments";

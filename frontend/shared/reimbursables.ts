@@ -539,3 +539,46 @@ export function proposalFromSuggestion(row: ReimbursementOverview["unused"][numb
     marksReimbursement: false,
   };
 }
+
+// ---------------------------------------------------------------- paid back
+
+/** One person's share of an expense with what they have repaid and have left. */
+export type ShareLine = { id: string; name: string | null; owed: number; note: string | null; repaid: number; left: number };
+
+/** What the Paid back sheet needs: each share, the default account (PayLah) and today. */
+export type PaidBackOptions = {
+  transactionId: string;
+  resolved: boolean;
+  today: string;
+  account: { accountId: string; accountIdentifier: string | null; name: string } | null;
+  shares: ShareLine[];
+};
+
+/** A recorded repayment: the entry and the shares it pays back. */
+export type RecordedRepayment = {
+  transactionId: string;
+  date: string;
+  amount: number;
+  sender: string | null;
+  label: string;
+  links: Array<{ transactionId: string; shareId: string; name: string | null; amount: number; date: string; description: string; label: string | null }>;
+};
+export type RepaymentBatch = { batchId: string; account: { name: string }; entries: RecordedRepayment[]; skipped: number };
+
+/** Why the Paid back amount can't be saved, or "" when it can: more than 0, at most two decimals, at most what is left. */
+export function paidBackProblem(text: string, left: number): string {
+  const amount = parseAmount(text);
+  if (amount === null || amount <= 0) return "Enter the amount paid back";
+  if (Math.round(amount * 100) > Math.round(left * 100)) return `Only ${left.toFixed(2)} is left`;
+  return "";
+}
+
+/** "Madeline paid back $7.40" for the toast after a Paid back. */
+export const paidBackDone = (name: string | null, amount: number, format: (value: number) => string) =>
+  `${name ?? "The share"} paid back ${format(amount)}`;
+
+/** The account to preselect: the default (PayLah) when it's offered, else the first. */
+export function defaultPaidBackAccount(accounts: Array<{ id: string; archived?: boolean }>, preferred: string | null | undefined) {
+  const open = accounts.filter((account) => !account.archived);
+  return open.find((account) => account.id === preferred)?.id ?? open[0]?.id ?? "";
+}

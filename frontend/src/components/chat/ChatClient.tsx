@@ -39,11 +39,15 @@ import {
   waitingForUser,
   reviewStateLabel,
   cancelReview,
+  proposalState,
+  REPAYMENTS_KIND,
+  type RepaymentChoice,
 } from "@/lib/chat/client";
 import { BrandMark } from "@/components/ui/Brand";
 import { TransactionReviewEditor } from "./TransactionReviewEditor";
 import { ActionPreview } from "./ActionPreview";
 import { LinkCard, ProposalCard } from "./ActionCard";
+import { RepaymentsConfirm, RepaymentsRecorded } from "./RepaymentCards";
 import { StagedImportPanel } from "./StagedImportPanel";
 import { ChatTransactions, asTransactions } from "./ChatTransactions";
 import { ChatComponent } from "./ChatComponents";
@@ -404,6 +408,8 @@ export function ChatClient() {
       // Raw tool data from older replies is for the model, not the reader.
       return null;
     }
+    if (value.type === "repayments")
+      return <RepaymentsRecorded key={index} block={value} onUndo={undoRepayments} />;
     if (value.type === "memory")
       return (
         <p
@@ -429,18 +435,29 @@ export function ChatClient() {
           </Link>
         </p>
       );
-    if (value.kind === "proposal")
+    if (value.kind === "proposal") {
+      const found = conversation?.runs
+        .flatMap((r) => r.proposals)
+        .find((p) => p.id === value.id);
+      if (found && repaymentsCard(found))
+        return (
+          <RepaymentsConfirm
+            key={index}
+            proposal={found}
+            onConfirm={confirmRepayments}
+            onReject={reject}
+          />
+        );
       return (
         <ProposalCard
           key={index}
           label={value.label}
-          proposal={conversation?.runs
-            .flatMap((r) => r.proposals)
-            .find((p) => p.id === value.id)}
+          proposal={found}
           onOpen={setProposal}
           onReject={reject}
         />
       );
+    }
     return (
       <LinkCard
         key={index}
@@ -471,6 +488,37 @@ export function ChatClient() {
       });
       await refresh();
     });
+  }
+  /** A screenshot's repayments with doubts: confirmed on the card itself, with the user's matches. */
+  const repaymentsCard = (target: Proposal) =>
+    target.kind === REPAYMENTS_KIND && proposalState(target).pending;
+  async function confirmRepayments(target: Proposal, choices: RepaymentChoice[]) {
+    const result = await chatApi(`/proposals/${target.id}/approve`, {
+      method: "POST",
+      body: { edits: { choices } },
+    });
+    await refresh();
+    setNotice(
+      result.status === "applied"
+        ? "Repayments recorded"
+        : result.status === "stale"
+          ? "Your shares changed since. Ask Fortuna again; nothing was recorded."
+          : result.status === "expired"
+            ? "This card expired; nothing was recorded."
+            : "Proposal closed.",
+    );
+  }
+  async function undoRepayments(batchId: string) {
+    const result = await chatApi<{ removed: number; alreadyUndone: boolean }>(
+      `/repayments/${batchId}/undo`,
+      { method: "POST", body: {} },
+    );
+    await refresh();
+    setNotice(
+      result.alreadyUndone
+        ? "Already undone."
+        : `Removed ${result.removed} ${result.removed === 1 ? "entry" : "entries"} and ${result.removed === 1 ? "its" : "their"} links.`,
+    );
   }
   async function reject(target: Proposal) {
     await chatApi(`/proposals/${target.id}/reject`, {
@@ -987,6 +1035,7 @@ export function ChatClient() {
                           b.type === "link" ||
                           b.type === "component" ||
                           b.type === "memory" ||
+                          b.type === "repayments" ||
                           (b.type === "data" && asTransactions(b.data)),
                       )
                       .map((b, i) => block(b, i))}
@@ -1005,7 +1054,14 @@ export function ChatClient() {
                     Waiting for your approval
                   </p>
                   <div className="space-y-2">
-                    {unlinked.map((p) => (
+                    {unlinked.map((p) => repaymentsCard(p) ? (
+                      <RepaymentsConfirm
+                        key={p.id}
+                        proposal={p}
+                        onConfirm={confirmRepayments}
+                        onReject={reject}
+                      />
+                    ) : (
                       <ProposalCard
                         key={p.id}
                         proposal={p}

@@ -127,6 +127,8 @@ export const REIMBURSEMENTS = {
   /** The muted hint beside an optional field. */
   optional: "Optional",
   resolved: "Resolved manually",
+  /** Records that a person paid back their share (an incoming entry linked to it). */
+  paidBack: "Paid back",
 } as const;
 
 /** A trip's spending highlights, by the key the trip analytics returns. */
