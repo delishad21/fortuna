@@ -220,12 +220,28 @@ Scopes (Settings → API Tokens, web or phone):
   identifiers Fortuna doesn't know; `answer_draft_account_question` places one
   (add the card, link it, or create the account) once the user has chosen.
 - Expenses keep their category. Use `set_reimbursable` with `ids`, optional
-  `amount` owed per expense (defaults to full) and optional free-text `note`.
-  For a search use `preview` first, then `confirmed: true`. Use
+  `amount` owed per expense (defaults to full), optional `owedBy` (who owes
+  it, by name; left out keeps the people already set, `null` clears the
+  names) and optional free-text `note`. When several people owe their own
+  amounts, pass `shares` instead of `amount`/`owedBy`, e.g.
+  `shares: [{ "name": "Alice", "amount": 30 }, { "name": "Bob", "amount": 25 }]`
+  (each with an optional `note`): what is owed is their sum (at most the
+  expense), each person appears once and each needs a name, and names take the
+  spelling already in use. Passing `shares` with `amount` or `owedBy` is an
+  error. Every reimbursable has at least one share; one unnamed share means
+  not assigned. For a search use `preview` first, then `confirmed: true`. Use
   `unset_reimbursable` to clear the flag. For money in, correct the
   transaction type to `reimbursement` (reserved category Reimbursement).
 - `get_outstanding_reimbursements` returns Owed to me and Unused money in
-  with outstanding amounts. Linking is optional: use
+  with outstanding amounts. Each owed item carries `shares`, one per person
+  with `name` (null when not assigned), `owed`, `repaid` and `left`: a linked
+  repayment counts against the person its description or label names, the
+  rest goes to shares with something left, in order, and the item is settled
+  when every share is. `owedBy` is the names joined with ", " (null when none
+  is named), so older clients keep working; a transaction's `reimbursable`
+  object carries the same `shares` with `owed` per person. `match_repayment`
+  candidates carry `shares` too, and a repayment naming one person on an item
+  several people owe is offered only that person's `left`. Linking is optional: use
   `get_reimbursement_link_proposals` (or `match_repayment` with an order:
   `oldest_first`, `date_range`, `closest_total`), then
   `confirm_reimbursement_links` with approved allocations (`replace` to make

@@ -26,6 +26,7 @@ import { HermesWorkflowService } from "../src/modules/imports/hermes-workflow.se
 import { imageStorageDir } from "../src/modules/images/image-store";
 import { findLogo, type LogoResult } from "../src/modules/merchant-logos/logo-sources";
 import { runMerchantLogos } from "../src/modules/merchant-logos/merchant-logos.service";
+import { writeShares } from "../src/modules/reimbursements/reimbursables.service";
 import { REVIEW_REASONS } from "../src/modules/transactions/entry-review";
 
 if (process.env.UI_DEV_SEED !== "1") {
@@ -256,7 +257,10 @@ type Row = {
   originalAmount?: number;
   reimbursable?: boolean;
   reimbursableAmount?: number;
+  reimbursableOwedBy?: string;
   reimbursableNote?: string;
+  /** Several people owing their own amounts; reimbursableAmount and reimbursableOwedBy follow from them. */
+  reimbursableShares?: Array<{ name: string; amount: number }>;
 };
 
 async function seedLedger(userId: string, cats: Record<string, string>, a: Accounts) {
@@ -300,8 +304,8 @@ async function seedLedger(userId: string, cats: Record<string, string>, a: Accou
   add({ date: ago(70), description: "SINGAPORE AIRLINES 6182934", label: "SIA flights to Tokyo", category: "Other", amountOut: 1248.4, acct: a.uob, cardId: a.cards.uob!.id });
   for (const [d, text, jpy, sgd] of [[45, "UNIQLO GINZA TOKYO JP", 12900, 117.4], [44, "DON QUIJOTE SHIBUYA JP", 8640, 78.6], [42, "PARCO SHIBUYA JP", 15400, 140.1]] as const)
     add({ date: ago(d), description: text, category: "Shopping", amountOut: sgd, acct: a.uob, cardId: a.cards.uobPay!.id, originalCurrency: "JPY", originalAmount: jpy });
-  add({ date: ago(33), description: "BURNT ENDS SINGAPORE", label: "Birthday dinner (paid for 4)", category: "Dining", amountOut: 312.6, acct: a.uob, cardId: a.cards.uob!.id, reimbursable: true, reimbursableAmount: 234.45, reimbursableNote: "Jun, Priya and Wei" });
-  add({ date: ago(14), description: "SISTIC.COM.SG", label: "Concert tickets x2", category: "Entertainment", amountOut: 256, acct: a.citi, cardId: a.cards.citi!.id, reimbursable: true, reimbursableAmount: 128, reimbursableNote: "Mei Ling" });
+  add({ date: ago(33), description: "BURNT ENDS SINGAPORE", label: "Birthday dinner (paid for 4)", category: "Dining", amountOut: 312.6, acct: a.uob, cardId: a.cards.uob!.id, reimbursable: true, reimbursableNote: "Birthday dinner", reimbursableShares: [{ name: "Jun", amount: 78.15 }, { name: "Wei", amount: 78.15 }, { name: "Priya", amount: 78.15 }] });
+  add({ date: ago(14), description: "SISTIC.COM.SG", label: "Concert tickets x2", category: "Entertainment", amountOut: 256, acct: a.citi, cardId: a.cards.citi!.id, reimbursable: true, reimbursableAmount: 128, reimbursableOwedBy: "Mei Ling", reimbursableNote: "One ticket" });
 
   // Statement batches: each account's statements up to ~5 weeks ago; newer rows are
   // assistant entries, already reviewed but not yet confirmed by a statement.
@@ -339,7 +343,11 @@ async function seedLedger(userId: string, cats: Record<string, string>, a: Accou
     const batch = batchOf(row);
     if (batch) batch.dates.push(row.date);
     const type = row.category === "Internal" ? "internal" : row.category === "Reimbursement" ? "reimbursement" : null;
-    await prisma.transaction.create({
+    const shares = row.reimbursableShares;
+    // The transaction carries the shares' sum and joined names, so the trigger's one share is just replaced below.
+    const owed = shares ? Math.round(shares.reduce((sum, share) => sum + share.amount, 0) * 100) / 100 : row.reimbursableAmount;
+    const owedBy = shares ? shares.map((share) => share.name).join(", ") : row.reimbursableOwedBy;
+    const saved = await prisma.transaction.create({
       data: {
         userId,
         date: row.date,
@@ -363,12 +371,14 @@ async function seedLedger(userId: string, cats: Record<string, string>, a: Accou
         reviewedAt: batch ? null : new Date(row.date.getTime() + DAY),
         source: batch ? row.acct.institution : null,
         reimbursable: Boolean(row.reimbursable),
-        reimbursableAmount: row.reimbursableAmount ?? null,
+        reimbursableAmount: owed ?? null,
+        reimbursableOwedBy: owedBy ?? null,
         reimbursableNote: row.reimbursableNote ?? null,
         metadata: batch ? { sourceFilename: batch.filename } : { channel: "notification" },
         ...(type ? { linkage: { type } } : {}),
       },
     });
+    if (shares) await writeShares(prisma, userId, saved.id, shares.map((share) => ({ ...share, note: null })));
   }
   for (const b of batches.values()) {
     const dates = b.dates.sort((x, y) => x.getTime() - y.getTime());

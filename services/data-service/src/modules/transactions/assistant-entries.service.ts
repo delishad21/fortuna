@@ -1,3 +1,4 @@
+import { SHARES_IN_ORDER } from "../reimbursements/shares.core";
 import { afterCommit } from "../../lib/database-context";
 import { scheduleMerchantLogos } from "../merchant-logos/scheduler";
 import { Prisma } from "@prisma/client";
@@ -883,7 +884,7 @@ export async function audit(
 
 /** By id, a split parent too: a message's own entry stays its entry after a split. */
 async function load(userId: string, id: string) {
-  return prisma.transaction.findFirst({ where: { ...ALL_ROWS, id, userId }, include: { category: true } });
+  return prisma.transaction.findFirst({ where: { ...ALL_ROWS, id, userId }, include: { category: true, reimbursableShares: SHARES_IN_ORDER } });
 }
 
 /**
@@ -900,7 +901,7 @@ export async function findEntry(userId: string, ref: { id?: string; externalId?:
           ...ALL_ROWS,
           OR: [{ externalId: ref.externalId }, { sourceReports: { some: { userId, externalId: ref.externalId } } }],
         },
-        include: { category: true },
+        include: { category: true, reimbursableShares: SHARES_IN_ORDER },
       });
   // A plain answer, not a failure: callers check whether a message is known yet.
   if (!found) throw new EntryError(404, "Transaction not found", { code: "not_found", found: false });
@@ -938,7 +939,7 @@ async function withReview(
   const saved = await prisma.transaction.update({
     where: { id: transaction.id },
     data: { reviewReasons: reasons },
-    include: { category: true },
+    include: { category: true, reimbursableShares: SHARES_IN_ORDER },
   });
   return {
     transaction: publicEntry(saved),
@@ -1098,7 +1099,7 @@ async function keepOwned(
     saved = await prisma.transaction.update({
       where: { id: existing.id },
       data: { ...data, metadata: nextMetadata as Prisma.InputJsonValue },
-      include: { category: true },
+      include: { category: true, reimbursableShares: SHARES_IN_ORDER },
     });
     await audit(userId, actor, "keep_owned_transaction", existing.id, {
       beforeValue: publicEntry(existing),
@@ -1159,7 +1160,7 @@ async function mergeChannels(
       const saved = await prisma.transaction.update({
         where: { id: target.id },
         data: { metadata: withSourceEntry(target.metadata, sourceEntry(input.externalId, parsed.kind, source, false)) },
-        include: { category: true },
+        include: { category: true, reimbursableShares: SHARES_IN_ORDER },
       });
       await audit(userId, actor, "merge_transaction_report", target.id, {
         afterValue: { externalId: input.externalId, sourceId: source.id, channel: source.channel, matchScore: match.matchScore },
@@ -1390,7 +1391,7 @@ export const AssistantEntries = {
           ),
           linkage: classified.linkage ? (classified.linkage as Prisma.InputJsonValue) : Prisma.DbNull,
         },
-        include: { category: true },
+        include: { category: true, reimbursableShares: SHARES_IN_ORDER },
       });
       await prisma.transactionSourceReport.create({
         data: {

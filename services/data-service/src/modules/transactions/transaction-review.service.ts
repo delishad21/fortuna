@@ -1,3 +1,4 @@
+import { SHARES_IN_ORDER } from "../reimbursements/shares.core";
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { ANY_REVIEW } from "../../lib/ledger-scope";
@@ -91,7 +92,7 @@ async function loadOwned(userId: string, ids: string[]) {
   const unique = Array.from(new Set(ids));
   const rows = await prisma.transaction.findMany({
     where: { userId, id: { in: unique } },
-    include: { category: true },
+    include: { category: true, reimbursableShares: SHARES_IN_ORDER },
   });
   const missing = unique.filter((id) => !rows.some((row) => row.id === id));
   if (missing.length) throw new EntryError(404, "Transaction not found", { missing });
@@ -360,7 +361,7 @@ export const TransactionReview = {
       prisma.transaction.count({ where }),
       prisma.transaction.findMany({
         where,
-        include: { category: true },
+        include: { category: true, reimbursableShares: SHARES_IN_ORDER },
         orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         take: query.limit,
         skip: query.offset,
@@ -387,7 +388,7 @@ export const TransactionReview = {
     const precedents = precedentIds.length
       ? await prisma.transaction.findMany({
           where: { userId, id: { in: [...new Set(precedentIds)] } },
-          include: { category: true },
+          include: { category: true, reimbursableShares: SHARES_IN_ORDER },
         })
       : [];
     const precedentView = new Map(
@@ -531,7 +532,7 @@ export const TransactionReview = {
               ? { reviewStatus: "reviewed", reviewReasons: [], reviewedAt: now, questions: [] }
               : { reviewReasons: reasons, questions: questions as unknown as Prisma.InputJsonValue }),
           },
-          include: { category: true },
+          include: { category: true, reimbursableShares: SHARES_IN_ORDER },
         });
         await audit(userId, actor, "correct_transaction", existing.id, {
           beforeValue: publicEntry(existing),
@@ -640,7 +641,7 @@ export const TransactionReview = {
                     ? { metadata: { ...record(existing.metadata), reviewedBefore: existing.reviewedAt.toISOString() } as Prisma.InputJsonValue }
                     : {}),
                 },
-          include: { category: true },
+          include: { category: true, reimbursableShares: SHARES_IN_ORDER },
         });
         if (existing.reviewStatus !== status)
           await audit(userId, actor, status === "reviewed" ? "mark_reviewed" : "reopen_review", existing.id, {

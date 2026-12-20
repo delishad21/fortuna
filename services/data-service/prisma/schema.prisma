@@ -102,6 +102,7 @@ model User {
   chatConversations ChatConversation[]
   classificationInstructions ClassificationInstruction[]
   reimbursementLinks ReimbursementLink[]
+  reimbursableShares ReimbursableShare[]
 
   @@map("users")
 }
@@ -775,9 +776,11 @@ model Transaction {
   reimbursableAmount   Decimal? @map("reimbursable_amount") @db.Decimal(12, 2)
   /// Free text about it (what it was for, how it was split).
   reimbursableNote     String?  @map("reimbursable_note") @db.Text
-  /// Optional: who owes it, by name. Names match without regard to case; a
-  /// new one takes the spelling already in use. Cleared with the flag.
-  reimbursableOwedBy   String?  @map("reimbursable_owed_by") @db.VarChar(80)
+  /// Who owes it, as a summary of its shares' names ("Alice, Bob"); null when
+  /// no one is named. Names match without regard to case; a new one takes the
+  /// spelling already in use. Cleared with the flag. The shares
+  /// (reimbursableShares) are what is owed person by person.
+  reimbursableOwedBy   String?  @map("reimbursable_owed_by") @db.Text
   /// Mark resolved: a reimbursable or a reimbursement taken off the Reimbursements
   /// tab whatever its amounts. Cleared when the row is neither any more.
   reimbursementResolvedAt DateTime? @map("reimbursement_resolved_at")
@@ -813,6 +816,7 @@ model Transaction {
   reimbursementLinksAsReimbursement ReimbursementLink[] @relation("ReimbursementLinkReimbursementTransaction")
   reimbursementLinksAsExpense       ReimbursementLink[] @relation("ReimbursementLinkExpenseTransaction")
   sourceReports                     TransactionSourceReport[]
+  reimbursableShares                ReimbursableShare[]
 
   @@index([userId, date])
   @@unique([userId, externalId])
@@ -827,6 +831,32 @@ model Transaction {
   @@index([userId, reimbursable])
   @@index([splitParentId])
   @@map("transactions")
+}
+
+// One person's part of a reimbursable expense: who owes it (null: no one
+// named) and how much. Every reimbursable has at least one share; its
+// reimbursable_amount is their sum and reimbursable_owed_by their names joined
+// ("Alice, Bob"). Triggers keep the two sides in step, so writes that only
+// set the transaction's fields still leave one share (see the migration
+// 20261220000100_reimbursable_shares and reimbursements/shares.core.ts).
+model ReimbursableShare {
+  id            String   @id @default(dbgenerated("gen_random_uuid()::text"))
+  userId        String   @map("user_id")
+  transactionId String   @map("transaction_id")
+  /// The order the people are listed in.
+  position      Int      @default(0)
+  name          String?  @db.VarChar(80)
+  amount        Decimal  @db.Decimal(12, 2)
+  note          String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId, position])
+  @@index([userId])
+  @@map("reimbursable_shares")
 }
 
 // One reimbursement link: how much of an expense a reimbursement pays back.

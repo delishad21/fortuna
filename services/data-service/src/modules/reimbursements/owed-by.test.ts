@@ -140,7 +140,10 @@ test("Owed by is set, kept, cleared and returned; names reuse their spelling; th
       // Set with the flag, and returned on the entry.
       const set = await setReimbursable(user.id, { ids: [dinner.id], amount: 20, owedBy: "  Madeline ", note: "her half" }, actor);
       assert.ok("transactions" in set);
-      assert.deepEqual(set.transactions[0].reimbursable, { owed: 20, note: "her half", owedBy: "Madeline", resolved: false });
+      const { shares, ...flag } = set.transactions[0].reimbursable ?? {};
+      assert.deepEqual(flag, { owed: 20, note: "her half", owedBy: "Madeline", resolved: false });
+      // One person: one share owing it all.
+      assert.deepEqual(shares?.map((share) => [share.name, share.owed]), [["Madeline", 20]]);
       // A name in another case joins the one in use.
       await setReimbursable(user.id, { ids: [bus.id], owedBy: "MADELINE" }, actor);
       assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: bus.id } })).reimbursableOwedBy, "Madeline");

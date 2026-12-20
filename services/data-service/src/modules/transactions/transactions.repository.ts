@@ -1,3 +1,4 @@
+import { SHARES_IN_ORDER } from "../reimbursements/shares.core";
 import { afterCommit } from "../../lib/database-context";
 import { scheduleMerchantLogos } from "../merchant-logos/scheduler";
 import prisma from "../../lib/prisma";
@@ -38,6 +39,8 @@ export const transactionDisplayInclude = {
   importBatch: true,
   account: { select: { id: true, name: true, color: true, type: true, imageId: true } },
   card: { select: { id: true, last4: true, network: true, nickname: true, imageId: true } },
+  /** Who owes a reimbursable, each with what they owe (reimbursements/shares.core.ts). */
+  reimbursableShares: SHARES_IN_ORDER,
 } satisfies Prisma.TransactionInclude;
 
 /**

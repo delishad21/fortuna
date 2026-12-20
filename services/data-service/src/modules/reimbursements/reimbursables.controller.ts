@@ -30,6 +30,19 @@ const note = z.string().max(500).nullable().optional();
 /** Who owes it: a name (optional); null or "" clears it. */
 export const owedBy = z.string().max(80, "Owed by is a name of at most 80 characters").nullable();
 const flag = (value: unknown) => value === true || value === "true";
+/** Several people, each with what they owe: a name (optional when alone), an amount and a note. */
+export const shares = z
+  .array(
+    z
+      .object({
+        name: z.string().max(80, "A name is at most 80 characters").nullable().optional(),
+        amount: z.number().positive("Each person owes more than 0"),
+        note,
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(30);
 
 const SearchSchema = z
   .object({
@@ -47,10 +60,15 @@ const SetSchema = z
     amount: z.number().positive().nullable().optional(),
     note,
     owedBy: owedBy.optional(),
+    shares: shares.optional(),
     preview: z.boolean().optional(),
   })
   .strict()
-  .refine((value) => !!value.ids?.length !== !!value.search, "Pass ids or search, not both");
+  .refine((value) => !!value.ids?.length !== !!value.search, "Pass ids or search, not both")
+  .refine(
+    (value) => !value.shares || ((value.amount === undefined || value.amount === null) && value.owedBy === undefined),
+    "Pass shares, or amount and owedBy, not both",
+  );
 export { SetSchema };
 const OwedBySchema = z.object({ ids, owedBy }).strict();
 /** The name's length (at most 80 once spaces are tidied) is checked by renameOwedBy. */
@@ -83,9 +101,10 @@ const ResolveSchema = z.object({ ids, resolved: z.boolean().optional() }).strict
 
 /**
  * Reimbursements, under /api/agent/reimbursables: the tab's two lists (owed
- * to me, unused money in), marking expenses reimbursable (by ids or a search),
- * who owes them (set on several at once, the names used so far, and
- * renaming a person, which merges them into someone already of that name),
+ * to me, unused money in), marking expenses reimbursable (by ids or a search;
+ * owed by one person or several, each with their own amount), who owes them
+ * (set on several at once, the names used so far, and renaming a person,
+ * which merges them into someone already of that name),
  * Mark resolved (and undo), and suggested links: list, full matching in an
  * order the user picks, confirm (optionally with what the rest is), dismiss
  * ("Not a repayment") and later (leave it for the tab). Reading is open to

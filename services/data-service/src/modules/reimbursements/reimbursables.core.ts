@@ -284,10 +284,10 @@ export function matchAllocation(
  */
 export function suggestAllocation(
   moneyIn: { date: string; available: number; texts: Array<string | null | undefined> },
-  items: Array<OpenItem & { note: string | null; owedBy?: string | null }>,
+  items: Array<OpenItem & { note: string | null; owedBy?: string | null; shares?: PersonLeft[] }>,
 ): (Allocation & { named: boolean }) | null {
   if (moneyIn.available <= EPSILON) return null;
-  const named = namedItems(moneyIn.texts, items);
+  const named = forPayer(moneyIn.texts, namedItems(moneyIn.texts, items));
   if (named.length) {
     const allocation = proposeAllocation(moneyIn.available, named, moneyIn.date);
     if (allocation.match !== "none") return { ...allocation, named: true };
@@ -304,6 +304,35 @@ export function namedItems<T extends { note: string | null; owedBy?: string | nu
   return items.filter((item) => noteMatcher([item.owedBy, item.note].filter(Boolean).join(" "))(...texts));
 }
 
+/** One person's share of an open item and what they still have to pay back. */
+export type PersonLeft = { name: string | null; left: number };
+
+/**
+ * What a repayment naming people can pay back on an expense owed by several:
+ * what those people have left (null when it names no one on it). A PayNow
+ * from Alice suggests Alice's share of a dinner, not the whole of it.
+ */
+export function namedLeft(texts: Array<string | null | undefined>, shares: PersonLeft[] | undefined): number | null {
+  if (!shares || shares.length < 2) return null;
+  const named = shares.filter((share) => share.name && noteMatcher(share.name)(...texts));
+  if (!named.length) return null;
+  return money(named.reduce((sum, share) => sum + Math.max(share.left, 0), 0));
+}
+
+/**
+ * Named items as the payer can pay them back: an item owed by several people
+ * offers what the people the money in names have left on it (never more than
+ * the item has outstanding), and drops out when they have paid their part.
+ */
+export function forPayer<T extends OpenItem & { shares?: PersonLeft[] }>(texts: Array<string | null | undefined>, items: T[]): T[] {
+  return items
+    .map((item) => {
+      const left = namedLeft(texts, item.shares);
+      return left === null ? item : { ...item, outstanding: money(Math.min(left, item.outstanding)) };
+    })
+    .filter((item) => item.outstanding > EPSILON);
+}
+
 /** The reimbursable part of a transaction as the APIs show it, or null. */
 export function reimbursableOf(row: {
   reimbursable?: boolean | null;
@@ -311,13 +340,19 @@ export function reimbursableOf(row: {
   reimbursableNote?: string | null;
   reimbursableOwedBy?: string | null;
   reimbursementResolvedAt?: Date | string | null;
+  /** The people who owe it, when loaded (reimbursable_shares, in order). */
+  reimbursableShares?: Array<{ id: string; name: string | null; amount: unknown; note: string | null }>;
 }) {
   if (!row.reimbursable) return null;
   return {
     owed: money(Number(row.reimbursableAmount ?? 0)),
     note: row.reimbursableNote ?? null,
+    /** The names joined ("Alice, Bob"); null when no one is named. */
     owedBy: row.reimbursableOwedBy ?? null,
     resolved: !!row.reimbursementResolvedAt,
+    ...(row.reimbursableShares
+      ? { shares: row.reimbursableShares.map((share) => ({ id: share.id, name: share.name, owed: money(Number(share.amount)), note: share.note })) }
+      : {}),
   };
 }
 

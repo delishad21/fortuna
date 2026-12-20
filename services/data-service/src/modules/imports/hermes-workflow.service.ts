@@ -1,3 +1,5 @@
+import { cleanShares, type ShareInput } from "../reimbursements/shares.core";
+import { writeShares } from "../reimbursements/reimbursables.service";
 import { draftAccountQuestions } from "./draft-account-questions";
 import { draftSplitIssues, draftSplitParts } from "./draft-split";
 import { SplitError, SplitService } from "../transactions/split.service";
@@ -2163,13 +2165,21 @@ export class HermesWorkflowService {
               if (payload.reimbursable !== true) continue;
               const transactionId = rowToTransaction.get(draft.rows[index].id);
               if (!transactionId) throw new Error("Missing transaction for reimbursable row");
+              // Several people, each with their own amount: their shares first, then their sum and names.
+              const people = Array.isArray(payload.reimbursableShares)
+                ? cleanShares(payload.reimbursableShares as ShareInput[], Number(payload.amountOut || 0))
+                : null;
+              if (people && !people.ok) throw Object.assign(new Error(people.error), { status: 400 });
+              if (people?.ok) await writeShares(tx, userId, transactionId, people.shares);
               await tx.transaction.update({
                 where: { id: transactionId, userId },
                 data: {
                   reimbursable: true,
-                  reimbursableAmount: payload.reimbursableAmount ?? null,
+                  reimbursableAmount: people?.ok ? people.total : payload.reimbursableAmount ?? null,
                   reimbursableNote: payload.reimbursableNote?.trim() || null,
-                  reimbursableOwedBy: payload.reimbursableOwedBy?.replace(/\s+/g, " ").trim().slice(0, 80) || null,
+                  reimbursableOwedBy: people?.ok
+                    ? people.owedBy
+                    : payload.reimbursableOwedBy?.replace(/\s+/g, " ").trim().slice(0, 80) || null,
                 },
               });
             }

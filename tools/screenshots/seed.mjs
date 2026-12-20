@@ -167,9 +167,9 @@ async function main() {
     add({ date: d, description: desc, category: "Shopping", amountOut: sgd, acct: "uob", card: cardUobPay, originalCurrency: "JPY", originalAmount: jpy });
 
   // Reimbursements.
-  const groupDinner = { date: "2026-11-14", description: "BURNT ENDS SINGAPORE", category: "Dining", amountOut: 312.6, acct: "uob", card: cardUobPhys, label: "Birthday dinner (paid for 4)", reimbursable: true, reimbursableAmount: 234.45, reimbursableNote: "Jun, Wei and Priya's share", key: "dinner" };
+  const groupDinner = { date: "2026-11-14", description: "BURNT ENDS SINGAPORE", category: "Dining", amountOut: 312.6, acct: "uob", card: cardUobPhys, label: "Birthday dinner (paid for 4)", reimbursable: true, reimbursableNote: "Birthday dinner", shares: [{ name: "Jun", amount: 78.15 }, { name: "Wei", amount: 78.15 }, { name: "Priya", amount: 78.15 }], key: "dinner" };
   const junPaid = { date: "2026-11-16", description: "PAYNOW FROM TAN JUN HAO", category: "Reimbursement", amountIn: 78.15, acct: "paylah", label: "Jun's share of dinner", key: "jun" };
-  const concert = { date: "2026-12-02", description: "SISTIC.COM.SG", category: "Entertainment", amountOut: 256, acct: "citi", card: cardCiti, label: "Concert tickets x2", reimbursable: true, reimbursableAmount: 128, reimbursableNote: "Mei's ticket", key: "concert" };
+  const concert = { date: "2026-12-02", description: "SISTIC.COM.SG", category: "Entertainment", amountOut: 256, acct: "citi", card: cardCiti, label: "Concert tickets x2", reimbursable: true, reimbursableAmount: 128, reimbursableOwedBy: "Mei", reimbursableNote: "Mei's ticket", key: "concert" };
   [groupDinner, junPaid, concert].forEach(add);
 
   // Import batches, one per statement, and its period.
@@ -203,6 +203,9 @@ async function main() {
     const acct = cycles[r.acct].acct;
     const stmt = statementOf(r);
     const fromStatement = Boolean(stmt);
+    // Several people owing their own amounts: the transaction carries their sum and joined names.
+    const owed = r.shares ? Math.round(r.shares.reduce((sum, s) => sum + s.amount, 0) * 100) / 100 : r.reimbursableAmount;
+    const owedBy = r.shares ? r.shares.map((s) => s.name).join(", ") : r.reimbursableOwedBy;
     const data = {
       userId,
       date: day(r.date),
@@ -225,13 +228,21 @@ async function main() {
       reviewedAt: fromStatement ? null : day(addDays(r.date, 1)),
       source: fromStatement ? acct.institution : null,
       reimbursable: Boolean(r.reimbursable),
-      reimbursableAmount: r.reimbursableAmount ?? null,
+      reimbursableAmount: owed ?? null,
+      reimbursableOwedBy: owedBy ?? null,
       reimbursableNote: r.reimbursableNote ?? null,
       metadata: fromStatement ? { sourceFilename: stmt.batch.filename } : { channel: "notification" },
       ...(r.category === "Reimbursement" ? { linkage: { type: "reimbursement" } } : {}),
       ...(r.category === "Internal" ? { linkage: { type: "internal" } } : {}),
     };
     const t = await prisma.transaction.create({ data });
+    if (r.shares) {
+      // The trigger made one share from the transaction's fields; replace it with one per person.
+      await prisma.reimbursableShare.deleteMany({ where: { transactionId: t.id } });
+      await prisma.reimbursableShare.createMany({
+        data: r.shares.map((s, position) => ({ userId, transactionId: t.id, position, name: s.name, amount: s.amount, note: null })),
+      });
+    }
     if (stmt) stmt.rows.push(r.date);
     if (r.key) ids[r.key] = t.id;
   }

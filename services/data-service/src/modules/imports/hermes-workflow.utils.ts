@@ -1,3 +1,4 @@
+import { cleanShares, type ShareInput } from "../reimbursements/shares.core";
 import { createHash } from "node:crypto";
 
 export function stableJson(value: unknown): string {
@@ -80,8 +81,14 @@ export function validateDraftTransaction(value: Record<string, unknown>) {
       errors.push("amount owed must be positive and no more than money out");
     if (value.reimbursableNote != null && (typeof value.reimbursableNote !== "string" || value.reimbursableNote.length > 500))
       errors.push("reimbursable note must be text up to 500 characters");
-    if (value.reimbursableOwedBy != null && (typeof value.reimbursableOwedBy !== "string" || value.reimbursableOwedBy.length > 80))
+    // With several people (reimbursableShares) it is their names joined, which can be longer.
+    if (value.reimbursableOwedBy != null && (typeof value.reimbursableOwedBy !== "string" || (value.reimbursableShares == null && value.reimbursableOwedBy.length > 80)))
       errors.push("owed by must be a name up to 80 characters");
+    if (value.reimbursableShares != null) {
+      const shares = Array.isArray(value.reimbursableShares) ? cleanShares(value.reimbursableShares as ShareInput[], amountOut) : null;
+      if (!shares) errors.push("the people who owe it must be a list of names and amounts");
+      else if (!shares.ok) errors.push(shares.error);
+    }
   }
   if (Number.isNaN(date.getTime())) errors.push("invalid date");
   if (!String(value.description || "").trim()) errors.push("missing description");
