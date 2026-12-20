@@ -92,7 +92,7 @@ const rowView = (row: Row) => ({
 type LinkRow = { reimbursementId: string; expenseId: string; amount: number };
 
 /** Saved links touching these rows (staged ones are pending until their import is saved). */
-async function savedLinks(userId: string, ids: string[]): Promise<LinkRow[]> {
+export async function savedLinks(userId: string, ids: string[]): Promise<LinkRow[]> {
   if (!ids.length) return [];
   const links = await prisma.reimbursementLink.findMany({
     where: {
@@ -112,7 +112,7 @@ async function savedLinks(userId: string, ids: string[]): Promise<LinkRow[]> {
 }
 
 /** The other ends of the links, by id, for naming them in the lists. */
-async function linkedRows(userId: string, links: LinkRow[]) {
+export async function linkedRows(userId: string, links: LinkRow[]) {
   const ids = [...new Set(links.flatMap((link) => [link.reimbursementId, link.expenseId]))];
   const rows = ids.length
     ? await prisma.transaction.findMany({ where: { userId, id: { in: ids } }, select: { id: true, date: true, description: true, label: true } })
@@ -128,7 +128,7 @@ type ShareRow = { id: string; name: string | null; amount: unknown; note: string
  * names, the rest in order. `names` holds the repayments' description and
  * label (linkedRows).
  */
-function shareLinesOf(
+export function shareLinesOf(
   rows: Array<{ id: string; reimbursableShares: ShareRow[] }>,
   links: LinkRow[],
   names: Map<string, { description: string; label: string | null }>,

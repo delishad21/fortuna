@@ -85,6 +85,8 @@ export const decisionSchema = z
   .object({
     decision: z.enum(["approve", "reject"]),
     duplicateOverride: z.boolean().default(false),
+    /** The user's changes to a proposal that takes them (record_repayments: a choice per row). */
+    edits: z.object({ choices: z.array(z.unknown()).max(30) }).strict().optional(),
   })
   .strict();
 export const providerSchema = z.enum(["codex", "openrouter"]);
@@ -110,6 +112,15 @@ export type ResultBlock =
   | {
       type: "activity";
       steps: Array<{ name: string; ok: boolean }>;
+    }
+  | {
+      /** Repayments recorded from a screenshot (record_repayments), with Undo; undone once removed. */
+      type: "repayments";
+      batchId: string;
+      account: string;
+      entries: unknown[];
+      skipped: number;
+      undone?: boolean;
     }
   | {
       type: "memory";

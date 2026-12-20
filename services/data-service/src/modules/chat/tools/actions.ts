@@ -6,6 +6,7 @@ import { SettingsActions } from "./settings";
 import { ChatError } from "../contracts";
 import { DiscardAction, RestageAction } from "./draft-actions";
 import { tripActionHandler } from "./trip-actions";
+import { REPAYMENTS_KIND, RepaymentActions } from "./repayment-tools";
 export class ChatActions implements ActionHandler {
   constructor(private db: PrismaClient) {}
   private handler(input: unknown): ActionHandler {
@@ -14,6 +15,7 @@ export class ChatActions implements ActionHandler {
     if (kind === "commit_drafts") return new ImportActions(this.db);
     if (kind === "restage_draft") return new RestageAction(this.db);
     if (kind === "discard_draft") return new DiscardAction(this.db);
+    if (kind === REPAYMENTS_KIND) return new RepaymentActions(this.db);
     const trip = tripActionHandler(this.db, kind);
     if (trip) return trip;
     if (

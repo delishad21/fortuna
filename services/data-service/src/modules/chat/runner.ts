@@ -13,7 +13,7 @@ import { createToolRegistry } from "./tools/registry";
 import { json, stateHash } from "./tools/transactions";
 import { CHAT_LIMITS, ChatError, ToolResult } from "./contracts";
 /** Tool output the user sees in the saved reply; everything else is for the model only. */
-const USER_VISIBLE_BLOCKS = new Set(["link", "review", "component", "memory"]);
+const USER_VISIBLE_BLOCKS = new Set(["link", "review", "component", "memory", "repayments"]);
 /** Name each invalid field so the model can correct its own call. */
 export function invalidArguments(error: ZodError) {
   const issues = error.issues

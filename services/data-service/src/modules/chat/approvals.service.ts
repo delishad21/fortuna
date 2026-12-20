@@ -3,6 +3,10 @@ import { withTransactionClient } from "../../lib/database-context";
 
 /** Runs that hold proposals made through the agent API (finance-mcp), not by Fortuna's chat. */
 export const EXTERNAL_PROPOSAL_PROVIDER = "agent-api";
+/** Proposals whose card lets the user change them before confirming (decision edits). */
+const EDITABLE_KINDS = ["record_repayments"];
+/** Proposals that need no assistant reply once decided. */
+const NO_CONTINUATION_KINDS = ["record_repayments"];
 import { ChatContext, ChatError, CONVERSATION_BUSY } from "./contracts";
 import { ActionHandler, StaleAction, json } from "./tools/transactions";
 import { PROPOSAL_LIFETIME_MS, supersedeProposals } from "./pending";
@@ -134,6 +138,7 @@ export class ApprovalService {
     proposalId: string,
     decision: "approve" | "reject",
     duplicateOverride = false,
+    edits?: { choices: unknown[] },
   ) {
     const effects: Array<() => Promise<void>> = [];
     const result = await this.db.$transaction(
@@ -185,12 +190,16 @@ export class ApprovalService {
             });
             if (run.cancelRequested)
               throw new ChatError(409, "This conversation run was stopped");
+            if (edits && !EDITABLE_KINDS.includes(proposal.kind))
+              throw new ChatError(400, "This proposal can't be changed; ask for a new one");
             let outcome;
             try {
               outcome = await this.handler.execute(
                 tx,
                 userId,
-                proposal.arguments,
+                edits
+                  ? { ...(proposal.arguments as object), choices: edits.choices }
+                  : proposal.arguments,
                 proposal.stateHash,
                 duplicateOverride,
               );
@@ -222,8 +231,11 @@ export class ApprovalService {
                 targetId: proposalId,
                 beforeValue: json(proposal.preview),
                 afterValue: outcome,
+                ...(edits ? { metadata: json({ edits }) } : {}),
               },
             });
+            // Recorded repayments show as their card, with Undo, rather than as data.
+            const shown = (outcome as { repaymentsBlock?: unknown } | null)?.repaymentsBlock;
             await tx.chatMessage.create({
               data: {
                 userId,
@@ -234,7 +246,7 @@ export class ApprovalService {
                     type: "text",
                     text: `Changes applied: ${(proposal.preview as any)?.title || proposal.kind}.`,
                   },
-                  { type: "data", title: "Applied action", data: outcome },
+                  shown || { type: "data", title: "Applied action", data: outcome },
                 ]),
               },
             });
@@ -272,6 +284,8 @@ export class ApprovalService {
       if (!["applied", "rejected"].includes(proposal.status)) return;
       // Proposals another assistant made through the agent API have no Fortuna reply to continue.
       if (run.provider === EXTERNAL_PROPOSAL_PROVIDER) return;
+      // A confirmed repayment batch is done: its card says what was recorded.
+      if (NO_CONTINUATION_KINDS.includes(proposal.kind)) return;
       // The reply that picks up after the decision waits its turn behind anything already
       // queued in this conversation, like a message would, so it never races or gets lost.
       await queueContinuation(tx, run);

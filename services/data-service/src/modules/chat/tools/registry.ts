@@ -6,6 +6,7 @@ import {
   tripToolDefinitions,
 } from "./trip-tools";
 import { ReviewService } from "../reviews.service";
+import { executeRecordRepayments, recordRepaymentsDefinition } from "./repayment-tools";
 import { sanitizeToolResult } from "./sanitize";
 import { ChatActions } from "./actions";
 import { workflowDefinitions, executeWorkflowTool } from "./workflow-tools";
@@ -251,6 +252,7 @@ export function createToolRegistry(
   definitions.push(...ledgerDefinitions);
   definitions.push(...ruleDefinitions);
   definitions.push(...tripToolDefinitions);
+  definitions.push(recordRepaymentsDefinition);
   async function execute(
     context: ChatContext,
     name: string,
@@ -284,6 +286,13 @@ export function createToolRegistry(
           rows: page.rows,
         }),
       };
+    }
+    if (name === "record_repayments") {
+      const outcome = await executeRecordRepayments(db, context, input, (action) =>
+        approvals.proposeAction(context, action),
+      );
+      if (outcome.proposal) return proposalResult(outcome.proposal);
+      return { blocks: outcome.blocks!, model: outcome.model };
     }
     if (name in tripProposalKinds) {
       const proposal = await approvals.proposeAction(context, {

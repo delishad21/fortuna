@@ -23,6 +23,8 @@ import {
   setRemainder,
   unlinkRepayment,
 } from "./reimbursables.service";
+import { PaidBackSchema, RecordSchema, paidBack, recordRepayments, undoRepayments } from "./repayments.service";
+import { proposeFromAgent } from "../chat/external-proposals";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dates are YYYY-MM-DD");
 const ids = z.array(z.string().min(1)).min(1).max(500);
@@ -97,6 +99,12 @@ const MatchSchema = z
   })
   .strict();
 const IdSchema = z.object({ transactionId: z.string().min(1) }).strict();
+const RepaymentsSchema = RecordSchema.extend({
+  /** With doubts, also make the confirmation card in Fortuna (chat › Assistant proposals). */
+  propose: z.boolean().optional(),
+  idempotencyKey: z.string().min(1).max(120).optional(),
+  assistant: z.string().min(1).max(60).optional(),
+}).strict();
 const ResolveSchema = z.object({ ids, resolved: z.boolean().optional() }).strict();
 
 /**
@@ -190,6 +198,28 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   ));
   router.post("/remainder", write, handle(async (request) =>
     setRemainder(authenticatedUserId(request), RemainderSchema.parse(request.body), actor(request)),
+  ));
+  // Repayments no email reports (PayLah transfers in): recorded from a screenshot's rows, or "Paid back" on a share.
+  const record = requireAccountAuth(["transactions:write", "transactions:review"]);
+  router.post("/repayments", record, handle(async (request) => {
+    const { propose, idempotencyKey, assistant, ...input } = RepaymentsSchema.parse(request.body);
+    const userId = authenticatedUserId(request);
+    const result = await recordRepayments(userId, input, actor(request));
+    if (result.status === "applied")
+      return { ...result, undo: { route: "POST /api/agent/reimbursables/repayments/undo", batchId: result.batch.batchId } };
+    if (result.status !== "needs_confirmation" || !propose) return result;
+    const proposal = await proposeFromAgent(db, userId, {
+      action: { kind: "record_repayments", payments: input.payments, ...(input.account ? { account: input.account } : {}) },
+      idempotencyKey,
+      assistant,
+    });
+    return { ...result, proposal };
+  }));
+  router.post("/repayments/undo", record, handle(async (request) =>
+    undoRepayments(authenticatedUserId(request), z.object({ batchId: z.string().min(1).max(128) }).strict().parse(request.body).batchId, actor(request)),
+  ));
+  router.post("/paid-back", record, handle(async (request) =>
+    paidBack(authenticatedUserId(request), PaidBackSchema.parse(request.body), actor(request)),
   ));
   router.post("/unlink", write, handle(async (request) =>
     unlinkRepayment(authenticatedUserId(request), IdSchema.parse(request.body).transactionId, actor(request)),

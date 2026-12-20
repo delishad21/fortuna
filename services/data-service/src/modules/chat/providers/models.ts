@@ -11,7 +11,8 @@ export type CatalogModel = {
 };
 /** What a connection uses until the user picks something else. */
 export const DEFAULT_MODELS: Record<ProviderChoice, ModelChoice> = {
-  codex: { model: "gpt-6-luna", effort: "max" },
+  // GPT-6.2-Sol at low reasoning ("Sol Light"), the catalog's own default effort for it: fast, and reads images.
+  codex: { model: "gpt-6.2-sol", effort: "low" },
   openrouter: { model: "openai/gpt-6-luna-pro", effort: null },
 };
 export const modelChoiceSchema = z

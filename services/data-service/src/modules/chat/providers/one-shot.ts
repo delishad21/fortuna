@@ -8,7 +8,7 @@ import { restrictedThreadParams } from "./codex";
  * guess and the email reader's extraction. Runs in the chat worker.
  */
 
-export const ONE_SHOT_CODEX_MODEL = "gpt-6-luna";
+export const ONE_SHOT_CODEX_MODEL = "gpt-6.2-sol";
 
 export type OneShotUsage = { inputTokens: number | null; outputTokens: number | null };
 

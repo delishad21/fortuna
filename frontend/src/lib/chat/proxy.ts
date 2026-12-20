@@ -32,6 +32,7 @@ const routes: Array<[string, RegExp]> = [
   ["GET", /^connections\/(codex|openrouter)\/models$/],
   ["PUT", /^connections\/(codex|openrouter)\/model$/],
   ["POST", /^proposals\/[\w-]+\/(approve|reject|refresh)$/],
+  ["POST", /^repayments\/[\w-]+\/undo$/],
 ];
 export async function forwardChatRequest(
   request: Request,

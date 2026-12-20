@@ -66,13 +66,13 @@ test("the model setting saves only what the account's catalog offers, and new ru
         };
       return { connected: true, modelAvailable: true, needsReconnect: false };
     };
-    // Until a choice is saved, the default stays GPT-6 Luna with max reasoning.
+    // Until a choice is saved, the default is GPT-6.2-Sol with low reasoning.
     const [before] = await service.settings(user.id);
-    assert.deepEqual([before.model, before.effort], ["gpt-6-luna", "max"]);
+    assert.deepEqual([before.model, before.effort], ["gpt-6.2-sol", "low"]);
     await service.test(user.id, "codex");
     assert.deepEqual(controls.at(-1), {
       operation: "test",
-      input: { model: "gpt-6-luna", effort: "max" },
+      input: { model: "gpt-6.2-sol", effort: "low" },
     });
     await assert.rejects(
       service.setModel(user.id, "codex", { model: "gpt-6.2-sol", effort: "light" }),
@@ -90,13 +90,13 @@ test("the model setting saves only what the account's catalog offers, and new ru
       attachmentIds: [],
       idempotencyKey: "before",
     });
-    const [after] = await service.setModel(user.id, "codex", { model: "gpt-6.2-sol", effort: "low" });
-    assert.deepEqual([after.model, after.effort], ["gpt-6.2-sol", "low"]);
+    const [after] = await service.setModel(user.id, "codex", { model: "gpt-6-luna", effort: "max" });
+    assert.deepEqual([after.model, after.effort], ["gpt-6-luna", "max"]);
     await service.test(user.id, "codex");
-    assert.deepEqual(controls.at(-1)!.input, { model: "gpt-6.2-sol", effort: "low" });
+    assert.deepEqual(controls.at(-1)!.input, { model: "gpt-6-luna", effort: "max" });
     // The run that already started keeps its settings; the next one takes the new choice.
     const started = await db.chatRun.findUniqueOrThrow({ where: { id: (first as any).runId } });
-    assert.deepEqual([started.model, started.effort], ["gpt-6-luna", "max"]);
+    assert.deepEqual([started.model, started.effort], ["gpt-6.2-sol", "low"]);
     await db.chatRun.update({ where: { id: started.id }, data: { status: "completed" } });
     const second = await chat.submitMessage(user.id, conversation.id, {
       text: "after",
@@ -104,5 +104,5 @@ test("the model setting saves only what the account's catalog offers, and new ru
       idempotencyKey: "after",
     });
     const next = await db.chatRun.findUniqueOrThrow({ where: { id: (second as any).runId } });
-    assert.deepEqual([next.model, next.effort], ["gpt-6.2-sol", "low"]);
+    assert.deepEqual([next.model, next.effort], ["gpt-6-luna", "max"]);
   }));

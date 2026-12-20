@@ -10,6 +10,7 @@ import { CHAT_LIMITS } from "./contracts";
 import { StatementLibrary } from "../imports/statement-library";
 import { createToolRegistry } from "./tools/registry";
 import { cancelSchema, decisionSchema } from "./contracts";
+import { undoChatRepayments } from "./repayments-undo";
 import { ConnectionService } from "./connections.service";
 import { MailConnectionService } from "./mail/gmail";
 import { RunRepository } from "./run.repository";
@@ -481,7 +482,7 @@ export function createChatRouter(
     route(async (req, res) => {
       const decision = decisionSchema.parse({
         ...z
-          .object({ duplicateOverride: z.boolean().optional() })
+          .object({ duplicateOverride: z.boolean().optional(), edits: z.unknown().optional() })
           .strict()
           .parse(req.body),
         decision: req.params.decision,
@@ -492,7 +493,17 @@ export function createChatRouter(
           idSchema.parse(req.params.id),
           decision.decision,
           decision.duplicateOverride,
+          decision.edits,
         ),
+      );
+    }),
+  );
+  router.post(
+    "/repayments/:batchId/undo",
+    route(async (req, res) => {
+      z.object({}).strict().parse(req.body ?? {});
+      return res.json(
+        await undoChatRepayments(db, res.locals.userId, idSchema.parse(req.params.batchId)),
       );
     }),
   );

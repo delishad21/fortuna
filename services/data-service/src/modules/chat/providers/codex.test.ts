@@ -56,11 +56,11 @@ test("Codex refuses a missing model or reasoning effort rather than falling back
     () =>
       selectCodexModel([
         {
-          model: "gpt-6-luna",
+          model: "gpt-6.2-sol",
           supportedReasoningEfforts: [{ reasoningEffort: "high" }],
         },
       ]),
-    /max/,
+    /low/,
   );
   assert.throws(
     () =>
@@ -75,11 +75,11 @@ test("Codex refuses a missing model or reasoning effort rather than falling back
   assert.deepEqual(
     selectCodexModel([
       {
-        model: "gpt-6-luna",
-        supportedReasoningEfforts: [{ reasoningEffort: "max" }],
+        model: "gpt-6.2-sol",
+        supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "max" }],
       },
     ]),
-    { model: "gpt-6-luna", effort: "max" },
+    { model: "gpt-6.2-sol", effort: "low" },
   );
 });
 const catalog = [
@@ -195,8 +195,8 @@ test("cancelling during thread creation never starts a model turn or reuses that
         return {
           data: [
             {
-              model: "gpt-6-luna",
-              supportedReasoningEfforts: [{ reasoningEffort: "max" }],
+              model: "gpt-6.2-sol",
+              supportedReasoningEfforts: [{ reasoningEffort: "low" }],
             },
           ],
         };
@@ -242,8 +242,8 @@ test("two conversations of one user run side by side on one Codex process, each 
         return {
           data: [
             {
-              model: "gpt-6-luna",
-              supportedReasoningEfforts: [{ reasoningEffort: "max" }],
+              model: "gpt-6.2-sol",
+              supportedReasoningEfforts: [{ reasoningEffort: "low" }],
             },
           ],
         };
