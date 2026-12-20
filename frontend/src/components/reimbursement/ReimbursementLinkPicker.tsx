@@ -526,6 +526,8 @@ export function ReimbursementLinkPicker({
                               ? { id: category.id, name: category.name, color: category.color || "#9ca3af" }
                               : undefined,
                             notice: pending || undefined,
+                            // Still in To review: linkable, and linking leaves it there.
+                            reviewStatus: candidate.reviewStatus,
                           }}
                           accountColor={account?.color}
                           accountName={account ? accountDisplay(account) : undefined}

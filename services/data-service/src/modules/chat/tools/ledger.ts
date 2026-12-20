@@ -41,7 +41,7 @@ export const ledgerDefinitions: ToolDefinition[] = [
   {
     name: "get_reimbursement_candidates",
     description:
-      "For an incoming payment (a staged row by draftRowId, or a saved transaction by transactionId), list the expenses it could pay back, saved and staged (lookingFor 'expense', the default); or, for an expense, the reimbursements that could have paid it back (lookingFor 'reimbursement'). Closest dates first. Each candidate shows its amount, what is already linked, claims pending in other staged imports, and what is still available; fullyAllocated ones can't take more. Narrow with query (description or label text), amountEquals, dateFrom/dateTo. To link: when the payment is a staged row, use request_transaction_review with a suggestion linkage {type:'reimbursement', reimbursesAllocations:[...]}; when it is saved, use propose_transaction_edits. Visible only to you.",
+      "For an incoming payment (a staged row by draftRowId, or a saved transaction by transactionId), list the expenses it could pay back, saved and staged (lookingFor 'expense', the default); or, for an expense, the reimbursements that could have paid it back (lookingFor 'reimbursement'). Closest dates first. Each candidate shows its amount, what is already linked, claims pending in other staged imports, and what is still available; fullyAllocated ones can't take more. Saved entries still waiting in To review are listed too, with toReview: true; linking leaves them in To review. Narrow with query (description or label text), amountEquals, dateFrom/dateTo. To link: when the payment is a staged row, use request_transaction_review with a suggestion linkage {type:'reimbursement', reimbursesAllocations:[...]}; when it is saved, use propose_transaction_edits. Visible only to you.",
     inputSchema: obj({
       draftRowId: { ...str, description: "A staged row's id" },
       transactionId: { ...str, description: "A saved transaction's id" },
@@ -117,6 +117,7 @@ const candidateView = (c: Candidate) => ({
   ...(c.linkedToSubject ? { linkedToSubject: c.linkedToSubject } : {}),
   ...(c.pending.length ? { pending: c.pending } : {}),
   ...(c.fullyAllocated ? { fullyAllocated: true } : {}),
+  ...(c.reviewStatus === "to_review" ? { toReview: true } : {}),
 });
 
 export class LedgerTools {

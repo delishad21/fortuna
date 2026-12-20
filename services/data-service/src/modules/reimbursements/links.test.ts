@@ -12,7 +12,8 @@ import {
   stripLinkFields,
 } from "./links.core";
 import { replaceLinks, runInTransaction } from "./links.service";
-import { listCandidates } from "./links.queries";
+import { auditLinks, listCandidates } from "./links.queries";
+import { overview, setReimbursable } from "./reimbursables.service";
 import { TransactionService } from "../transactions/transactions.service";
 import { publicEntry } from "../transactions/assistant-entries.service";
 import { getEffectiveIn, getEffectiveOut } from "../analytics/analytics.utils";
@@ -497,5 +498,57 @@ test("logged reversal links, corrects and undoes without changing the original a
     assert.equal(Number(savedRefund.amountIn), 10);
     assert.equal(Number(savedCharge.amountOut), 10);
     assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 0);
+  })),
+);
+
+test("entries waiting in To review are link candidates both ways, and linking leaves them there", () =>
+  withChatDb((db) => withDatabase(db, async () => {
+    const { user, tx } = await seed(db);
+    const dinner = await tx({ description: "Dinner", amountOut: 60, reviewStatus: "to_review", date: new Date("2026-09-01") });
+    const taxi = await tx({ description: "Taxi", amountOut: 15, date: new Date("2026-09-02") });
+    const parent = await tx({ description: "Split parent", amountOut: 30, splitAt: new Date(), date: new Date("2026-09-02") });
+    const fromAlice = await tx({ description: "PAYNOW FROM ALICE", amountIn: 20, linkage: reimbursementLinkage, date: new Date("2026-09-03") });
+    const fromBob = await tx({ description: "PAYNOW FROM BOB", amountIn: 20, linkage: reimbursementLinkage, reviewStatus: "to_review", date: new Date("2026-09-04") });
+
+    // A waiting expense can be owed by several people, each with their own amount.
+    await setReimbursable(user.id, { ids: [dinner.id], shares: [{ name: "Alice", amount: 20 }, { name: "Bob", amount: 20 }] }, actor);
+
+    const statuses = (items: Array<{ transactionId?: string; reviewStatus: string | null }>) =>
+      new Map(items.map((item) => [item.transactionId, item.reviewStatus]));
+    // A repayment picks what it pays back: the waiting expense is listed and marked, split parents are not.
+    const expenses = await listCandidates({ userId: user.id, subject: { transactionId: fromAlice.id }, lookingFor: "expense" });
+    assert.deepEqual(statuses(expenses.saved.items), new Map([[dinner.id, "to_review"], [taxi.id, "reviewed"]]));
+    assert.equal(expenses.saved.total, 2);
+    assert.ok(!expenses.saved.items.some((item) => item.transactionId === parent.id));
+    // A waiting expense picks what paid it back: waiting and reviewed repayments both.
+    const repayments = await listCandidates({ userId: user.id, subject: { transactionId: dinner.id }, lookingFor: "reimbursement" });
+    assert.equal(repayments.subject.roleProblem, null);
+    assert.deepEqual(statuses(repayments.saved.items), new Map([[fromAlice.id, "reviewed"], [fromBob.id, "to_review"]]));
+    // A waiting repayment picks a waiting expense.
+    const fromWaiting = await listCandidates({ userId: user.id, subject: { transactionId: fromBob.id }, lookingFor: "expense" });
+    assert.equal(statuses(fromWaiting.saved.items).get(dinner.id), "to_review");
+
+    await runInTransaction((dbx) => replaceLinks(dbx, user.id, {
+      subject: { transactionId: fromAlice.id }, role: "reimbursement",
+      links: [{ other: { transactionId: dinner.id }, amount: 20 }],
+    }));
+    await runInTransaction((dbx) => replaceLinks(dbx, user.id, {
+      subject: { transactionId: dinner.id }, role: "expense",
+      links: [{ other: { transactionId: fromAlice.id }, amount: 20 }, { other: { transactionId: fromBob.id }, amount: 20 }],
+    }));
+    assert.equal(await db.reimbursementLink.count({ where: { userId: user.id } }), 2);
+    const after = await db.transaction.findMany({ where: { id: { in: [dinner.id, fromAlice.id, fromBob.id] } } });
+    assert.deepEqual(
+      new Map(after.map((row) => [row.id, row.reviewStatus])),
+      new Map([[dinner.id, "to_review"], [fromAlice.id, "reviewed"], [fromBob.id, "to_review"]]),
+    );
+    const linked = await listCandidates({ userId: user.id, subject: { transactionId: dinner.id }, lookingFor: "reimbursement" });
+    assert.equal(linked.subject.linkedAmount, 40);
+    assert.deepEqual((await auditLinks({ userId: user.id })).findings, []);
+
+    // The Reimbursements tab still leaves the waiting entries out.
+    const tab = await overview(user.id);
+    assert.ok(!tab.owed.some((item) => item.id === dinner.id));
+    assert.ok(!tab.unused.some((item) => item.id === fromBob.id));
   })),
 );

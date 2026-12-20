@@ -25,6 +25,8 @@ export type ReimbursementCandidate = {
   fullyAllocated: boolean;
   categoryId: string | null;
   accountIdentifier: string | null;
+  /** "to_review" while a saved entry waits in To review (it can still be linked); null for staged rows. */
+  reviewStatus?: string | null;
 };
 
 export type ReimbursementCandidates = {

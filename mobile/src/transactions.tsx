@@ -1918,6 +1918,8 @@ export function LinkPickerScreen({ navigation, route }: any) {
                     </Txt>
                   )}
                   {exact && <Pill label="Same amount" tone="green" />}
+                  {/* Still in To review: linkable, and linking leaves it there. */}
+                  {c.reviewStatus === "to_review" && <Pill label={REVIEW.toReview} tone="amber" />}
                 </View>
               </Pressable>
             );

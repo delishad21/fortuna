@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
-import { ANY_REVIEW, ledgerRowsSql } from "../../lib/ledger-scope";
+import { ANY_REVIEW, unsplitRowsSql } from "../../lib/ledger-scope";
 import {
   CLOSED_DRAFT_STATUSES,
   EPSILON,
@@ -55,7 +55,11 @@ export type Candidate = {
   fullyAllocated: boolean;
   categoryId: string | null;
   accountIdentifier: string | null;
+  /** A saved transaction's review status ("to_review" while it waits in To review); null for staged rows. */
+  reviewStatus: string | null;
 };
+
+type CandidateDetails = { categoryId: string | null; accountIdentifier: string | null; reviewStatus: string | null };
 
 const counterparts = (links: LinkRow[]) =>
   links.flatMap((link) => [reimbursementKeyOf(link), expenseKeyOf(link)]);
@@ -67,7 +71,7 @@ async function describeCandidates(
   role: Role,
   ends: EndInfo[],
   related: Set<string>,
-  extra: Map<string, { categoryId: string | null; accountIdentifier: string | null }>,
+  extra: Map<string, CandidateDetails>,
 ): Promise<Candidate[]> {
   if (!ends.length) return [];
   const links = await linksTouching(db as Db, userId, ends.map((end) => end.key));
@@ -111,6 +115,7 @@ async function describeCandidates(
       fullyAllocated: available <= EPSILON && linkedToSubject <= EPSILON,
       categoryId: details?.categoryId ?? null,
       accountIdentifier: details?.accountIdentifier ?? null,
+      reviewStatus: details?.reviewStatus ?? null,
     };
   });
 }
@@ -119,6 +124,10 @@ async function describeCandidates(
  * Transactions and staged rows the subject can link to. `lookingFor` is the
  * role the candidates play: "reimbursement" when an expense picks what paid it
  * back, "expense" when a reimbursement picks what it pays back.
+ *
+ * Entries waiting in To review are listed too (marked by reviewStatus): they
+ * are outside the ledger, but a repayment can be linked to them (and they to
+ * one) before they are reviewed. Linking leaves their review status as it is.
  */
 export async function listCandidates(input: {
   userId: string;
@@ -199,12 +208,12 @@ export async function listCandidates(input: {
   const [ids, totalRows] = await Promise.all([
     prisma.$queryRaw<Array<{ id: string }>>`
       SELECT t.id FROM transactions t
-      WHERE t.user_id = ${userId} AND ${ledgerRowsSql("t")} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}
+      WHERE t.user_id = ${userId} AND ${unsplitRowsSql("t")} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}
       ORDER BY ${afterFirst}, ABS(EXTRACT(EPOCH FROM (t.date - ${subjectDate}))), t.id
       LIMIT ${limit} OFFSET ${offset}`,
     prisma.$queryRaw<Array<{ count: bigint }>>`
       SELECT COUNT(*) AS count FROM transactions t
-      WHERE t.user_id = ${userId} AND ${ledgerRowsSql("t")} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}`,
+      WHERE t.user_id = ${userId} AND ${unsplitRowsSql("t")} AND ${roleFilter} ${searchFilter} ${narrowFilter} ${excludeSubject}`,
   ]);
   const savedKeys = [
     ...(offset === 0 && !narrowed ? linkedSavedIds : []),
@@ -213,12 +222,12 @@ export async function listCandidates(input: {
   const savedEndsMap = await loadEnds(db, userId, savedKeys);
   const savedDetails = await prisma.transaction.findMany({
     where: { userId, id: { in: savedKeys.map((key) => key.slice(2)) } },
-    select: { id: true, categoryId: true, accountIdentifier: true },
+    select: { id: true, categoryId: true, accountIdentifier: true, reviewStatus: true },
   });
-  const extra = new Map<string, { categoryId: string | null; accountIdentifier: string | null }>(
+  const extra = new Map<string, CandidateDetails>(
     savedDetails.map((row) => [
       transactionKey(row.id),
-      { categoryId: row.categoryId, accountIdentifier: row.accountIdentifier },
+      { categoryId: row.categoryId, accountIdentifier: row.accountIdentifier, reviewStatus: row.reviewStatus },
     ]),
   );
 
@@ -246,6 +255,7 @@ export async function listCandidates(input: {
       categoryId: typeof payload.categoryId === "string" ? payload.categoryId : null,
       accountIdentifier:
         typeof payload.accountIdentifier === "string" ? payload.accountIdentifier : null,
+      reviewStatus: null,
     });
   }
   const needle = search?.toLowerCase();

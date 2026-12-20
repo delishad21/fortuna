@@ -1234,7 +1234,7 @@ export function createFinanceMcpServer(identity: AccountIdentity) {
     "get_ledger_reimbursement_candidates",
     {
       title: "Get main-ledger reimbursement candidates",
-      description: "For a staged draft row or saved transaction, list what it can be linked to: lookingFor=expense when it is a reimbursement choosing what it pays back, lookingFor=reimbursement when it is an expense choosing what paid it back. Each candidate shows its amount, what is already linked, amounts pending in other staged imports, and what is still available; fullyAllocated candidates cannot take more. Links are proposed through row linkage and always require review.",
+      description: "For a staged draft row or saved transaction, list what it can be linked to: lookingFor=expense when it is a reimbursement choosing what it pays back, lookingFor=reimbursement when it is an expense choosing what paid it back. Each candidate shows its amount, what is already linked, amounts pending in other staged imports, and what is still available; fullyAllocated candidates cannot take more. Saved transactions still waiting in To review are listed too (reviewStatus 'to_review'); linking leaves them in To review. Links are proposed through row linkage and always require review.",
       inputSchema: z.object({
         draftRowId: z.string().optional(),
         transactionId: z.string().optional(),
