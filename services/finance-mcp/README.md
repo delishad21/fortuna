@@ -255,6 +255,60 @@ Scopes (Settings → API Tokens, web or phone):
   pass `resolved: false` to undo. Reads require transactions:review or
   analytics:read; writes require transactions:review. Routes: `/api/agent/reimbursables/*`.
 
+### Repayments PayLah doesn't email (`transactions:write`, `transactions:review`)
+
+PayLah sends no email when someone pays the user back, and DBS sends none when
+PayLah sweeps the extra into DBS Multiplier, so these repayments only reach
+Fortuna when the user records them: from a screenshot, or with Paid back.
+
+- `record_repayments` (`POST /api/agent/reimbursables/repayments`): pass every
+  incoming payment of a screenshot (PayLah's transaction history, or single
+  incoming transfers) in one call: `payments: [{ date, time?, sender, amount,
+  reference?, unreadable? }]`. `date` is `YYYY-MM-DD`; `MM-DD` or `20 Dec`
+  when the screenshot shows no year (the latest such day not after today).
+  A row you can't read goes in with `unreadable` saying why. `account`
+  defaults to the user's PayLah account.
+  Fortuna matches each payment to an open reimbursable share: the person the
+  sender names (any word of their name, as for linked repayments), at most
+  what they have left, dated on or before the payment, entries waiting in To
+  review included. It also checks the account for money in already logged
+  with the same amount within a day.
+  - Every row certain (one of the person's shares has exactly the payment
+    left, or only one share fits) and nothing looks logged already: recorded
+    at once. `status: "applied"`, with `batch` (each entry and the shares it
+    pays back) and `undo.batchId`.
+  - Anything else (several shares, an amount no single share fits, nobody
+    named, an unreadable row, a possible duplicate): nothing is saved.
+    `status: "needs_confirmation"` with `rows`, each with `status` (`certain`,
+    `choose`, `no_fit`, `no_match`, `duplicate`, `unreadable`), `reason`,
+    Fortuna's `choice` and the `candidates` (shares with `transactionId`,
+    `shareId`, `name`, `left`). Ask the user about the rows that need a look in
+    one message, then call again with the same `payments` and `choices` (one
+    per row: `{action:"link", links:[{transactionId, shareId, amount}]}`,
+    `{action:"record"}` for an unlinked Reimbursement, `{action:"skip"}`, or
+    `null` to keep the suggestion); choices are recorded as given. Or pass
+    `propose: true` to put one confirmation card for the batch in Fortuna
+    (chat › Assistant proposals) instead. `mode: "preview"` only plans.
+  - Each entry is a reviewed money-in entry on the account, category
+    Reimbursement, labelled "Reimbursement from <person>" so it counts against
+    that person's share, linked to the expense. It is unconfirmed
+    (`reconciled: false`) like an email entry, so a later PayLah statement
+    import matches it by amount, date and account instead of adding it again.
+  - Every batch is in the audit log (`record_repayments`, target
+    `repayment_batch`, and `record_repayment` per entry).
+- `undo_repayments` (`POST /api/agent/reimbursables/repayments/undo`,
+  `{ batchId }`): deletes the batch's entries and their links, so the shares
+  are owed again. Entries a statement has confirmed since are refused.
+- `record_paid_back` (`POST /api/agent/reimbursables/paid-back`,
+  `{ transactionId, shareId, amount, date?, account? }`): one person paid back
+  all or part of their share; today on PayLah unless told otherwise.
+  `GET /api/agent/reimbursables/paid-back/:transactionId` gives each share
+  with what is left, today and the default account (the apps' Paid back sheet).
+
+Fortuna's own chat does the same with its `record_repayments` tool: certain
+batches are recorded in one message with an Undo, and doubts open one
+confirmation card for the whole batch.
+
 ### HTTP endpoints
 
 The tools call the data service. The same routes are reachable through the

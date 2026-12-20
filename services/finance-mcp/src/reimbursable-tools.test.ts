@@ -35,3 +35,24 @@ describe("set_reimbursable", () => {
     assert.match(String(setReimbursableInput.shape.shares.description), /their sum/);
   });
 });
+
+describe("record_repayments", () => {
+  it("takes the screenshot's payments, unreadable rows and the user's choices per row", async () => {
+    process.env.FINANCE_API_TOKEN ||= "pfa_test.secret";
+    process.env.MCP_CLIENT_TOKEN ||= "client-test-token";
+    const { recordRepaymentsInput } = await import("./mcp.js");
+    const parsed = recordRepaymentsInput.parse({
+      payments: [
+        { date: "20 Dec", sender: "MING ANN", amount: 24.5, reference: "TF63" },
+        { date: null, sender: null, amount: null, unreadable: "Cut off" },
+      ],
+      choices: [{ action: "link", links: [{ transactionId: "t1", shareId: "s1", amount: 24.5 }] }, { action: "skip" }],
+    });
+    assert.equal(parsed.payments.length, 2);
+    assert.equal(parsed.choices?.[1]?.action, "skip");
+    assert.throws(() => recordRepaymentsInput.parse({ payments: [] }));
+    assert.throws(() => recordRepaymentsInput.parse({ payments: [{ date: "2026-12-20", sender: "A", amount: -1 }] }));
+    assert.throws(() => recordRepaymentsInput.parse({ payments: [{ date: "2026-12-20", sender: "A", amount: 5 }], choices: [{ action: "link", links: [] }] }));
+    assert.match(String(recordRepaymentsInput.shape.payments.description), /Every incoming payment/);
+  });
+});
