@@ -21,6 +21,7 @@ import {
   useKeyboardShown,
   useTheme,
   confirm,
+  toast,
 } from "../ui";
 import {
   useChatApi,
@@ -43,7 +44,11 @@ import {
   proposalState,
   waitingForUser,
   cancelReview,
+  REPAYMENTS_KIND,
+  type Proposal,
+  type RepaymentChoice,
 } from "./api";
+import { RepaymentsConfirm, RepaymentsRecorded } from "./RepaymentCards";
 import { appendFile } from "../upload";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ChatReviewCards } from "./ReviewCards";
@@ -123,6 +128,31 @@ export function ChatConversationScreen({ route, navigation }: any) {
         body: {},
       });
       await refresh();
+    });
+  }
+  /** A screenshot's repayments with doubts: confirmed on the card itself, with the user's matches. */
+  const repaymentsCard = (proposal?: Proposal) =>
+    !!proposal && proposal.kind === REPAYMENTS_KIND && proposalState(proposal).pending;
+  function confirmRepayments(proposalId: string, choices: RepaymentChoice[]) {
+    void action(async () => {
+      const result = await api<{ status: string }>(`/proposals/${proposalId}/approve`, {
+        method: "POST",
+        body: { edits: { choices } },
+      });
+      await refresh();
+      if (result.status === "applied") toast("Repayments recorded");
+      else if (result.status === "stale") setError("Your shares changed since. Ask Fortuna again; nothing was recorded.");
+      else if (result.status === "expired") setError("This card expired; nothing was recorded.");
+    });
+  }
+  function undoRepayments(batchId: string) {
+    void action(async () => {
+      const result = await api<{ removed: number; alreadyUndone: boolean }>(`/repayments/${batchId}/undo`, {
+        method: "POST",
+        body: {},
+      });
+      await refresh();
+      toast(result.alreadyUndone ? "Already undone" : `Removed ${result.removed} ${result.removed === 1 ? "entry" : "entries"}`);
     });
   }
   /** Scroll to the first approval card or review still waiting for the user. */
@@ -358,6 +388,8 @@ export function ChatConversationScreen({ route, navigation }: any) {
           {block.steps.map((s) => stepLabel(s.name)).join(" · ")}
         </Txt>
       );
+    if (block.type === "repayments")
+      return <RepaymentsRecorded key={index} block={block} busy={busy} onUndo={() => undoRepayments(block.batchId)} />;
     if (block.type === "memory")
       return (
         <View
@@ -425,6 +457,26 @@ export function ChatConversationScreen({ route, navigation }: any) {
         </View>
       );
     }
+    const found =
+      block.kind === "proposal"
+        ? conversation?.runs.flatMap((r) => r.proposals).find((p) => p.id === block.id)
+        : undefined;
+    if (found && repaymentsCard(found))
+      return (
+        <View
+          key={index}
+          onLayout={(e) => {
+            blockOffsets.current[block.id] = e.nativeEvent.layout.y;
+          }}
+        >
+          <RepaymentsConfirm
+            proposal={found}
+            busy={busy}
+            onConfirm={(choices) => confirmRepayments(found.id, choices)}
+            onReject={() => reject(found.id)}
+          />
+        </View>
+      );
     return (
       <View
         key={index}
@@ -632,7 +684,8 @@ export function ChatConversationScreen({ route, navigation }: any) {
                     (b) =>
                       b.type === "link" ||
                       b.type === "component" ||
-                      b.type === "memory",
+                      b.type === "memory" ||
+                      b.type === "repayments",
                   )
                   .map((block, index) => renderBlock(block, index))}
               </>
@@ -643,7 +696,15 @@ export function ChatConversationScreen({ route, navigation }: any) {
             {unlinked.length > 0 && (
               <View style={{ gap: 8 }}>
                 <Txt bold>Waiting for your approval</Txt>
-                {unlinked.map((p) => (
+                {unlinked.map((p) => repaymentsCard(p) ? (
+                  <RepaymentsConfirm
+                    key={p.id}
+                    proposal={p}
+                    busy={busy}
+                    onConfirm={(choices) => confirmRepayments(p.id, choices)}
+                    onReject={() => reject(p.id)}
+                  />
+                ) : (
                   <ActionCard
                     key={p.id}
                     kind={p.kind}

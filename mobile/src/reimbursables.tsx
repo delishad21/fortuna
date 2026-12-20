@@ -15,7 +15,9 @@ import {
   entryTitle, mergeConfirmText, proposalFromSuggestion, proposalSummary, reimbursementInput, renameDoneText, renameProblem, settlesSummary, suggestionPeople, withoutPerson, type MatchOrder, type OwedByName,
   type OwedByRename, type OwedGroup, type ReimbursableFlag, type ReimbursableShare, type ReimbursableSummary, type ReimbursementOverview, type RepaymentLink, type RepaymentMatch,
   type RepaymentProposal,
+  defaultPaidBackAccount, paidBackDone, paidBackProblem, type PaidBackOptions,
 } from "../../frontend/shared/reimbursables";
+import type { Account } from "../../frontend/shared/accountTypes";
 
 const EPS = 0.005;
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -449,8 +451,99 @@ export function RenameSheet({ person, onClose, onSaved }: {
   );
 }
 
+/**
+ * "Paid back" on a person's share: what they have left, today and PayLah
+ * filled in (each can be changed; a part is fine), and one tap records the
+ * incoming entry linked to their share. `person` picks the share on an
+ * expense owed by several; otherwise the one with something left.
+ */
+export function PaidBackSheet({ target, onClose, onSaved }: {
+  target: { transactionId: string; title: string; person?: string | null } | null;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const { call } = useApi();
+  const [options, setOptions] = useState<PaidBackOptions | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [shareId, setShareId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState("");
+  const [account, setAccount] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setOptions(null);
+    setError("");
+    if (!target) return;
+    let live = true;
+    void Promise.all([call<PaidBackOptions>("getPaidBackOptions", target.transactionId), call<Account[]>("getAccounts", { includeArchived: false })])
+      .then(([found, list]) => {
+        if (!live) return;
+        const open = found.shares.filter((share) => share.left > EPS);
+        const share = open.find((item) => target.person && owedByKey(item.name) === owedByKey(target.person)) ?? open[0];
+        setOptions(found);
+        setAccounts(list);
+        setShareId(share?.id ?? "");
+        setAmount(share ? share.left.toFixed(2) : "");
+        setDate(found.today);
+        setAccount(defaultPaidBackAccount(list, found.account?.accountId));
+      })
+      .catch((reason) => live && setError((reason as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [target?.transactionId, target?.person]);
+  if (!target) return null;
+  const open = options?.shares.filter((share) => share.left > EPS) ?? [];
+  const share = open.find((item) => item.id === shareId);
+  const problem = share ? paidBackProblem(amount, share.left) || (!account ? "Choose the account it came into" : "") : "";
+  const save = async () => {
+    if (!share) return;
+    setSaving(true);
+    try {
+      const value = parseAmount(amount) as number;
+      await call("recordPaidBack", { transactionId: target.transactionId, shareId: share.id, amount: value, date, account });
+      toast(paidBackDone(share.name, value, money));
+      onClose();
+      await onSaved();
+    } catch (reason) {
+      notice(reason);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Sheet visible title={share?.name ? `${REIMBURSEMENTS.paidBack} by ${share.name}` : REIMBURSEMENTS.paidBack} onClose={onClose}
+      footer={share ? <Button title={REIMBURSEMENTS.paidBack} loading={saving} disabled={!!problem} onPress={() => void save()} /> : undefined}>
+      <Txt muted numberOfLines={1}>{target.title}{share ? ` · ${money(share.left)} left of ${money(share.owed)}` : ""}</Txt>
+      {!options && !error && <Txt muted>Loading…</Txt>}
+      {!!error && <Txt style={{ color: "#F23030" }}>{error}</Txt>}
+      {options && !share && <Txt muted>Nothing is left to pay back on this.</Txt>}
+      {share && (
+        <View style={{ gap: 14 }}>
+          {open.length > 1 && (
+            <Segmented values={open.map((item) => item.id)} value={shareId}
+              labels={Object.fromEntries(open.map((item) => [item.id, item.name ?? REIMBURSEMENTS.unassigned]))}
+              onChange={(id) => {
+                setShareId(id);
+                const next = open.find((item) => item.id === id);
+                if (next) setAmount(next.left.toFixed(2));
+              }} />
+          )}
+          <Input label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" inputMode="decimal"
+            error={amount.trim() && problem && problem !== "Choose the account it came into" ? problem : undefined} />
+          <DateField label="Date" value={date} onChange={setDate} />
+          <Choice label="Into" value={account} onChange={setAccount}
+            options={accounts.filter((item) => !item.archived).map((item) => ({ label: item.name, value: item.id, color: item.color }))} />
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
 export function ReimbursableSection({ transaction, onChanged }: { transaction: any; onChanged: () => Promise<void> }) {
   const [visible, setVisible] = useState(false);
+  const [paying, setPaying] = useState(false);
   const flag = flagFromRow(transaction);
   return (
     <View style={{ gap: 8 }}>
@@ -463,9 +556,12 @@ export function ReimbursableSection({ transaction, onChanged }: { transaction: a
           </View>
         </View>
       )}
+      {flag && !flag.resolvedAt && <Button title={`${REIMBURSEMENTS.paidBack}…`} onPress={() => setPaying(true)} />}
       <Button title={flag ? "Edit reimbursable" : "Reimbursable…"} secondary onPress={() => setVisible(true)} />
       <ReimbursableSheet visible={visible} ids={[transaction.id]} current={flag} amountOut={Number(transaction.amountOut)}
         onClose={() => setVisible(false)} onSaved={onChanged} />
+      <PaidBackSheet target={paying ? { transactionId: transaction.id, title: entryTitle(transaction) } : null}
+        onClose={() => setPaying(false)} onSaved={onChanged} />
     </View>
   );
 }
@@ -724,6 +820,7 @@ export function ReimbursementsScreen({ navigation }: any) {
   const [editing, setEditing] = useState<OwedRow | null>(null);
   const [assigning, setAssigning] = useState<OwedRow[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [paying, setPaying] = useState<{ transactionId: string; title: string; person: string | null } | null>(null);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const overview = data.data;
   const groups = useMemo(() => groupOwed(overview?.owed ?? []), [overview?.owed]);
@@ -837,6 +934,10 @@ export function ReimbursementsScreen({ navigation }: any) {
               } else toggle(row.id);
             }}
             actions={(row) => [
+              {
+                label: `${REIMBURSEMENTS.paidBack}…`, icon: "cash-outline",
+                onPress: () => setPaying({ transactionId: row.id, title: entryTitle(row), person: row.share?.name ?? group.person }),
+              },
               { label: ENTRY_TYPE.reimbursedBy, icon: "link-outline", onPress: () => reimbursedBy(row) },
               // Several people: who owes what is changed with Edit….
               ...((row.shares?.length ?? 0) > 1 ? [] : [{ label: REIMBURSEMENTS.assign, icon: "person-add-outline", onPress: () => setAssigning([row]) }]),
@@ -899,6 +1000,7 @@ export function ReimbursementsScreen({ navigation }: any) {
         amountOut={editing?.amountOut} onClose={() => setEditing(null)} onSaved={data.reload} />
       <AssignSheet rows={assigning} onClose={() => setAssigning(null)}
         onSaved={async () => { stopSelecting(); await data.reload(); }} />
+      <PaidBackSheet target={paying} onClose={() => setPaying(null)} onSaved={data.reload} />
       <RenameSheet person={renaming} onClose={() => setRenaming(null)}
         onSaved={async () => { stopSelecting(); await data.reload(); }} />
     </Screen>

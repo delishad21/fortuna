@@ -1,6 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 import { RADIUS, Card, Txt, TransactionRow, useTheme } from "../ui";
+import { REPAYMENTS_KIND, ROW_STATUS, choiceKey, choiceOptions, paymentLine, type RepaymentsPreview } from "./api";
 import {
   Proposal,
   CategoryChip,
@@ -464,8 +465,26 @@ function DraftChange({ preview }: { preview: any }) {
 const TRIP_KINDS = ["create_trip", "trip_links", "trip_fundings", "trip_splits", "resolve_duplicate"];
 
 /** Readable body for any approval proposal; never raw JSON. */
+/** A screenshot's repayments: each payment, how sure the match is, and what Fortuna suggested. */
+function RepaymentRows({ preview }: { preview: RepaymentsPreview }) {
+  return (
+    <Card>
+      {(preview.rows || []).map((row) => {
+        const suggested = choiceOptions(row).find((option) => option.key === choiceKey(row.choice));
+        return (
+          <View key={row.index} style={{ gap: 2, paddingVertical: 4 }}>
+            <Txt bold size={14}>{paymentLine(row)} · {ROW_STATUS[row.status]}</Txt>
+            <Txt muted size={12}>{[suggested?.label, row.status !== "certain" ? row.reason : ""].filter(Boolean).join(" · ")}</Txt>
+          </View>
+        );
+      })}
+    </Card>
+  );
+}
+
 export function ProposalView({ proposal }: { proposal: Proposal }) {
   const preview = proposal.preview || {};
+  if (proposal.kind === REPAYMENTS_KIND) return <RepaymentRows preview={preview} />;
   if (proposal.kind === "edit_transactions" || preview.changes)
     return <TransactionEdits preview={preview} />;
   if (proposal.kind === "commit_drafts")

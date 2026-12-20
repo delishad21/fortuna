@@ -13,7 +13,7 @@ import {
   modelLabel,
 } from "./api";
 const DEFAULT_LABEL = {
-  codex: "gpt-6-luna · Max reasoning",
+  codex: "gpt-6.2-sol · Low reasoning",
   openrouter: "openai/gpt-6-luna-pro",
 };
 /** The model and effort a connected provider's next messages use, picked from its live list. */
