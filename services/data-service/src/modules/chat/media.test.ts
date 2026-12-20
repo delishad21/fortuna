@@ -238,7 +238,7 @@ test("Codex receives images as labelled image input items", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "fortuna-codex-media-"));
   await writeFile(
     path.join(home, "models_cache.json"),
-    JSON.stringify({ models: [{ slug: "gpt-6-luna" }] }),
+    JSON.stringify({ models: [{ slug: "gpt-6.2-sol" }] }),
   );
   const rpc = Object.assign(new EventEmitter(), {
     call: async (method: string, params: any) => {
@@ -247,8 +247,8 @@ test("Codex receives images as labelled image input items", async () => {
         return {
           data: [
             {
-              model: "gpt-6-luna",
-              supportedReasoningEfforts: [{ reasoningEffort: "max" }],
+              model: "gpt-6.2-sol",
+              supportedReasoningEfforts: [{ reasoningEffort: "low" }],
             },
           ],
         };

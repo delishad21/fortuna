@@ -380,6 +380,23 @@ export async function paidBack(userId: string, input: z.infer<typeof PaidBackSch
 }
 
 /**
+ * What the Paid back sheet needs for one expense: each person's share with
+ * what they owe, have repaid and have left, and the account it defaults to
+ * (PayLah; null when there is none, so the user picks one).
+ */
+export async function paidBackOptions(userId: string, transactionId: string) {
+  const row = await prisma.transaction.findFirst({
+    where: { ...ALL_ROWS, userId, id: transactionId },
+    include: { reimbursableShares: { orderBy: [{ position: "asc" }, { id: "asc" }] } },
+  });
+  if (!row) throw new EntryError(404, "Transaction not found");
+  const links = row.reimbursable ? await savedLinks(userId, [row.id]) : [];
+  const shares = row.reimbursable ? (shareLinesOf([row], links, await linkedRows(userId, links)).get(row.id) ?? []) : [];
+  const account = await repaymentAccount(userId).catch(() => null);
+  return { transactionId: row.id, resolved: !!row.reimbursementResolvedAt, today: await userToday(userId), account, shares };
+}
+
+/**
  * Undo: deletes the batch's entries, and their links with them, so the shares
  * are owed again. Entries a statement has confirmed since stay; say so.
  */

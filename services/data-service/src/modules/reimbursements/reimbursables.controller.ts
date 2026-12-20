@@ -23,7 +23,7 @@ import {
   setRemainder,
   unlinkRepayment,
 } from "./reimbursables.service";
-import { PaidBackSchema, RecordSchema, paidBack, recordRepayments, undoRepayments } from "./repayments.service";
+import { PaidBackSchema, RecordSchema, paidBack, paidBackOptions, recordRepayments, undoRepayments } from "./repayments.service";
 import { proposeFromAgent } from "../chat/external-proposals";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dates are YYYY-MM-DD");
@@ -217,6 +217,9 @@ export function createReimbursablesRouter(db: PrismaClient = prisma) {
   }));
   router.post("/repayments/undo", record, handle(async (request) =>
     undoRepayments(authenticatedUserId(request), z.object({ batchId: z.string().min(1).max(128) }).strict().parse(request.body).batchId, actor(request)),
+  ));
+  router.get("/paid-back/:transactionId", read, handle(async (request) =>
+    paidBackOptions(authenticatedUserId(request), z.string().min(1).max(128).parse(request.params.transactionId)),
   ));
   router.post("/paid-back", record, handle(async (request) =>
     paidBack(authenticatedUserId(request), PaidBackSchema.parse(request.body), actor(request)),
