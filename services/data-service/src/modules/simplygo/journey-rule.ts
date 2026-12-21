@@ -10,6 +10,11 @@ import prisma from "../../lib/prisma";
  * ordinary rule, so the Rules page shows it and it can be edited or switched
  * off there; journeys come in through AssistantEntries.upsert, which applies
  * the rules, and a rule never overwrites a label or category already set.
+ * It yields to the user's instructions: when a scoped one covers a journey,
+ * its label and category are only a fallback and the journey stays flagged
+ * instruction_pending (entry-decision.ts) until the instruction pass after the
+ * sync (instruction-pass.ts), the assistant or the user decides whose ride it
+ * was.
  *
  * The connection remembers the rule it made (journeyRuleId): it's made once
  * and never rewritten, so an edit stays, and one the user deleted isn't made
@@ -57,7 +62,7 @@ export async function syncJourneyRule(userId: string, db: Db = prisma) {
       setCategoryName: JOURNEY_RULE.category,
       sortOrder: JOURNEY_RULE.sortOrder,
       origin: "user",
-      reason: "SimplyGo journeys: each journey is its own entry, labelled MRT/Bus as Transportation. Add whose ride it was by hand; a label already set is kept.",
+      reason: "SimplyGo journeys: each journey is its own entry, labelled MRT/Bus as Transportation. A classification instruction covering a journey decides whose ride it was; a label already set is kept.",
       acknowledgedAt: new Date(),
     },
     select: { id: true },

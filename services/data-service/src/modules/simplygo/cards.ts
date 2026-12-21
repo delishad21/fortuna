@@ -84,7 +84,8 @@ export async function linkCard(userId: string, id: string, raw: unknown, deps: D
     data = { accountId: null, cardId: null, linkedAt: null };
   }
   await db.simplyGoCard.update({ where: { id: sgCard.id }, data });
-  const written = await writeJourneys(userId, now, db);
+  // The instruction pass doesn't hold up the answer.
+  const written = await writeJourneys(userId, now, db, { request: deps.classify, background: true });
   await syncBusMrtRules(userId, db);
   return { written, status: await simplygoStatus(userId, deps) };
 }

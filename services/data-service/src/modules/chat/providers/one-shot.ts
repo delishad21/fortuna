@@ -5,7 +5,9 @@ import { restrictedThreadParams } from "./codex";
  * One small, tool-less model call through the user's own chat connection,
  * apart from the chat itself: its own instructions, no tools, no history, the
  * lowest reasoning effort on offer, and a timeout. Used by the merchant-logo
- * guess and the email reader's extraction. Runs in the chat worker.
+ * guess and the email reader's extraction; the classification pass after a
+ * SimplyGo sync passes the connection's own model and effort instead. Runs in
+ * the chat worker.
  */
 
 export const ONE_SHOT_CODEX_MODEL = "gpt-6.2-sol";
@@ -29,7 +31,10 @@ export async function codexOneShot(
   instructions: string,
   input: string,
   timeoutMs: number,
+  /** The model and effort to use; left out, ONE_SHOT_CODEX_MODEL at its lowest effort. */
+  choice?: { model: string; effort: string | null },
 ): Promise<{ text: string; usage: OneShotUsage }> {
+  const model = choice?.model ?? ONE_SHOT_CODEX_MODEL;
   const session = await runtime.getClient(userId);
   runtime.acquire(session);
   let threadId = "";
@@ -38,11 +43,12 @@ export async function codexOneShot(
   const usage: OneShotUsage = { inputTokens: null, outputTokens: null };
   const listeners: Array<() => void> = [];
   try {
-    codexEffort ??= lowestEffort(session.rpc).catch(() => {
-      codexEffort = null;
-      return undefined;
-    });
-    const effort = await codexEffort;
+    if (!choice)
+      codexEffort ??= lowestEffort(session.rpc).catch(() => {
+        codexEffort = null;
+        return undefined;
+      });
+    const effort = choice ? (choice.effort ?? undefined) : await codexEffort;
     const text = await new Promise<string>((resolve, reject) => {
       let reply = "";
       const timer = setTimeout(() => reject(new Error("The model call timed out")), timeoutMs);
@@ -70,13 +76,13 @@ export async function codexOneShot(
       });
       void (async () => {
         const started = await session.rpc.call("thread/start", {
-          ...restrictedThreadParams([], await lockCodexCatalog(session.home, ONE_SHOT_CODEX_MODEL), ONE_SHOT_CODEX_MODEL),
+          ...restrictedThreadParams([], await lockCodexCatalog(session.home, model), model),
           baseInstructions: instructions,
         });
         threadId = started.thread.id;
         const turn = await session.rpc.call("turn/start", {
           threadId,
-          model: ONE_SHOT_CODEX_MODEL,
+          model,
           ...(effort ? { effort } : {}),
           environments: [],
           runtimeWorkspaceRoots: [],
@@ -101,7 +107,7 @@ export async function openRouterOneShot(
   model: string,
   instructions: string,
   input: string,
-  options: { timeoutMs: number; maxTokens: number },
+  options: { timeoutMs: number; maxTokens: number; effort?: string | null },
   request: typeof fetch = fetch,
 ): Promise<{ text: string; usage: OneShotUsage & { costUsd: number | null } }> {
   const response = await request("https://openrouter.ai/api/v1/chat/completions", {
@@ -118,7 +124,7 @@ export async function openRouterOneShot(
         { role: "user", content: input },
       ],
       max_tokens: options.maxTokens,
-      reasoning: { effort: "low" },
+      reasoning: { effort: options.effort || "low" },
       response_format: { type: "json_object" },
       usage: { include: true },
     }),

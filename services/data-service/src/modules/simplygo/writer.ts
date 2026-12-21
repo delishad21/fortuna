@@ -25,6 +25,7 @@ import {
 import { last4Of, type Card, type HistoryTopUp } from "./protocol";
 import { DAY, KEEP_DAYS } from "./schedule";
 import { syncJourneyRule } from "./journey-rule";
+import { classifyJourneys, relabelCandidates, type PassCall } from "./instruction-pass";
 
 /**
  * Journeys into the ledger. Every run groups the legs kept (60 days) afresh,
@@ -46,6 +47,10 @@ import { syncJourneyRule } from "./journey-rule";
  * in an entry with more, or in two, are left alone: never a second entry for a
  * leg one already has (14 Dec's $0.09 bus leg, fortu-c7e7). A card that isn't
  * linked yet waits; its legs are kept, so linking it later writes them.
+ *
+ * The journeys a run adds are then decided by the user's classification
+ * instructions, when a scoped one covers them: one model call per run
+ * (instruction-pass.ts).
  */
 
 export const SIMPLYGO_ACTOR: EntryActor = { actorType: "simplygo" };
@@ -63,7 +68,12 @@ export type WriteCounts = {
   /** Journeys left unwritten as their legs are already in other entries. */
   skipped: number;
   topUps: number;
+  /** New journeys the instruction pass decided. */
+  classified: number;
 };
+
+/** The instruction pass after the write: the model call (tests pass their own), and whether the write waits for it. */
+export type PassOptions = { request?: PassCall; background?: boolean };
 
 type Db = PrismaClient;
 
@@ -187,10 +197,11 @@ async function remember(db: Db, userId: string, firstLegKey: string, data: { ext
 }
 
 /** Writes what changed. Never throws for one journey: a refusal is kept and the rest go on. */
-export async function writeJourneys(userId: string, now: Date, db: Db = prisma): Promise<WriteCounts> {
+export async function writeJourneys(userId: string, now: Date, db: Db = prisma, passOptions: PassOptions = {}): Promise<WriteCounts> {
   // The MRT/Bus rule is there before the journeys are classified (upsert applies the rules).
   await syncJourneyRule(userId, db);
-  const counts: WriteCounts = { journeys: 0, written: 0, unchanged: 0, adopted: 0, kept: 0, asked: 0, removed: 0, waiting: 0, refused: 0, skipped: 0, topUps: 0 };
+  const counts: WriteCounts = { journeys: 0, written: 0, unchanged: 0, adopted: 0, kept: 0, asked: 0, removed: 0, waiting: 0, refused: 0, skipped: 0, topUps: 0, classified: 0 };
+  const created: string[] = [];
   const cutoff = dayOf(now.getTime() - KEEP_DAYS * DAY);
   const [cards, rows, sent] = await Promise.all([
     db.simplyGoCard.findMany({ where: { userId } }),
@@ -271,6 +282,7 @@ export async function writeJourneys(userId: string, now: Date, db: Db = prisma):
       continue;
     }
     await remember(db, userId, first.key, { ...remembered, transactionId: written.transactionId, status: written.status });
+    if (written.status === "created" && written.transactionId) created.push(written.transactionId);
     if (chosen.adopted) counts.adopted++;
     counts.written++;
     if (written.kept) counts.kept++;
@@ -281,7 +293,29 @@ export async function writeJourneys(userId: string, now: Date, db: Db = prisma):
   counts.topUps = await writeTopUps(db, userId, rows, cardOf, sentOf, now);
   // Past the 60 days (and a margin), what was written is forgotten.
   await db.simplyGoEntry.deleteMany({ where: { userId, day: { lt: dayOf(now.getTime() - (KEEP_DAYS + 10) * DAY) } } });
+  if (passOptions.background) void instructionPass(db, userId, created, passOptions.request);
+  else counts.classified = await instructionPass(db, userId, created, passOptions.request);
   return counts;
+}
+
+/**
+ * The new journeys through the instruction pass, once per run; never throws.
+ * The first pass also takes the journeys the backfill labelled plain MRT/Bus
+ * (relabelCandidates), and journeysRelabelledAt remembers it ran (a failed
+ * model call leaves it for the next run).
+ */
+async function instructionPass(db: Db, userId: string, created: string[], request?: PassCall) {
+  try {
+    const connection = await db.simplyGoConnection.findUnique({ where: { userId }, select: { journeysRelabelledAt: true } });
+    const relabel = connection && !connection.journeysRelabelledAt ? await relabelCandidates(userId, db) : [];
+    const result = await classifyJourneys(userId, [...created, ...relabel], { db, request, relabel: new Set(relabel) });
+    if (connection && !connection.journeysRelabelledAt && result.status !== "failed")
+      await db.simplyGoConnection.update({ where: { userId }, data: { journeysRelabelledAt: new Date() } });
+    return result.status === "ok" ? result.decided : 0;
+  } catch (error) {
+    console.warn("SimplyGo instruction pass failed:", (error as Error)?.message?.slice(0, 200));
+    return 0;
+  }
 }
 
 /**

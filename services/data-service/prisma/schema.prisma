@@ -1636,6 +1636,8 @@ model SimplyGoConnection {
   busMrtInternal Boolean   @default(false) @map("bus_mrt_internal")
   /// The import rule the add-on made to label journeys MRT/Bus (journey-rule.ts); kept while the add-on is on, even after the user deletes the rule.
   journeyRuleId  String?   @map("journey_rule_id")
+  /// When the one-off instruction pass over the journeys the backfill labelled plain MRT/Bus ran (instruction-pass.ts).
+  journeysRelabelledAt DateTime? @map("journeys_relabelled_at")
   enabledAt     DateTime? @map("enabled_at")
   leaseUntil     DateTime? @map("lease_until")
   createdAt      DateTime  @default(now()) @map("created_at")

@@ -87,6 +87,7 @@ export function sgRunText(run: SimplyGoStatus["lastRun"]) {
   if (n("written")) parts.push(`${n("written")} written`);
   if (n("adopted")) parts.push(`${n("adopted")} matched to twee's`);
   if (n("kept")) parts.push(`${n("kept")} kept as you reviewed them`);
+  if (n("classified")) parts.push(`${n("classified")} decided by your instructions`);
   if (n("waiting")) parts.push(`${n("waiting")} waiting for a card`);
   if (n("topUps")) parts.push(`${n("topUps")} top-ups`);
   return parts.join(", ");

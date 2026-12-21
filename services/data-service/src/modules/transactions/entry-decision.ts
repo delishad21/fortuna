@@ -19,6 +19,12 @@ import type { AssistantDecision, ClassificationDecision, EntryQuestion } from ".
  * found is kept as a suggestion and the entry is flagged instruction_pending,
  * so the assistant (or the user) decides it with the instruction.
  *
+ * Nor does a default rule that yields to them (the SimplyGo add-on's "journeys
+ * are MRT/Bus", simplygo/journey-rule.ts): when a scoped instruction covers
+ * the entry, the rule's category and label are a fallback and the entry is
+ * flagged instruction_pending until a decision follows the instruction; then
+ * that decision's label (and category, when it names one) are kept.
+ *
  * When the assistant's decision contradicts a rule's result, the rule's result
  * is kept and a question is added. A rule whose amount range the entry falls
  * outside doesn't apply; a question asks whether it should.
@@ -39,6 +45,8 @@ export type RuleResult = {
   categoryName?: string;
   label?: string;
   internal: boolean;
+  /** A default rule a scoped instruction outranks (the SimplyGo journey rule). */
+  yieldsToInstructions?: boolean;
 };
 
 export type RuleAmountMiss = {
@@ -194,6 +202,53 @@ export function decideEntry(
       decision: {
         decidedBy: "structural",
         structural: { kind: structural.kind, counterpartId: structural.counterpartId, reason: structural.reason },
+        ...base,
+      },
+      questions,
+    };
+  }
+
+  // (b) A default rule a scoped instruction covering the entry outranks: a fallback until a decision follows the instruction.
+  if (rule?.yieldsToInstructions && !rule.internal && rule.categoryId && steps.instructions?.scoped.length) {
+    const ruleCategory = { id: rule.categoryId, name: rule.categoryName ?? "the rule's category" };
+    if (followed.length) {
+      const category = assistantCategory ?? ruleCategory;
+      const label = sent?.label || facts.label || rule.label || null;
+      const fromRule = !!rule.label && label === rule.label && !sent?.label;
+      return {
+        categoryId: category.id,
+        linkage:
+          category.id === reserved.internal.id
+            ? { type: "internal", autoDetected: false, detectionReason: "Set by the assistant" }
+            : category.id === reserved.reimbursement.id
+              ? { type: "reimbursement", autoDetected: false }
+              : null,
+        label,
+        merchant,
+        transactionType,
+        decision: {
+          decidedBy: "instruction",
+          ...byInstruction,
+          ruleId: rule.ruleId,
+          ruleName: rule.ruleName,
+          ...(fromRule ? { labelFromRule: true } : {}),
+          ...base,
+        },
+        questions,
+      };
+    }
+    return {
+      categoryId: ruleCategory.id,
+      linkage: null,
+      label: rule.label || assistantLabel,
+      merchant,
+      transactionType,
+      decision: {
+        decidedBy: "rule",
+        ruleId: rule.ruleId,
+        ruleName: rule.ruleName,
+        ...(rule.label ? { labelFromRule: true } : {}),
+        ...flagged,
         ...base,
       },
       questions,

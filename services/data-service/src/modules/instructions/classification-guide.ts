@@ -18,7 +18,7 @@ const tools = {
       "find_similar_entries for daily entries, with the merchant, amount and card (find_similar_transactions while working on a staged import): recent reviewed entries for the same merchant on the same card come first and are the strongest evidence. Send what you decided as create_transaction's decision (category, transactionType, label, merchant, reason, confidence, precedentIds, and instructionIds: the instructions you followed).",
     learned: "list_classification_patterns",
     pending:
-      "Entries Fortuna's code wrote without a decision (SimplyGo journeys, for one) that a scoped instruction covers come with reason instruction_pending (list_review_queue with reasons instruction_pending): decide each with the instruction and send it with update_transaction's decision, naming it in instructionIds, or ask when the instruction leaves it open.",
+      "Entries Fortuna's code wrote without a decision (SimplyGo journeys, for one) that a scoped instruction covers come with reason instruction_pending (list_review_queue with reasons instruction_pending): decide each with the instruction and send it with update_transaction's decision, naming it in instructionIds, or ask when the instruction leaves it open. After each sync Fortuna asks the user's chat model once to decide new SimplyGo journeys by the instructions covering them; those come decidedBy instruction and wait for review, so what's left flagged is what it left open or couldn't reach the model for.",
     ask:
       "Send questions with the entry (create_transaction's questions: field, prompt, options), naming the choices (e.g. 'Madeline's or yours?'); they can be answered through answer_question; Fortuna's To review screen offers direct editing instead. Only correct or mark the entry reviewed when the user has agreed.",
     createRule:
@@ -36,7 +36,7 @@ const tools = {
       "find_similar_transactions, with every merchant in one call: past labels and categories for the same merchant, on the same account, are the strongest evidence.",
     learned: "the learned patterns Fortuna applies by itself when staging",
     pending:
-      "An entry flagged instruction_pending (a scoped instruction covers it, but a learned pattern, history or nothing decided) is decided with that instruction: propose the category and label it gives.",
+      "An entry flagged instruction_pending (a scoped instruction covers it, but a learned pattern, history, the default SimplyGo journey rule or nothing decided) is decided with that instruction: propose the category and label it gives. New SimplyGo journeys are first decided by Fortuna right after each sync, so these are the ones it left open.",
     ask:
       "Pre-fill the row in request_transaction_review with a confidence below 0.7 and a reason that names the choices (e.g. 'Madeline's or yours?'), or ask in your reply; never save a guess.",
     createRule:
@@ -63,7 +63,7 @@ export function classificationGuide(audience: ClassificationGuideAudience = "mcp
       },
       {
         step: "rules",
-        what: "Then the user's import rules, by account or card whatever the source (a statement row and an alert email for the same card come out the same). A rule that decided stands: when your decision disagrees, the rule's result is kept and the entry gets a question for the user; when the rule is wrong, correct the entry so the correction is recorded, and say which rule chose. A rule whose amount range the entry is outside doesn't apply and asks instead.",
+        what: "Then the user's import rules, by account or card whatever the source (a statement row and an alert email for the same card come out the same). A rule that decided stands: when your decision disagrees, the rule's result is kept and the entry gets a question for the user; when the rule is wrong, correct the entry so the correction is recorded, and say which rule chose. A rule whose amount range the entry is outside doesn't apply and asks instead. One default rule yields to the user's instructions: the SimplyGo add-on's 'SimplyGo journeys are MRT/Bus'. When a scoped instruction covers a journey, its label and category are only a fallback and the journey is flagged instruction_pending until a decision follows the instruction.",
       },
       {
         step: "judgement",

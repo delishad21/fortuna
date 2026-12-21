@@ -35,6 +35,7 @@ import {
   type PauseReason,
 } from "./schedule";
 import { writeJourneys, type WriteCounts } from "./writer";
+import type { PassCall } from "./instruction-pass";
 import { BUS_MRT_REASON_PREFIX, syncBusMrtRules } from "./bus-mrt";
 import { syncJourneyRule } from "./journey-rule";
 import { ANY_REVIEW } from "../../lib/ledger-scope";
@@ -56,7 +57,8 @@ import { ANY_REVIEW } from "../../lib/ledger-scope";
  * everyone.
  */
 
-export type Deps = { db?: PrismaClient; fetch?: Fetch; now?: Date; random?: () => number };
+/** classify: the instruction pass's model call (instruction-pass.ts); tests pass their own. */
+export type Deps = { db?: PrismaClient; fetch?: Fetch; now?: Date; random?: () => number; classify?: PassCall };
 
 export class SimplyGoServiceError extends Error {
   constructor(
@@ -540,7 +542,7 @@ export async function runUser(userId: string, deps: Deps = {}): Promise<RunResul
     const kept = await keepLegs(db, userId, read, days);
     counts.legs = kept.legs;
     counts.topUps = kept.topUps;
-    const written = await writeJourneys(userId, now, db);
+    const written = await writeJourneys(userId, now, db, { request: deps.classify });
     Object.assign(counts, written);
     await db.simplyGoLeg.deleteMany({ where: { userId, day: { lt: dayOf(now.getTime() - KEEP_DAYS * DAY) } } });
     await db.simplyGoConnection.update({

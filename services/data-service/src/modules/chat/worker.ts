@@ -4,7 +4,7 @@ import prisma from "../../lib/prisma";
 import { CodexRuntime } from "./providers/codex-runtime";
 import { CodexProvider } from "./providers/codex";
 import { OpenRouterProvider } from "./providers/openrouter";
-import { modelChoiceSchema } from "./providers/models";
+import { modelChoice, modelChoiceSchema } from "./providers/models";
 import { ConnectionService } from "./connections.service";
 import { RunRepository } from "./run.repository";
 import { executeRun } from "./runner";
@@ -15,6 +15,8 @@ import {
 } from "../merchant-logos/domain-guess.worker";
 import { validExtractRequest } from "../email-ingest/extract-ai";
 import { extractWithCodex, extractWithOpenRouter } from "../email-ingest/extract-ai.worker";
+import { validPassRequest } from "../simplygo/instruction-pass.core";
+import { passWithCodex, passWithOpenRouter } from "../simplygo/instruction-pass.worker";
 const runtime = new CodexRuntime(),
   codex = new CodexProvider(runtime),
   connections = new ConnectionService(prisma),
@@ -22,8 +24,9 @@ const runtime = new CodexRuntime(),
 const stop = new AbortController();
 const app = express();
 const smallJson = express.json({ limit: "16kb" });
-// An email to extract carries its body text; it has its own, larger limit below.
-app.use((req, res, next) => (req.path === "/email-extract" ? next() : smallJson(req, res, next)));
+// An email to extract and a day's journeys to classify have their own, larger limits below.
+const ownLimit = new Set(["/email-extract", "/journey-classify"]);
+app.use((req, res, next) => (ownLimit.has(req.path) ? next() : smallJson(req, res, next)));
 let lastHeartbeat = 0;
 app.get("/health", (_req, res) =>
   res
@@ -141,6 +144,43 @@ app.post("/email-extract", express.json({ limit: "64kb" }), async (req, res) => 
     );
   } catch {
     return res.status(503).json({ error: "Email extraction is unavailable" });
+  }
+});
+// The instruction pass after a SimplyGo sync: new journeys decided by the
+// user's classification instructions, through their own chat connection at
+// its chosen model and effort (see simplygo/instruction-pass.ts).
+app.post("/journey-classify", express.json({ limit: "128kb" }), async (req, res) => {
+  const expected = Buffer.from(process.env.INTERNAL_SERVICE_TOKEN || ""),
+    actual = Buffer.from(req.header("x-internal-service-token") || "");
+  const userId = req.header("x-authenticated-user-id");
+  if (
+    !expected.length ||
+    expected.length !== actual.length ||
+    !timingSafeEqual(expected, actual) ||
+    !userId
+  )
+    return res.status(401).json({ error: "Authentication required" });
+  const input = validPassRequest(req.body);
+  if (!input) return res.status(400).json({ error: "Invalid journeys" });
+  try {
+    const connection = await prisma.chatConnection.findFirst({
+      where: { userId, selected: true },
+      select: { provider: true, model: true, effort: true },
+    });
+    if (!connection)
+      return res.status(409).json({ error: "No chat connection" });
+    const provider = connection.provider === "codex" ? "codex" : "openrouter";
+    const choice = modelChoice(provider, connection);
+    return res.json(
+      provider === "codex"
+        ? await passWithCodex(runtime, userId, choice, input)
+        : await passWithOpenRouter(await connections.keyForUser(userId), choice, input),
+    );
+  } catch (error) {
+    // The model not on the account, the catalog or connection unavailable, a timeout: no journey data in it.
+    const reason = (error instanceof Error ? error.message : "failed").slice(0, 200);
+    console.error("Journey classification failed:", reason);
+    return res.status(503).json({ error: "Journey classification is unavailable", reason });
   }
 });
 const server = app.listen(Number(process.env.CHAT_WORKER_PORT || 4003));

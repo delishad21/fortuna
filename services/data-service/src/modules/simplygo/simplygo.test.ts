@@ -35,6 +35,8 @@ import { withUserEdits } from "../transactions/resend-guard";
 import { sweepSimplyGo } from "./job";
 import { ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS, REFRESH_MS } from "./schedule";
 import { simplygoRouter } from "./simplygo.controller";
+import type { PassCall } from "./instruction-pass";
+import type { PassRequest } from "./instruction-pass.core";
 
 /**
  * The add-on against a disposable database and a fake SimplyGo (no request
@@ -440,6 +442,99 @@ test("two riders with identical legs on one card are still two journeys, when on
       const both = await linkWith(db, fresh.user.id, fresh.uobCard.id, day([journey, journey]));
       assert.equal(both.written, 2);
       assert.equal(await db.transaction.count({ where: { userId: fresh.user.id } }), 2);
+    }),
+  ));
+
+test("after a sync, the new journeys a scoped instruction covers are decided by it in one model call; a failed call leaves them flagged", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, uob, uobCard } = await setup(db, "sg-pass");
+      const transport = await db.category.create({ data: { userId: user.id, name: "Transportation" } });
+      const instruction = await db.classificationInstruction.create({
+        data: {
+          userId: user.id,
+          text: "Exact duplicate journeys mean both rode, one each. Labels “MRT/Bus (Madeline)” and “MRT/Bus (Johan)”; Madeline's are reimbursable in full with the note “Madeline”.",
+          scopeType: "account",
+          accountId: uob.id,
+          kind: "lasting",
+          author: "user",
+        },
+      });
+      const journey = { type: "Journey", trips: [MORNING_TRAIN, morningBus()] };
+      const evening = { type: "Journey", trips: [trip("Bus", "Opp Blk 1", "Redhill Stn", "05:31 PM", "05:40 PM", "1.28", "145")] };
+      const sg = fakeSimplyGoWith(day([journey, journey, evening]));
+      // The first read, before the card is linked, writes nothing.
+      const status = await signedIn(db, user.id, sg);
+      // The one-off relabel had nothing to do (no journeys from 15 Dec), so it's done.
+      assert.ok((await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } })).journeysRelabelledAt);
+      await db.simplyGoCard.update({ where: { id: status.cards[0].id }, data: { accountId: uob.id, cardId: uobCard.id, linkedAt: NOW } });
+
+      // The model (mocked): one each for the duplicate pair; the evening bus left open.
+      const calls: PassRequest[] = [];
+      const classify: PassCall = async (_userId, input) => {
+        calls.push(input);
+        const [a, b] = input.entries.filter((entry) => entry.description === "SimplyGo: Lakeside - Blk 1");
+        return {
+          reply: JSON.stringify({
+            decisions: [
+              { id: a.id, label: "MRT/Bus (Johan)", category: "Transportation", reimbursable: null, instructionIds: [instruction.id], reason: "One each", confidence: 0.9 },
+              { id: b.id, label: "MRT/Bus (Madeline)", category: null, reimbursable: { amount: null, note: "Madeline" }, instructionIds: [instruction.id], reason: "One each", confidence: 0.9 },
+            ],
+          }),
+        };
+      };
+      const later = new Date(NOW.getTime() + 2 * 3_600_000);
+      const run = await runUser(user.id, { ...deps(db, sg, later), classify });
+      assert.equal(run.status, "ok");
+      assert.equal((run as any).counts.written, 3);
+      assert.equal((run as any).counts.classified, 2);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0].instructions.map((item) => item.id), [instruction.id]);
+      assert.equal(calls[0].entries.filter((entry) => entry.decide).length, 3);
+      const pair = calls[0].entries.filter((entry) => entry.description === "SimplyGo: Lakeside - Blk 1");
+      assert.ok(pair[0].sameAs && pair[0].sameAs === pair[1].sameAs);
+      const open = calls[0].entries.find((entry) => entry.description.startsWith("SimplyGo: Opp Blk 1"))!;
+      assert.equal(open.sameAs, null);
+
+      const rows = new Map((await db.transaction.findMany({ where: { userId: user.id } })).map((row) => [row.id, row]));
+      const johan = rows.get(pair[0].id)!;
+      const madeline = rows.get(pair[1].id)!;
+      for (const row of [johan, madeline]) {
+        const classification = (row.metadata as any).classification;
+        assert.equal(classification.decidedBy, "instruction");
+        assert.equal(classification.instructionId, instruction.id);
+        assert.equal(classification.instructionPending, undefined);
+        assert.equal(row.categoryId, transport.id);
+        assert.equal(row.reviewStatus, "to_review");
+        assert.ok(row.reviewReasons.includes("assistant_category"));
+        assert.ok(!row.reviewReasons.includes("instruction_pending"));
+      }
+      assert.deepEqual([johan.label, johan.reimbursable], ["MRT/Bus (Johan)", false]);
+      assert.deepEqual([madeline.label, madeline.reimbursable, Number(madeline.reimbursableAmount), madeline.reimbursableNote], ["MRT/Bus (Madeline)", true, 2.07, "Madeline"]);
+      // Left open: the rule's label and category as a fallback, still waiting for the instruction.
+      const left = rows.get(open.id)!;
+      assert.deepEqual([left.label, left.categoryId], ["MRT/Bus", transport.id]);
+      assert.equal((left.metadata as any).classification.decidedBy, "rule");
+      assert.deepEqual((left.metadata as any).classification.instructionPending, [instruction.id]);
+      assert.ok(left.reviewReasons.includes("instruction_pending"));
+
+      // Nothing new on the next run: no call.
+      await runUser(user.id, { ...deps(db, sg, new Date(later.getTime() + 2 * 3_600_000)), classify });
+      assert.equal(calls.length, 1);
+
+      // A new journey and a failed call (the model isn't on the account): the run goes on, and the journey stays flagged.
+      sg.state.trips[UOB_TOKEN] = day([journey, journey, evening, { type: "Journey", trips: [trip("Rail", "Outram Park", "Lakeside", "09:10 PM", "09:40 PM", "2.10")] }]);
+      const failing: PassCall = async () => {
+        throw new Error("gpt-6.2-sol is unavailable for this account.");
+      };
+      const failed = await runUser(user.id, { ...deps(db, sg, new Date(later.getTime() + 4 * 3_600_000)), classify: failing });
+      assert.equal(failed.status, "ok");
+      assert.equal((failed as any).counts.written, 1);
+      assert.equal((failed as any).counts.classified, 0);
+      const added = await db.transaction.findFirstOrThrow({ where: { userId: user.id, description: "SimplyGo: Outram Park - Lakeside" } });
+      assert.equal(added.label, "MRT/Bus");
+      assert.deepEqual((added.metadata as any).classification.instructionPending, [instruction.id]);
+      assert.ok(added.reviewReasons.includes("instruction_pending"));
     }),
   ));
 

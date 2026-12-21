@@ -580,6 +580,12 @@ type EntryFacts = {
   decision: AssistantDecision | null | undefined;
 };
 
+/** The import rule the SimplyGo add-on made to label journeys (simplygo/journey-rule.ts), if any. */
+async function journeyRuleOf(userId: string) {
+  const connection = await prisma.simplyGoConnection.findUnique({ where: { userId }, select: { journeyRuleId: true } });
+  return connection?.journeyRuleId ?? null;
+}
+
 /** What the rules did to the entry: the rule that decided it, and rules whose amount range it missed. */
 async function ruleStep(userId: string, entry: EntryFacts) {
   await TransactionService.bootstrapDefaultImportRules(userId);
@@ -608,6 +614,8 @@ async function ruleStep(userId: string, entry: EntryFacts) {
       ...(row.categoryId ? { categoryId: row.categoryId, categoryName: category?.name } : {}),
       ...(row.label ? { label: row.label } : {}),
       internal: row.linkage?.type === "internal",
+      // The SimplyGo add-on's "journeys are MRT/Bus" rule yields to a scoped instruction (entry-decision.ts).
+      ...((await journeyRuleOf(userId)) === metadata.fixedRuleId ? { yieldsToInstructions: true } : {}),
     };
   }
   return { row, rule, misses };
