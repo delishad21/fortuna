@@ -79,9 +79,11 @@ const MINUTE = 60_000;
  * A code waited for: since the sign-in that asked for it, until when it's
  * taken, the codes tried, when one was last emailed and the client id it's
  * checked under; restarts: fresh sign-ins after SimplyGo dropped the pending
- * one; stale: SimplyGo is known to have dropped it (Resend signs in afresh).
+ * one; stale: SimplyGo is known to have dropped it (Resend signs in afresh);
+ * trace: what the sign-in's requests answered (SimplyGoApi.trace: names and
+ * shapes, no values), kept with a failure of the code step.
  */
-type Otp = { since: string; until: string; tries: number; sent: string; clientId: string; restarts?: number; stale?: boolean };
+type Otp = { since: string; until: string; tries: number; sent: string; clientId: string; restarts?: number; stale?: boolean; trace?: string };
 type Pause = { reason: PauseReason; message: string; at: string; until: string };
 type LastError = { at: string; message: string; said?: string; shape?: string };
 
@@ -334,7 +336,7 @@ export async function signIn(userId: string, raw: unknown, deps: Deps = {}) {
     if (error instanceof SimplyGoError && error.kind === "otp" && error.clientId) {
       await db.simplyGoConnection.update({
         where: { userId },
-        data: { ...sealed, ...fresh, session: Prisma.DbNull, otp: newOtp(now, error.clientId) },
+        data: { ...sealed, ...fresh, session: Prisma.DbNull, otp: newOtp(now, error.clientId, 0, traceText(api.trace)) },
       });
       return simplygoStatus(userId, deps);
     }
@@ -344,14 +346,25 @@ export async function signIn(userId: string, raw: unknown, deps: Deps = {}) {
   return simplygoStatus(userId, deps);
 }
 
-const newOtp = (now: Date, clientId: string, restarts = 0): Prisma.InputJsonValue => ({
+/** The sign-in requests' traces, the earlier ones first, as one line for lastError.shape. */
+const traceText = (...parts: Array<string | string[] | undefined>) => parts.flat().filter(Boolean).join(" | ").slice(0, 1500);
+
+const newOtp = (now: Date, clientId: string, restarts = 0, trace = ""): Prisma.InputJsonValue => ({
   since: now.toISOString(),
   until: new Date(now.getTime() + OTP_MINUTES * MINUTE).toISOString(),
   tries: 0,
   sent: now.toISOString(),
   clientId,
   ...(restarts ? { restarts } : {}),
+  ...(trace ? { trace } : {}),
 });
+
+/**
+ * A code step whose sign-in "expired" sooner than this after the sign-in began
+ * wasn't dropped for its age (22 Dec 2026: 14 seconds): signing in again would
+ * only email codes that fail the same way, so it stops and keeps the trace.
+ */
+const EXPIRED_AT_ONCE_MS = 3 * MINUTE;
 
 /** Whether SimplyGo has most likely dropped the pending code sign-in: started longer ago than the window, past its time, or known to be gone. */
 const signInGone = (otp: Otp, now: Date) =>
@@ -421,7 +434,10 @@ async function signInAfresh(db: PrismaClient, c: SimplyGoConnection, api: Simply
     return "session";
   } catch (error) {
     if (error instanceof SimplyGoError && error.kind === "otp" && error.clientId) {
-      await db.simplyGoConnection.update({ where: { userId: c.userId }, data: { session: Prisma.DbNull, otp: newOtp(now, error.clientId, restarts) } });
+      await db.simplyGoConnection.update({
+        where: { userId: c.userId },
+        data: { session: Prisma.DbNull, otp: newOtp(now, error.clientId, restarts, traceText(api.trace)) },
+      });
       return "otp";
     }
     if (error instanceof SimplyGoError && error.kind === "network") {
@@ -462,15 +478,23 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
     if (err.kind === "badCode" && tries < MAX_CODES) throw new SimplyGoServiceError(400, `${err.message} Check it and try again.`);
     if (err.kind === "network") throw new SimplyGoServiceError(502, `${err.message} Try again in a moment.`);
     if (err.kind === "otpExpired") {
-      const restarts = (otp.restarts ?? 0) + 1;
-      if (restarts <= MAX_RESTARTS) {
-        if ((await signInAfresh(db, c, api, { ...otp, tries }, now, restarts)) === "otp") throw new SimplyGoServiceError(409, EXPIRED_CODE_TEXT);
-        await runSimplyGo(userId, deps);
-        return simplygoStatus(userId, deps);
+      const traced = new SimplyGoError(err.kind, err.message, { ...(err.said ? { said: err.said } : {}), shape: traceText(otp.trace, api.trace) });
+      if (now.getTime() - Date.parse(otp.since) < EXPIRED_AT_ONCE_MS) {
+        const message = `SimplyGo turned down the code step right after the sign-in${err.said ? ` ("${err.said}")` : ""}. It isn't your password: Fortuna's sign-in may need updating for SimplyGo's newer app.`;
+        await stopWaiting(db, c, traced, now, message);
+        throw new SimplyGoServiceError(400, message);
       }
+      const restarts = (otp.restarts ?? 0) + 1;
+      if (restarts > MAX_RESTARTS) {
+        const message = "SimplyGo's sign-in for the code kept expiring.";
+        await stopWaiting(db, c, traced, now, message);
+        throw new SimplyGoServiceError(400, message);
+      }
+      if ((await signInAfresh(db, c, api, { ...otp, tries }, now, restarts)) === "otp") throw new SimplyGoServiceError(409, EXPIRED_CODE_TEXT);
+      await runSimplyGo(userId, deps);
+      return simplygoStatus(userId, deps);
     }
-    const message =
-      err.kind === "badCode" ? `SimplyGo didn't take ${MAX_CODES} codes.` : err.kind === "otpExpired" ? "SimplyGo's sign-in for the code kept expiring." : err.message;
+    const message = err.kind === "badCode" ? `SimplyGo didn't take ${MAX_CODES} codes.` : err.message;
     await stopWaiting(db, c, err, now, message);
     throw new SimplyGoServiceError(400, message);
   }
@@ -641,7 +665,7 @@ export async function runUser(userId: string, deps: Deps = {}): Promise<RunResul
     });
     return { status: "ok", counts };
   } catch (error) {
-    return failed(db, userId, error, now, deps.random, api.count);
+    return failed(db, userId, error, now, deps.random, api.count, api.trace);
   } finally {
     await db.simplyGoConnection.update({ where: { userId }, data: { leaseUntil: null } }).catch(() => undefined);
   }
@@ -770,12 +794,20 @@ async function keepLegs(db: PrismaClient, userId: string, read: Array<{ card: Ca
 }
 
 /** A failed run: a backoff, a pause, or a code to wait for. */
-async function failed(db: PrismaClient, userId: string, error: unknown, now: Date, random: (() => number) | undefined, requests: number): Promise<RunResult> {
+async function failed(
+  db: PrismaClient,
+  userId: string,
+  error: unknown,
+  now: Date,
+  random: (() => number) | undefined,
+  requests: number,
+  trace: string[] = [],
+): Promise<RunResult> {
   const err = error instanceof SimplyGoError ? error : new SimplyGoError("changed", "Fortuna couldn't read SimplyGo's answer.");
   if (!(error instanceof SimplyGoError)) console.error("SimplyGo run failed:", (error as Error)?.name, (error as Error)?.message?.slice(0, 200));
   const c = await connectionOf(userId, db);
   if (err.kind === "otp" && err.clientId) {
-    await db.simplyGoConnection.update({ where: { userId }, data: { otp: newOtp(now, err.clientId), session: Prisma.DbNull, nextRunAt: null } });
+    await db.simplyGoConnection.update({ where: { userId }, data: { otp: newOtp(now, err.clientId, 0, traceText(trace)), session: Prisma.DbNull, nextRunAt: null } });
     return { status: "otp" };
   }
   const base = { lastCheckAt: now, lastError: errorValue(err, now), lastRun: { requests, failed: err.kind, at: now.toISOString() } as Prisma.InputJsonValue };

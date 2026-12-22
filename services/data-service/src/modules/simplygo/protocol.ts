@@ -35,6 +35,14 @@ import { createHash } from "node:crypto";
  * being taken). That answer is "outdated": the App Store's current version is
  * looked up (Apple's public lookup API), and the request sent once more with
  * it when it's newer; later requests in this process send it too.
+ *
+ * 22 Dec 2026, the first code sign-in since 9.34.0 was sent: v2/users/login
+ * answered E412 and the code was emailed as before, but v1/users/authentication
+ * answered 401 "Your session has expired, please log in again." 14 seconds
+ * later. The 9.34 app's sign-in couldn't be compared (its APK wasn't fetched),
+ * so each sign-in request leaves a trace (endpoint, status, the answer's shape,
+ * its header and cookie names; never a value) that Fortuna keeps with the
+ * failure, to show what the newer BFF answers.
  */
 
 // ── Requests ──────────────────────────────────────────────────────────────
@@ -613,9 +621,20 @@ export function forgetLearnedVersion() {
 const outdated = (e: SimplyGoError, version: string) =>
   new SimplyGoError("outdated", `SimplyGo needs a newer app version than ${version}; Fortuna will retry.`, e.said ? { said: e.said } : {});
 
-/** One request at a time. `count` is how many were sent, for the per-run cap. */
+/**
+ * One request's trace, for a failed sign-in: `v2/users/login 400 {code:string,…} headers[…] cookies[…]`.
+ * Names and shapes only: no header, cookie or body value.
+ */
+export function traceOf(endpoint: string, res: Response, json: unknown) {
+  const headers = [...res.headers.keys()].filter((name) => name !== "set-cookie").sort();
+  const cookies = (res.headers.getSetCookie?.() ?? []).map((cookie) => cookie.split("=")[0].trim()).filter(Boolean);
+  return `${endpoint} ${res.status} ${json === undefined ? "(not JSON)" : shapeOf(json)} headers[${headers.join(",")}]${cookies.length ? ` cookies[${cookies.join(",")}]` : ""}`;
+}
+
+/** One request at a time. `count` is how many were sent, for the per-run cap; `trace` what the sign-in requests answered (traceOf). */
 export class SimplyGoApi {
   count = 0;
+  readonly trace: string[] = [];
   constructor(
     private readonly config: SimplyGoConfig,
     private readonly fetchFn: Fetch = fetch,
@@ -679,9 +698,12 @@ export class SimplyGoApi {
     const raw = await res.text();
     if (raw.length > MAX_TEXT) throw new SimplyGoError("changed", "SimplyGo's answer is far larger than expected.");
     let json: unknown;
+    const signingIn = endpoint === ENDPOINTS.login || endpoint === ENDPOINTS.loginWithCode || endpoint === ENDPOINTS.sendCode;
     try {
       json = JSON.parse(raw);
+      if (signingIn) this.trace.push(traceOf(endpoint, res, json));
     } catch {
+      if (signingIn) this.trace.push(traceOf(endpoint, res, undefined));
       // A gateway's own refusal (no EZ-Link envelope) reads like the session's (at the code step, the pending sign-in's).
       if ((res.status === 401 || res.status === 403) && o.during !== "signIn")
         throw new SimplyGoError(o.during === "otp" ? "otpExpired" : "session", `SimplyGo answered ${res.status}.`);

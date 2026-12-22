@@ -97,6 +97,8 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
     /** The client id E412 gives a new sign-in; the pending code sign-ins SimplyGo has dropped. */
     clientId: "client-42",
     gone: new Set<string>(),
+    /** 22 Dec 2026: every code check answers 401 "session has expired", however fresh the sign-in. */
+    codeStepBroken: false,
     trips: { [UOB_TOKEN]: UOB_TRIPS, [EZLINK]: EZLINK_TRIPS } as Record<string, unknown>,
     cards: [
       { can: UOB_TOKEN, type: "EMV", masked_pan: "5500 XXXX XXXX 4591" },
@@ -123,11 +125,15 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
       return new Response(JSON.stringify({ code: null, data: null, message: FORCED_UPDATE_SAID }), { status: 400 });
     if (path === "v2/users/login") {
       if (body.password !== state.password) return no(400, "E401", "Invalid email or password.");
-      return state.knownDevice ? ok(session()) : no(400, "E412", "Two-factor authentication required", state.clientId);
+      if (state.knownDevice) return ok(session());
+      const asked = no(400, "E412", "Two-factor authentication required", state.clientId);
+      asked.headers.set("x-request-id", "req-secret-1");
+      asked.headers.append("set-cookie", "AWSALB=cookie-secret-1; Path=/");
+      return asked;
     }
     if (path === "v1/email-otp") return ok(null);
     if (path === "v1/users/authentication") {
-      if (state.gone.has(headers["x-client-id"])) return no(401, "", "Your session has expired, please log in again.");
+      if (state.codeStepBroken || state.gone.has(headers["x-client-id"])) return no(401, "", "Your session has expired, please log in again.");
       if (body.pin_code !== "123456") return no(400, "E403", "Invalid OTP.");
       state.knownDevice = true;
       return ok(session());
@@ -1116,11 +1122,44 @@ test("22 Dec 2026: a code whose sign-in SimplyGo dropped signs in afresh and ema
       await setEnabled(other.user.id, true, { db, now: NOW });
       await signIn(other.user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: always.fetch, now: NOW });
       always.state.gone.add("client-42");
+      const step = (i: number) => new Date(NOW.getTime() + (i + 1) * 5 * 60_000);
       for (let i = 0; i < 3; i++)
-        await assert.rejects(submitCode(other.user.id, "123456", { db, fetch: always.fetch, now: NOW }), (e: Error) => e.message === EXPIRED_CODE_TEXT);
-      await assert.rejects(submitCode(other.user.id, "123456", { db, fetch: always.fetch, now: NOW }), /kept expiring/);
-      const paused = await simplygoStatus(other.user.id, { db, now: NOW });
+        await assert.rejects(submitCode(other.user.id, "123456", { db, fetch: always.fetch, now: step(i) }), (e: Error) => e.message === EXPIRED_CODE_TEXT);
+      await assert.rejects(submitCode(other.user.id, "123456", { db, fetch: always.fetch, now: step(3) }), /kept expiring/);
+      const paused = await simplygoStatus(other.user.id, { db, now: step(3) });
       assert.equal(paused.pause?.reason, "otp");
+    }),
+  ));
+
+test("22 Dec 2026, 08:04: the code step answers 'session has expired' 14 s after a fresh sign-in; it stops (no more codes emailed), paused as a code problem with the sign-in's trace, never as a refused password", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "sg-code-step-broken");
+      const sg = fakeSimplyGo();
+      sg.state.codeStepBroken = true;
+      await setEnabled(user.id, true, { db, now: NOW });
+      await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: NOW });
+      sg.state.calls = [];
+      const soon = new Date(NOW.getTime() + 14_000);
+      await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: soon }), /turned down the code step right after the sign-in.*isn't your password/);
+      // No new sign-in and no new email: they'd only fail the same way.
+      assert.deepEqual(sg.paths(), ["v1/users/authentication"]);
+      const status = await simplygoStatus(user.id, { db, now: soon });
+      assert.equal(status.state, "paused");
+      assert.equal(status.pause?.reason, "otp");
+      assert.ok(new Date(status.pause!.until).getTime() - soon.getTime() === PAUSE_MS.otp);
+      assert.equal(status.lastError?.said, "Your session has expired, please log in again.");
+      // What each sign-in request answered, by shape and names: the login's E412 with its header and cookie names, the email, the code check.
+      const shape = status.lastError?.shape ?? "";
+      assert.match(shape, /^v2\/users\/login 400 \{code:string,message:string,data:string\} headers\[[^\]]*x-request-id[^\]]*\] cookies\[AWSALB\]/);
+      assert.match(shape, / \| v1\/email-otp 200 /);
+      assert.match(shape, / \| v1\/users\/authentication 401 \{code:string,message:string,data:null\}/);
+      for (const secret of [PASSWORD, "123456", "client-42", "req-secret-1", "cookie-secret-1", EMAIL]) assert.ok(!shape.includes(secret), secret);
+      // Signing in again from Settings clears it.
+      sg.state.codeStepBroken = false;
+      const again = await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: soon });
+      assert.equal(again.state, "otp");
+      assert.equal(again.pause, null);
     }),
   ));
 
