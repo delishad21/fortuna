@@ -28,6 +28,7 @@ import {
   MAX_ERRORS,
   MAX_PAGES,
   MAX_REQUESTS,
+  MAX_RESTARTS,
   nextSlot,
   OTP_MINUTES,
   PAUSE_MS,
@@ -50,7 +51,9 @@ import { ANY_REVIEW } from "../../lib/ledger-scope";
  * per user (chat/credentials.ts, as Gmail's app password is) and never
  * returned or logged; a one-time code is never stored. Failures stop it: a
  * refused sign-in pauses it a week (retrying could lock the account), a code
- * not given in time or an answer Fortuna can't read pause it 3 days, SimplyGo
+ * not given in time or an answer Fortuna can't read pause it 3 days (a code
+ * whose sign-in SimplyGo has dropped isn't a failure: it signs in afresh and a
+ * new code is emailed), SimplyGo
  * wanting a newer app version than the App Store gives pauses it 3 hours,
  * network errors back off 2, 4, 8 h and the third in a row pauses it 2 days.
  * The kill switch stops every request at once. SIMPLYGO=off stops it for
@@ -72,7 +75,13 @@ export class SimplyGoServiceError extends Error {
 const LEASE_MS = 10 * 60 * 1000;
 const MINUTE = 60_000;
 
-type Otp = { since: string; until: string; tries: number; sent: string; clientId: string };
+/**
+ * A code waited for: since the sign-in that asked for it, until when it's
+ * taken, the codes tried, when one was last emailed and the client id it's
+ * checked under; restarts: fresh sign-ins after SimplyGo dropped the pending
+ * one; stale: SimplyGo is known to have dropped it (Resend signs in afresh).
+ */
+type Otp = { since: string; until: string; tries: number; sent: string; clientId: string; restarts?: number; stale?: boolean };
 type Pause = { reason: PauseReason; message: string; at: string; until: string };
 type LastError = { at: string; message: string; said?: string; shape?: string };
 
@@ -335,13 +344,20 @@ export async function signIn(userId: string, raw: unknown, deps: Deps = {}) {
   return simplygoStatus(userId, deps);
 }
 
-const newOtp = (now: Date, clientId: string): Prisma.InputJsonValue => ({
+const newOtp = (now: Date, clientId: string, restarts = 0): Prisma.InputJsonValue => ({
   since: now.toISOString(),
   until: new Date(now.getTime() + OTP_MINUTES * MINUTE).toISOString(),
   tries: 0,
   sent: now.toISOString(),
   clientId,
+  ...(restarts ? { restarts } : {}),
 });
+
+/** Whether SimplyGo has most likely dropped the pending code sign-in: started longer ago than the window, past its time, or known to be gone. */
+const signInGone = (otp: Otp, now: Date) =>
+  Boolean(otp.stale) || now.getTime() - Date.parse(otp.since) >= OTP_MINUTES * MINUTE || now.getTime() >= Date.parse(otp.until);
+
+export const EXPIRED_CODE_TEXT = "That code's sign-in expired, so SimplyGo emailed a new code. Enter the newest one.";
 
 function asServiceError(error: unknown) {
   if (!(error instanceof SimplyGoError)) return new SimplyGoServiceError(502, "Fortuna couldn't read SimplyGo's answer.");
@@ -370,7 +386,60 @@ const pauseValue = (reason: PauseReason, message: string, now: Date): Prisma.Inp
   until: new Date(now.getTime() + PAUSE_MS[reason]).toISOString(),
 });
 
-/** The emailed code: checked with SimplyGo; signed in, the history is read at once. Three wrong codes pause it. */
+/** The code step failed for good: no code is waited for any more, and it pauses for the reason (a week only for a refused password). */
+async function stopWaiting(db: PrismaClient, c: SimplyGoConnection, err: SimplyGoError, now: Date, message = err.message) {
+  const reason: PauseReason =
+    err.kind === "badCode" || err.kind === "otpExpired" ? "otp" : err.kind === "login" ? "login" : err.kind === "outdated" ? "outdated" : "changed";
+  const pause = pauseValue(reason, message, now);
+  await db.simplyGoConnection.update({
+    where: { userId: c.userId },
+    data: {
+      otp: Prisma.DbNull,
+      pause,
+      lastError: errorValue(err, now),
+      ...(err.kind === "login" ? { session: Prisma.DbNull } : {}),
+      nextRunAt: dueAt({ ...c, otp: null, pause } as SimplyGoConnection, now),
+    },
+  });
+}
+
+/**
+ * Signs in afresh with the stored email and password, for a code sign-in
+ * SimplyGo has dropped (as Settings' Sign in does): E412 again, a new code is
+ * emailed under the client id it gives, and that's the code waited for now,
+ * its tries and time starting again. A device SimplyGo knows by now is signed
+ * in at once ("session"). Refused here, it's the password's: paused a week. A
+ * network error leaves the code waited for, marked gone, so Resend tries again.
+ */
+async function signInAfresh(db: PrismaClient, c: SimplyGoConnection, api: SimplyGoApi, otp: Otp, now: Date, restarts: number): Promise<"otp" | "session"> {
+  try {
+    const session = await api.signIn(c.deviceId);
+    await db.simplyGoConnection.update({
+      where: { userId: c.userId },
+      data: { session: sealSession(c.userId, session), otp: Prisma.DbNull, pause: Prisma.DbNull, errors: 0, notBefore: null, nextRunAt: now },
+    });
+    return "session";
+  } catch (error) {
+    if (error instanceof SimplyGoError && error.kind === "otp" && error.clientId) {
+      await db.simplyGoConnection.update({ where: { userId: c.userId }, data: { session: Prisma.DbNull, otp: newOtp(now, error.clientId, restarts) } });
+      return "otp";
+    }
+    if (error instanceof SimplyGoError && error.kind === "network") {
+      await db.simplyGoConnection.update({ where: { userId: c.userId }, data: { otp: { ...otp, stale: true } } });
+      throw new SimplyGoServiceError(502, `${error.message} Try again in a moment.`);
+    }
+    const err = error instanceof SimplyGoError ? error : new SimplyGoError("changed", "Fortuna couldn't read SimplyGo's answer.");
+    await stopWaiting(db, c, err, now);
+    throw asServiceError(err);
+  }
+}
+
+/**
+ * The emailed code: checked with SimplyGo; signed in, the history is read at
+ * once. Three wrong codes pause it. A code whose sign-in SimplyGo has dropped
+ * (otpExpired) signs in afresh so a new code is emailed, and says so; a few of
+ * those in a row pause it like wrong codes, never as a refused password.
+ */
 export async function submitCode(userId: string, rawCode: unknown, deps: Deps = {}) {
   const db = deps.db ?? prisma;
   const now = deps.now ?? new Date();
@@ -392,20 +461,29 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
     const err = error instanceof SimplyGoError ? error : new SimplyGoError("changed", "Fortuna couldn't read SimplyGo's answer.");
     if (err.kind === "badCode" && tries < MAX_CODES) throw new SimplyGoServiceError(400, `${err.message} Check it and try again.`);
     if (err.kind === "network") throw new SimplyGoServiceError(502, `${err.message} Try again in a moment.`);
-    const reason: PauseReason = err.kind === "badCode" ? "otp" : err.kind === "login" ? "login" : err.kind === "outdated" ? "outdated" : "changed";
-    const message = err.kind === "badCode" ? `SimplyGo didn't take ${MAX_CODES} codes.` : err.message;
-    const pause = pauseValue(reason, message, now);
-    await db.simplyGoConnection.update({
-      where: { userId },
-      data: { otp: Prisma.DbNull, pause, lastError: errorValue(err, now), nextRunAt: dueAt({ ...c, otp: null, pause } as SimplyGoConnection, now) },
-    });
+    if (err.kind === "otpExpired") {
+      const restarts = (otp.restarts ?? 0) + 1;
+      if (restarts <= MAX_RESTARTS) {
+        if ((await signInAfresh(db, c, api, { ...otp, tries }, now, restarts)) === "otp") throw new SimplyGoServiceError(409, EXPIRED_CODE_TEXT);
+        await runSimplyGo(userId, deps);
+        return simplygoStatus(userId, deps);
+      }
+    }
+    const message =
+      err.kind === "badCode" ? `SimplyGo didn't take ${MAX_CODES} codes.` : err.kind === "otpExpired" ? "SimplyGo's sign-in for the code kept expiring." : err.message;
+    await stopWaiting(db, c, err, now, message);
     throw new SimplyGoServiceError(400, message);
   }
   await runSimplyGo(userId, deps);
   return simplygoStatus(userId, deps);
 }
 
-/** Emails the code again (v1/email-otp): at most once a minute, and the 15 minutes start again. */
+/**
+ * Emails the code again (v1/email-otp): at most once a minute, and the code's
+ * time starts again. A sign-in SimplyGo has most likely dropped (started longer
+ * ago than the window, or known gone) isn't sent a code that can't work: it
+ * signs in afresh, and SimplyGo emails a new code for that.
+ */
 export async function resendCode(userId: string, deps: Deps = {}) {
   const db = deps.db ?? prisma;
   const now = deps.now ?? new Date();
@@ -414,6 +492,10 @@ export async function resendCode(userId: string, deps: Deps = {}) {
   const api = apiFor(c, deps);
   if (!otp || !api) throw new SimplyGoServiceError(409, "SimplyGo isn't waiting for a code.");
   if (now.getTime() - Date.parse(otp.sent) < MINUTE) throw new SimplyGoServiceError(429, "Wait a minute before asking for another code.");
+  if (signInGone(otp, now)) {
+    if ((await signInAfresh(db, c, api, otp, now, otp.restarts ?? 0)) === "session") await runSimplyGo(userId, deps);
+    return simplygoStatus(userId, deps);
+  }
   try {
     await api.sendOtp(otp.clientId);
   } catch (error) {

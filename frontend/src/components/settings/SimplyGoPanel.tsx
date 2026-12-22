@@ -26,6 +26,8 @@ import { cardDisplay, type Account } from "@/lib/accountTypes";
 import {
   BUS_MRT_EXPLAINER,
   BUS_MRT_QUESTION,
+  SG_NEWEST_CODE,
+  sgCodeTimeLeft,
   sgRunText,
   sgWhen,
   type SimplyGoCardRow,
@@ -91,6 +93,15 @@ export function SimplyGoPanel() {
   useEffect(() => {
     void refresh().catch((error) => setMessage((error as Error).message));
   }, []);
+  // The code's time left counts down while a code is waited for.
+  const [clock, setClock] = useState(() => Date.now());
+  const waitingForCode = status?.state === "otp";
+  useEffect(() => {
+    if (!waitingForCode) return;
+    setClock(Date.now());
+    const timer = setInterval(() => setClock(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [waitingForCode]);
 
   const act = async <T,>(key: string, work: () => Promise<SimplyGoResult<T>>, done?: string | ((data: T) => string | void)) => {
     if (busy) return;
@@ -419,13 +430,13 @@ export function SimplyGoPanel() {
             />
           </label>
           <p className={muted}>
-            {status.otp.triesLeft} {status.otp.triesLeft === 1 ? "try" : "tries"} left.
+            {sgCodeTimeLeft(status.otp.until, clock)} {SG_NEWEST_CODE} {status.otp.triesLeft} {status.otp.triesLeft === 1 ? "try" : "tries"} left.
           </p>
           <div className="flex gap-2">
             <Button type="submit" size="sm" isLoading={busy === "code"} disabled={Boolean(busy) || !code.trim()}>
               Sign in
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void act("resend", resendSimplyGoCode, "Sent another code")}>
+            <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void act("resend", resendSimplyGoCode, "SimplyGo emailed a new code. Enter the newest one.")}>
               Send another code
             </Button>
           </div>

@@ -170,6 +170,17 @@ describe("requests, as the 9.32.0 app sends them", () => {
     await assert.rejects(new SimplyGoApi(CONFIG, gateway).cards({ token: "t", refresh: "", clientId: "c" }), (e: SimplyGoError) => e.kind === "session");
     const html = (async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch;
     await assert.rejects(new SimplyGoApi(CONFIG, html).cards({ token: "t", refresh: "", clientId: "c" }), (e: SimplyGoError) => e.kind === "changed");
+    // At the code step the gateway's refusal is the pending sign-in gone, not the password.
+    await assert.rejects(new SimplyGoApi(CONFIG, gateway).verify("1234567890", "123456", "client-42"), (e: SimplyGoError) => e.kind === "otpExpired");
+  });
+
+  test("22 Dec 2026: a code whose sign-in SimplyGo dropped gets 401 'session has expired', read as otpExpired, not a refused sign-in", async () => {
+    const said = "Your session has expired, please log in again.";
+    const expired = (async () => new Response(JSON.stringify({ code: "", message: said, data: null }), { status: 401 })) as unknown as typeof fetch;
+    await assert.rejects(
+      new SimplyGoApi(CONFIG, expired).verify("1234567890", "123456", "client-42"),
+      (e: SimplyGoError) => e.kind === "otpExpired" && e.said === said && !e.message.includes("123456"),
+    );
   });
 });
 
@@ -189,6 +200,11 @@ describe("reading answers", () => {
     assert.equal(kind(400, { code: "E412", message: "TFA", data: null }, "signIn"), "changed");
     assert.equal(kind(400, { code: "E401", message: "Invalid email or password." }, "signIn"), "login");
     assert.equal(kind(400, { code: "E403", message: "Invalid OTP." }, "otp"), "badCode");
+    // A 401 at the code step: a bad code only when it plainly says so; otherwise the pending sign-in is gone.
+    assert.equal(kind(401, { code: "", message: "Your session has expired, please log in again." }, "otp"), "otpExpired");
+    assert.equal(kind(401, { code: "", message: "Unauthorized" }, "otp"), "otpExpired");
+    assert.equal(kind(401, { code: "E403", message: "Invalid OTP." }, "otp"), "badCode");
+    assert.equal(kind(401, { code: "", message: "The code you entered is incorrect." }, "otp"), "badCode");
     assert.equal(kind(401, { code: "", message: "Unauthorized" }, "call"), "session");
     assert.equal(kind(404, { code: "", message: "Not found" }, "call"), "changed");
     // What the live BFF answered twee-e3f6's one test request (an empty sign-in): the wrong shape was sent.

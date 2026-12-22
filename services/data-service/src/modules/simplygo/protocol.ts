@@ -86,7 +86,7 @@ export function appHeaders(o: { appVersion: string; token?: string; clientId?: s
 export type ErrorKind =
   /** Not reached, or busy (5xx, 429): tried again after a backoff. */
   | "network"
-  /** The sign-in was refused (wrong email or password, a locked account). */
+  /** The sign-in was refused at v2/users/login (wrong email or password, a locked account). */
   | "login"
   /** The session isn't taken any more: refreshed, or signed in again. */
   | "session"
@@ -94,6 +94,13 @@ export type ErrorKind =
   | "otp"
   /** A code that wasn't taken. */
   | "badCode"
+  /**
+   * The code step's sign-in is gone on SimplyGo's side (a 401 at
+   * v1/users/authentication, "Your session has expired, please log in again."):
+   * not the password, which v2/users/login already took. Signed in afresh, a
+   * new code is emailed.
+   */
+  | "otpExpired"
   /** SimplyGo wants a newer app version than Fortuna sent (its forced-update 400). */
   | "outdated"
   /** An answer Fortuna can't read: SimplyGo changed its API. */
@@ -146,6 +153,9 @@ const CODE_NEEDED = new Set(["E412", "E451"]);
 const BAD_REQUEST = /api request error|require not empty|invalid request/i;
 /** The BFF's forced update: "A newer version of the app is available. To continue using this service, please update to the latest version and try again." */
 export const FORCED_UPDATE = /newer version of the app|update to the latest version/i;
+/** A 401 at the code step that's plainly about the code itself ("Invalid OTP."); any other 401 there is the pending sign-in gone. */
+const BAD_CODE = /\b(otp|code|pin)\b.*\b(invalid|incorrect|wrong|mismatch|not match)|\b(invalid|incorrect|wrong)\b.*\b(otp|code|pin)\b/i;
+const SESSION_EXPIRED = /session (has )?expired|expired session|log ?in again/i;
 
 /**
  * An answer: EZ-Link's envelope `{code, message, data, error}` (remote/Response;
@@ -171,8 +181,12 @@ export function readAnswer(status: number, json: unknown, during: "signIn" | "ot
     }
     throw new SimplyGoError("login", `SimplyGo refused the sign-in (${status}${code ? ` ${code}` : ""}).`, extra);
   }
-  if (during === "otp")
-    throw new SimplyGoError(status === 401 ? "login" : "badCode", status === 401 ? "SimplyGo refused the sign-in." : "SimplyGo didn't take that code.", extra);
+  if (during === "otp") {
+    // 22 Dec 2026: a code for a sign-in SimplyGo had dropped got 401 "Your session has expired, please log in again."
+    if (status === 401 && (SESSION_EXPIRED.test(said) || !BAD_CODE.test(said)))
+      throw new SimplyGoError("otpExpired", "SimplyGo's sign-in for that code has expired.", extra);
+    throw new SimplyGoError("badCode", "SimplyGo didn't take that code.", extra);
+  }
   if (status === 401 || status === 403) throw new SimplyGoError("session", `SimplyGo answered ${status}.`, extra);
   throw new SimplyGoError("changed", `SimplyGo answered ${status}${code ? ` (${code})` : ""}.`, { ...extra, shape: shapeOf(json) });
 }
@@ -668,9 +682,9 @@ export class SimplyGoApi {
     try {
       json = JSON.parse(raw);
     } catch {
-      // A gateway's own refusal (no EZ-Link envelope) reads like the session's.
+      // A gateway's own refusal (no EZ-Link envelope) reads like the session's (at the code step, the pending sign-in's).
       if ((res.status === 401 || res.status === 403) && o.during !== "signIn")
-        throw new SimplyGoError(o.during === "otp" ? "login" : "session", `SimplyGo answered ${res.status}.`);
+        throw new SimplyGoError(o.during === "otp" ? "otpExpired" : "session", `SimplyGo answered ${res.status}.`);
       throw new SimplyGoError("changed", `SimplyGo answered ${res.status} with something that isn't JSON.`);
     }
     return readAnswer(res.status, json, o.during ?? "call");

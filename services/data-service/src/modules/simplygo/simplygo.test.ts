@@ -16,6 +16,7 @@ import { buildReconcilePlan, type ReconcileEntry, type ReconcileRow } from "../i
 import { API_URL, compareVersions, forgetLearnedVersion, parseTrips, type CardInfo } from "./protocol";
 import {
   checkNow,
+  EXPIRED_CODE_TEXT,
   liftForcedUpdatePauses,
   refreshCheck,
   runUser,
@@ -26,6 +27,7 @@ import {
   submitCode,
   resendCode,
   signOut,
+  SimplyGoServiceError,
 } from "./service";
 import { linkCard } from "./cards";
 import { applyBusMrtToPast, pastBusMrt, setBusMrtInternal } from "./bus-mrt";
@@ -92,6 +94,9 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
     /** What the App Store lookup says (null: it fails); each lookup is counted. */
     storeVersion: null as null | string,
     lookups: 0,
+    /** The client id E412 gives a new sign-in; the pending code sign-ins SimplyGo has dropped. */
+    clientId: "client-42",
+    gone: new Set<string>(),
     trips: { [UOB_TOKEN]: UOB_TRIPS, [EZLINK]: EZLINK_TRIPS } as Record<string, unknown>,
     cards: [
       { can: UOB_TOKEN, type: "EMV", masked_pan: "5500 XXXX XXXX 4591" },
@@ -118,10 +123,11 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
       return new Response(JSON.stringify({ code: null, data: null, message: FORCED_UPDATE_SAID }), { status: 400 });
     if (path === "v2/users/login") {
       if (body.password !== state.password) return no(400, "E401", "Invalid email or password.");
-      return state.knownDevice ? ok(session()) : no(400, "E412", "Two-factor authentication required", "client-42");
+      return state.knownDevice ? ok(session()) : no(400, "E412", "Two-factor authentication required", state.clientId);
     }
     if (path === "v1/email-otp") return ok(null);
     if (path === "v1/users/authentication") {
+      if (state.gone.has(headers["x-client-id"])) return no(401, "", "Your session has expired, please log in again.");
       if (body.pin_code !== "123456") return no(400, "E403", "Invalid OTP.");
       state.knownDevice = true;
       return ok(session());
@@ -1073,6 +1079,102 @@ test("a code not given in time pauses it without asking SimplyGo again", () =>
       assert.ok(row.nextRunAt && row.nextRunAt >= new Date(status.pause!.until));
       await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: late }), /isn't waiting for a code/);
       assert.equal(sg.state.calls.length, 0);
+    }),
+  ));
+
+test("22 Dec 2026: a code whose sign-in SimplyGo dropped signs in afresh and emails a new code; no pause, no refused password", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "sg-otp-expired");
+      const sg = fakeSimplyGo();
+      await setEnabled(user.id, true, { db, now: NOW });
+      await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: NOW });
+      // SimplyGo drops the pending sign-in; a new one gets another client id.
+      sg.state.gone.add("client-42");
+      sg.state.clientId = "client-43";
+      sg.state.calls = [];
+      const later = new Date(NOW.getTime() + 5 * 60_000);
+      await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: later }), (e: SimplyGoServiceError) => e.message === EXPIRED_CODE_TEXT && e.status === 409);
+      assert.deepEqual(sg.paths(), ["v1/users/authentication", "v2/users/login", "v1/email-otp"]);
+      assert.equal(sg.state.calls[2].headers["x-client-id"], "client-43");
+      const waiting = await simplygoStatus(user.id, { db, now: later });
+      assert.equal(waiting.state, "otp");
+      assert.equal(waiting.pause, null);
+      assert.equal(waiting.lastError, null);
+      assert.equal(waiting.otp?.triesLeft, 3);
+      assert.equal(waiting.otp?.until, new Date(later.getTime() + 10 * 60_000).toISOString());
+      // The newest code, under the new sign-in, signs in.
+      const done = await submitCode(user.id, "123456", deps(db, sg, later));
+      assert.equal(done.state, "ok");
+      assert.equal(sg.state.calls[3].headers["x-client-id"], "client-43");
+      const row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+      assert.ok(!JSON.stringify(row).includes(PASSWORD));
+
+      // Every sign-in dropped: after 3 fresh starts it pauses as a code problem (3 days), never as a refused password.
+      const other = await setup(db, "sg-otp-expired-again");
+      const always = fakeSimplyGo();
+      await setEnabled(other.user.id, true, { db, now: NOW });
+      await signIn(other.user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: always.fetch, now: NOW });
+      always.state.gone.add("client-42");
+      for (let i = 0; i < 3; i++)
+        await assert.rejects(submitCode(other.user.id, "123456", { db, fetch: always.fetch, now: NOW }), (e: Error) => e.message === EXPIRED_CODE_TEXT);
+      await assert.rejects(submitCode(other.user.id, "123456", { db, fetch: always.fetch, now: NOW }), /kept expiring/);
+      const paused = await simplygoStatus(other.user.id, { db, now: NOW });
+      assert.equal(paused.pause?.reason, "otp");
+    }),
+  ));
+
+test("Resend within the code's window emails another code for the same sign-in; after it, signs in afresh; a refusal then is the password's", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "sg-resend");
+      const sg = fakeSimplyGo();
+      await setEnabled(user.id, true, { db, now: NOW });
+      await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: NOW });
+      const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+
+      // Within the window: v1/email-otp under the same client id, and the code's time starts again (unchanged).
+      sg.state.calls = [];
+      const resent = await resendCode(user.id, { db, fetch: sg.fetch, now: at(2) });
+      assert.deepEqual(sg.paths(), ["v1/email-otp"]);
+      assert.equal(sg.state.calls[0].headers["x-client-id"], "client-42");
+      assert.equal(resent.otp?.since, NOW.toISOString());
+      assert.equal(resent.otp?.until, at(12).toISOString());
+
+      // The sign-in started 11 minutes ago: a fresh sign-in, and its own code under the client id it gives.
+      sg.state.clientId = "client-43";
+      sg.state.calls = [];
+      const fresh = await resendCode(user.id, { db, fetch: sg.fetch, now: at(11) });
+      assert.deepEqual(sg.paths(), ["v2/users/login", "v1/email-otp"]);
+      assert.equal(sg.state.calls[1].headers["x-client-id"], "client-43");
+      assert.equal(fresh.state, "otp");
+      assert.equal(fresh.otp?.since, at(11).toISOString());
+      assert.equal(fresh.otp?.until, at(21).toISOString());
+      assert.equal(fresh.otp?.tries, 0);
+      const done = await submitCode(user.id, "123456", deps(db, sg, at(12)));
+      assert.equal(done.state, "ok");
+
+      // 22 Dec: a page left open long past the code's time; Resend signs in afresh rather than emailing a code for a dead sign-in.
+      const { user: late } = await setup(db, "sg-resend-late");
+      const stale = fakeSimplyGo();
+      await setEnabled(late.id, true, { db, now: NOW });
+      await signIn(late.id, { email: EMAIL, password: PASSWORD }, { db, fetch: stale.fetch, now: NOW });
+      stale.state.calls = [];
+      const again = await resendCode(late.id, { db, fetch: stale.fetch, now: at(95) });
+      assert.deepEqual(stale.paths(), ["v2/users/login", "v1/email-otp"]);
+      assert.equal(again.state, "otp");
+      assert.equal(again.pause, null);
+
+      // The password changed meanwhile: that refusal at v2/users/login is a real one, paused a week.
+      const { user: changed } = await setup(db, "sg-resend-refused");
+      const refusing = fakeSimplyGo();
+      await setEnabled(changed.id, true, { db, now: NOW });
+      await signIn(changed.id, { email: EMAIL, password: PASSWORD }, { db, fetch: refusing.fetch, now: NOW });
+      refusing.state.password = "a new password";
+      await assert.rejects(resendCode(changed.id, { db, fetch: refusing.fetch, now: at(30) }), /refused the email or password/);
+      const refused = await simplygoStatus(changed.id, { db, now: at(30) });
+      assert.equal(refused.pause?.reason, "login");
+      assert.equal(refused.otp, null);
     }),
   ));
 

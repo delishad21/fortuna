@@ -6,6 +6,8 @@ import { ConnectionStatus } from "./connections";
 import {
   BUS_MRT_EXPLAINER,
   BUS_MRT_QUESTION,
+  SG_NEWEST_CODE,
+  sgCodeTimeLeft,
   sgRunText,
   sgWhen,
   type SimplyGoCardRow,
@@ -58,6 +60,15 @@ export function SimplyGoScreen() {
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [past, setPast] = useState<{ from: string | null; count: number } | null>(null);
   const [details, setDetails] = useState(false);
+  // The code's time left counts down while a code is waited for.
+  const [clock, setClock] = useState(() => Date.now());
+  const waitingForCode = status?.state === "otp";
+  useEffect(() => {
+    if (!waitingForCode) return;
+    setClock(Date.now());
+    const timer = setInterval(() => setClock(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [waitingForCode]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -219,7 +230,7 @@ export function SimplyGoScreen() {
       {status.enabled && status.state === "otp" && status.otp ? (
         <Card>
           <Input label="One-time code" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" placeholder="123456" />
-          <Txt muted size={13}>{`${status.otp.triesLeft} ${status.otp.triesLeft === 1 ? "try" : "tries"} left.`}</Txt>
+          <Txt muted size={13}>{`${sgCodeTimeLeft(status.otp.until, clock)} ${SG_NEWEST_CODE} ${status.otp.triesLeft} ${status.otp.triesLeft === 1 ? "try" : "tries"} left.`}</Txt>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
             <Button
               title="Sign in"
@@ -228,7 +239,7 @@ export function SimplyGoScreen() {
               disabled={Boolean(busy) || !code.trim()}
               onPress={() => void act("code", "submitSimplyGoCode", [code], "Signed in").then(() => setCode(""))}
             />
-            <Button title="Send another code" ghost compact disabled={Boolean(busy)} onPress={() => void act("resend", "resendSimplyGoCode", [], "Sent another code")} />
+            <Button title="Send another code" ghost compact disabled={Boolean(busy)} onPress={() => void act("resend", "resendSimplyGoCode", [], "SimplyGo emailed a new code. Enter the newest one.")} />
           </View>
         </Card>
       ) : signIn ? (

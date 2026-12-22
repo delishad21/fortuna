@@ -78,6 +78,17 @@ export const BUS_MRT_EXPLAINER =
 export const sgWhen = (value: string | null, zone: string = DEFAULT_TIME_ZONE) =>
   value ? formatDateTimeIn(value, zone, false) || "never" : "never";
 
+/** Said under the code field: SimplyGo takes only the code from its latest email (a new sign-in or Resend makes the earlier ones useless). */
+export const SG_NEWEST_CODE = "Only the code in the newest email works.";
+
+/** The emailed code's time left, for the code form ("8 minutes left on this code."); past it, to send another. */
+export function sgCodeTimeLeft(until: string, now: number = Date.now()) {
+  const ms = Date.parse(until) - now;
+  if (!(ms > 0)) return "This code's time is up: send another code.";
+  const minutes = Math.ceil(ms / 60_000);
+  return minutes <= 1 ? "Less than a minute left on this code." : `${minutes} minutes left on this code.`;
+}
+
 /** The last run in a few words: "7 legs read, 3 written, 2 waiting for a card". */
 export function sgRunText(run: SimplyGoStatus["lastRun"]) {
   if (!run) return "";

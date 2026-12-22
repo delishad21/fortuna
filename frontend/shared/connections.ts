@@ -189,7 +189,7 @@ export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_T
       label: "Waiting for the code",
       line: `${who}signing in`,
       problem: {
-        text: `SimplyGo emailed a one-time code to ${status.email ?? "your email"}. Enter it below${status.otp ? ` by ${connectionWhen(status.otp.until, zone)}` : ""}.`,
+        text: `SimplyGo emailed a one-time code to ${status.email ?? "your email"}. Enter the code from the newest email below${status.otp ? ` by ${connectionWhen(status.otp.until, zone)}` : ""}.`,
         action: "enter_code",
         button: null,
       },
@@ -214,7 +214,7 @@ export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_T
   if (status.pause) {
     const text =
       status.pause.reason === "otp"
-        ? "SimplyGo didn't take the one-time codes. Check now signs in again and asks for a new code."
+        ? `${status.pause.message || "SimplyGo didn't take the one-time codes."} Check now signs in again and asks for a new code.`
         : status.pause.reason === "outdated"
           ? `SimplyGo needs a newer app version. Fortuna will retry ${connectionWhen(status.pause.until, zone)} with the App Store's current version, or check now.`
           : status.pause.reason === "changed"
