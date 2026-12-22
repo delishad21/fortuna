@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import express from "express";
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { openCredential } from "../chat/credentials";
 import { withChatDb } from "../chat/test-harness";
 import { withDatabase } from "../../lib/database-context";
 import { hashApiTokenSecret } from "../auth/api-token";
@@ -35,7 +36,7 @@ import { JOURNEY_RULE, syncJourneyRule } from "./journey-rule";
 import { Rules } from "../rules/rules.service";
 import { withUserEdits } from "../transactions/resend-guard";
 import { sweepSimplyGo } from "./job";
-import { ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS, REFRESH_MS } from "./schedule";
+import { CHECK_BACKOFF, ERROR_BACKOFF, MAX_REQUESTS, PAUSE_MS, REFRESH_MS } from "./schedule";
 import { simplygoRouter } from "./simplygo.controller";
 import type { PassCall } from "./instruction-pass";
 import type { PassRequest } from "./instruction-pass.core";
@@ -43,7 +44,8 @@ import type { PassRequest } from "./instruction-pass.core";
 /**
  * The add-on against a disposable database and a fake SimplyGo (no request
  * leaves the test). The answers follow the 9.32.0 app's models, as in
- * protocol.test.ts; the riders and rides are made up.
+ * protocol.test.ts, and the sign-in the sequence confirmed live on 22 Dec 2026;
+ * the riders and rides are made up.
  */
 
 const SGT = 8 * 3_600_000;
@@ -98,10 +100,13 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
     /** The client id E412 gives a new sign-in; the pending code sign-ins SimplyGo has dropped. */
     clientId: "client-42",
     gone: new Set<string>(),
-    /** 22 Dec 2026: every code check answers 401 "session has expired", however fresh the sign-in. */
+    /** Every code check answers 401 "session has expired", however fresh the sign-in. */
     codeStepBroken: false,
-    /** The guessed v2/users/authentication exists and takes the code. */
-    codeStepV2: false,
+    /** The code that's taken, and what a wrong one gets: a refusal in words, or E412 again with this client id. */
+    code: "123456",
+    wrongCode: "E403" as "E403" | { e412: string | null },
+    /** v2/cards answers this status instead of the list. */
+    cardsStatus: null as null | number,
     trips: { [UOB_TOKEN]: UOB_TRIPS, [EZLINK]: EZLINK_TRIPS } as Record<string, unknown>,
     cards: [
       { can: UOB_TOKEN, type: "EMV", masked_pan: "5500 XXXX XXXX 4591" },
@@ -111,7 +116,7 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
   };
   const ok = (data: unknown) => new Response(JSON.stringify({ code: "", message: "", data }), { status: 200 });
   const no = (status: number, code: string, message: string, data: unknown = null) => new Response(JSON.stringify({ code, message, data }), { status });
-  const session = () => ({ access_token: state.token, refresh_token: "ref-1", client_id: "client-42" });
+  const session = () => ({ access_token: state.token, refresh_token: "ref-1", client_id: state.clientId });
   const fetchFn = (async (url: string | URL, init?: RequestInit) => {
     if (String(url).startsWith("https://itunes.apple.com/lookup")) {
       state.lookups++;
@@ -123,35 +128,32 @@ function fakeSimplyGo(o: { knownDevice?: boolean } = {}) {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     const headers = init?.headers as Record<string, string>;
     state.calls.push({ path, body, headers });
+    assert.ok(!/^v[12]\/users\/authentication/.test(path), `${path} isn't asked any more`);
     if (state.fail) return new Response("{}", { status: state.fail });
     if (state.minVersion && compareVersions(headers["x-app-version"], state.minVersion) < 0)
       return new Response(JSON.stringify({ code: null, data: null, message: FORCED_UPDATE_SAID }), { status: 400 });
     if (path === "v2/users/login") {
       if (body.password !== state.password) return no(400, "E401", "Invalid email or password.");
+      if (body.pin_code !== undefined) {
+        if (state.codeStepBroken || state.gone.has(headers["x-client-id"])) return no(401, "", "Your session has expired, please log in again.");
+        if (body.pin_code !== state.code)
+          return state.wrongCode === "E403" ? no(400, "E403", "Invalid OTP.") : no(401, "E412", "Two-factor authentication required", state.wrongCode.e412);
+        state.knownDevice = true;
+        return ok(session());
+      }
       if (state.knownDevice) return ok(session());
-      const asked = no(400, "E412", "Two-factor authentication required", state.clientId);
+      const asked = no(401, "E412", "Two-factor authentication required", state.clientId);
       asked.headers.set("x-request-id", "req-secret-1");
       asked.headers.append("set-cookie", "AWSALB=cookie-secret-1; Path=/");
       return asked;
     }
     if (path === "v1/email-otp" || path === "v1/mobile-otp") return ok(null);
-    if (path === "v2/users/authentication") {
-      if (!state.codeStepV2) return no(404, "", "Not found");
-      assert.equal(body.pin_code, "123456");
-      state.knownDevice = true;
-      return ok(session());
-    }
-    if (path === "v1/users/authentication") {
-      if (state.codeStepBroken || state.gone.has(headers["x-client-id"])) return no(401, "", "Your session has expired, please log in again.");
-      if (body.pin_code !== "123456") return no(400, "E403", "Invalid OTP.");
-      state.knownDevice = true;
-      return ok(session());
-    }
     if (path === "v1/user/refresh_token") {
       state.token = "tok-2";
       return ok({ access_token: state.token });
     }
     if (headers["x-auth-token"] !== state.token) return no(401, "", "Unauthorized");
+    if (path === "v2/cards" && state.cardsStatus) return no(state.cardsStatus, "", "Unauthorized");
     if (path === "v2/cards") return ok({ success: [], failed: [], allCards: state.cards });
     const m = /^v5\/(abt|emv)\/([^/]+)\/transactions$/.exec(path);
     if (m) return ok(state.trips[decodeURIComponent(m[2])] ?? { transactions_by_date: [] });
@@ -209,7 +211,7 @@ test("sign-in: one emailed code, kept sealed; the cards are listed and their jou
       assert.equal(status.signedIn, true);
       assert.ok(!JSON.stringify(status).includes("tok-1"));
       // The code, then the cards and both cards' history (the CBT card isn't one v5 serves).
-      assert.deepEqual(sg.paths().slice(3), ["v1/users/authentication", "v2/cards", `v5/emv/${UOB_TOKEN}/transactions`, `v5/abt/${EZLINK}/transactions`]);
+      assert.deepEqual(sg.paths().slice(3), ["v2/users/login", "v2/cards", `v5/emv/${UOB_TOKEN}/transactions`, `v5/abt/${EZLINK}/transactions`]);
       assert.equal(sg.state.calls[5].body.start_date, "20261214");
       assert.equal(sg.state.calls[5].body.end_date, "20261215");
 
@@ -1078,7 +1080,7 @@ test("at startup, a 3-day pause that was really SimplyGo's forced update is lift
     }),
   ));
 
-test("a code not given in time pauses it without asking SimplyGo again", () =>
+test("a code not given in time ends the sign-in without asking SimplyGo again", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
       const { user } = await setup(db, "sg-otp-late");
@@ -1087,11 +1089,12 @@ test("a code not given in time pauses it without asking SimplyGo again", () =>
       await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: NOW });
       const late = new Date(NOW.getTime() + 16 * 60_000);
       sg.state.calls = [];
+      // A first sign-in that wasn't finished keeps no password: signed out, and nothing is due.
       const status = await simplygoStatus(user.id, { db, now: late });
-      assert.equal(status.state, "paused");
-      assert.equal(status.pause?.reason, "otp");
+      assert.equal(status.state, "signed_out");
+      assert.equal(status.lastError?.message, "No code was entered in time.");
       const row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
-      assert.ok(row.nextRunAt && row.nextRunAt >= new Date(status.pause!.until));
+      assert.deepEqual([row.email, row.secret, row.session, row.otp, row.nextRunAt], [null, null, null, null, null]);
       await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: late }), /isn't waiting for a code/);
       assert.equal(sg.state.calls.length, 0);
     }),
@@ -1110,8 +1113,8 @@ test("22 Dec 2026: a code whose sign-in SimplyGo dropped signs in afresh and ema
       sg.state.calls = [];
       const later = new Date(NOW.getTime() + 5 * 60_000);
       await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: later }), (e: SimplyGoServiceError) => e.message === expiredCodeText("email") && e.status === 409);
-      assert.deepEqual(sg.paths(), ["v1/users/authentication", "v2/users/authentication", "v2/users/login", "v1/email-otp"]);
-      assert.equal(sg.state.calls[3].headers["x-client-id"], "client-43");
+      assert.deepEqual(sg.paths(), ["v2/users/login", "v2/users/login", "v1/email-otp"]);
+      assert.equal(sg.state.calls[2].headers["x-client-id"], "client-43");
       const waiting = await simplygoStatus(user.id, { db, now: later });
       assert.equal(waiting.state, "otp");
       assert.equal(waiting.pause, null);
@@ -1140,7 +1143,7 @@ test("22 Dec 2026: a code whose sign-in SimplyGo dropped signs in afresh and ema
     }),
   ));
 
-test("22 Dec 2026, 08:04: the code step answers 'session has expired' 14 s after a fresh sign-in; it stops (no more codes emailed), paused as a code problem with the sign-in's trace, never as a refused password", () =>
+test("the code step answers 'session has expired' 14 s after a fresh sign-in: it stops (no more codes emailed), paused as a code problem with the sign-in's trace, never as a refused password", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
       const { user } = await setup(db, "sg-code-step-broken");
@@ -1150,20 +1153,19 @@ test("22 Dec 2026, 08:04: the code step answers 'session has expired' 14 s after
       await signIn(user.id, { email: EMAIL, password: PASSWORD }, { db, fetch: sg.fetch, now: NOW });
       sg.state.calls = [];
       const soon = new Date(NOW.getTime() + 14_000);
-      await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: soon }), /turned down the code step right after the sign-in.*isn't your password/);
-      // The guessed v2 address once (a 404 here); no new sign-in and no new email: they'd only fail the same way.
-      assert.deepEqual(sg.paths(), ["v1/users/authentication", "v2/users/authentication"]);
+      await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: soon }), /ended the sign-in before its code could be used.*isn't your password.*Sign in again/);
+      // Asked once; no new sign-in and no new email: they'd only fail the same way.
+      assert.deepEqual(sg.paths(), ["v2/users/login"]);
       const status = await simplygoStatus(user.id, { db, now: soon });
-      assert.equal(status.state, "paused");
+      assert.equal(status.state, "signed_out");
       assert.equal(status.pause?.reason, "otp");
       assert.ok(new Date(status.pause!.until).getTime() - soon.getTime() === PAUSE_MS.otp);
       assert.equal(status.lastError?.said, "Your session has expired, please log in again.");
       // What each sign-in request answered, by shape and names: the login's E412 with its header and cookie names, the email, the code check.
       const shape = status.lastError?.shape ?? "";
-      assert.match(shape, /^v2\/users\/login 400 \{code:string,message:string,data:string\} headers\[[^\]]*x-request-id[^\]]*\] cookies\[AWSALB\]/);
+      assert.match(shape, /^v2\/users\/login 401 \{code:string,message:string,data:string\} headers\[[^\]]*x-request-id[^\]]*\] cookies\[AWSALB\]/);
       assert.match(shape, / \| v1\/email-otp 200 /);
-      assert.match(shape, / \| v1\/users\/authentication 401 \{code:string,message:string,data:null\}/);
-      assert.match(shape, / \| v2\/users\/authentication 404 /);
+      assert.match(shape, / \| v2\/users\/login \(code\) 401 \{code:string,message:string,data:null\}/);
       for (const secret of [PASSWORD, "123456", "client-42", "req-secret-1", "cookie-secret-1", EMAIL]) assert.ok(!shape.includes(secret), secret);
       // Signing in again from Settings clears it.
       sg.state.codeStepBroken = false;
@@ -1241,7 +1243,10 @@ test("a mobile number: the code by SMS, Resend and the fresh sign-in too; kept a
       assert.deepEqual(sg.paths(), ["v2/users/login", "v1/mobile-otp"]);
       assert.deepEqual([asked.state, asked.signInBy, asked.account, asked.email], ["otp", "mobile", "+65 •••• 4567", null]);
       assert.ok(!JSON.stringify(asked).includes("9123"));
-      assert.equal((await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } })).email, "+6591234567");
+      // Not the active account yet, and the number isn't readable in what's kept meanwhile.
+      const waiting = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+      assert.equal(waiting.email, null);
+      assert.ok(!JSON.stringify(waiting).includes("91234567"));
       await assert.rejects(submitCode(user.id, "x", { db, fetch: sg.fetch, now: NOW }), /sent you by SMS/);
 
       // Resend within the window, then after it (a fresh sign-in): both by SMS.
@@ -1258,15 +1263,16 @@ test("a mobile number: the code by SMS, Resend and the fresh sign-in too; kept a
       await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: at(15) }), new RegExp(expiredCodeText("mobile")));
       const done = await submitCode(user.id, "123456", deps(db, sg, at(16)));
       assert.equal(done.state, "ok");
+      assert.equal((await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } })).email, "+6591234567");
 
       // Broken at once: the trace has the mobile route, without the number.
       sg.state.knownDevice = false;
       sg.state.codeStepBroken = true;
       await signIn(user.id, { email: MOBILE, password: PASSWORD }, { db, fetch: sg.fetch, now: at(20) });
-      await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: at(21) }), /right after the sign-in/);
+      await assert.rejects(submitCode(user.id, "123456", { db, fetch: sg.fetch, now: at(21) }), /before its code could be used.*Your earlier sign-in is kept/);
       const status = await simplygoStatus(user.id, { db, now: at(21) });
-      assert.equal(status.pause?.reason, "otp");
-      assert.match(status.lastError!.shape!, / \| v1\/mobile-otp 200 .* \| v1\/users\/authentication 401 .* \| v2\/users\/authentication 404 /);
+      assert.deepEqual([status.state, status.pause], ["ok", null]);
+      assert.match(status.lastError!.shape!, / \| v1\/mobile-otp 200 .* \| v2\/users\/login \(code\) 401 /);
       assert.ok(!JSON.stringify(status).includes("9123"));
 
       const wrong = fakeSimplyGo();
@@ -1275,18 +1281,276 @@ test("a mobile number: the code by SMS, Resend and the fresh sign-in too; kept a
     }),
   ));
 
-test("the code step refused with the generic 401 and taken at the v2 address: signed in, and the history is read", () =>
+/** Who the active sign-in is, opened as the service does. */
+async function activeOf(db: PrismaClient, userId: string) {
+  const row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId } });
+  return {
+    email: row.email,
+    password: row.secret ? openCredential(userId, row.secret as any, "simplygo-password") : null,
+    token: row.session ? JSON.parse(openCredential(userId, row.session as any, "simplygo-session")).token : null,
+  };
+}
+
+/** Another SimplyGo account, on a device it doesn't know: its own password, token, client id and card. */
+function otherSimplyGo() {
+  const sg = fakeSimplyGo();
+  Object.assign(sg.state, { password: "another password", token: "tok-other", clientId: "client-99", cards: [{ can: "lta-other", type: "EMV", masked_pan: "4000 XXXX XXXX 7777" }] });
+  return sg;
+}
+const OTHER = { email: MOBILE, password: "another password" };
+const FIRST = { email: EMAIL, password: PASSWORD, token: "tok-1" };
+const SECOND = { email: "+6591234567", password: "another password", token: "tok-other" };
+
+test("signing in to another account: nothing of the active sign-in changes until the cards are read with the new session, then all of it at once", () =>
   withChatDb((db) =>
     withDatabase(db, async () => {
-      const { user } = await setup(db, "sg-code-v2");
+      const { user } = await setup(db, "sg-switch");
+      const first = fakeSimplyGo();
+      await signedIn(db, user.id, first);
+      const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+      const row = () => db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+      const before = await row();
+
+      const sg = otherSimplyGo();
+      const asked = await signIn(user.id, OTHER, deps(db, sg, at(30)));
+      assert.deepEqual([asked.state, asked.account], ["otp", "+65 •••• 4567"]);
+      const waiting = await row();
+      assert.deepEqual([waiting.email, waiting.secret, waiting.session], [before.email, before.secret, before.session]);
+      for (const secret of ["91234567", "another password"]) assert.ok(!JSON.stringify(waiting).includes(secret), secret);
+      // While the code is waited for, the old session isn't used either.
+      first.state.calls = [];
+      assert.deepEqual(await runUser(user.id, deps(db, first, at(31))), { status: "skipped", reason: "otp" });
+      assert.equal(first.state.calls.length, 0);
+
+      // At the moment of the card check, the active sign-in is still the old one.
+      sg.state.calls = [];
+      let during: unknown;
+      const watching = (async (url: string | URL, init?: RequestInit) => {
+        if (String(url).endsWith("v2/cards")) during = await activeOf(db, user.id);
+        return sg.fetch(url, init);
+      }) as typeof fetch;
+      const done = await submitCode(user.id, "123456", { ...deps(db, sg, at(32)), fetch: watching });
+      assert.deepEqual(during, FIRST);
+      assert.deepEqual(await activeOf(db, user.id), SECOND);
+      assert.equal((await row()).otp, null);
+      assert.deepEqual([done.state, done.account, done.lastError], ["ok", "+65 •••• 4567", null]);
+      // The list that proved the session is the one used: v2/cards once, with the new token, then the new account's card alone.
+      assert.deepEqual(sg.paths(), ["v2/users/login", "v2/cards", "v5/emv/lta-other/transactions"]);
+      assert.ok(sg.state.calls.slice(1).every((call) => call.headers["x-auth-token"] === "tok-other" && call.headers["x-client-id"] === "client-99"));
+      assert.deepEqual(done.cards.filter((card) => card.present).map((card) => card.last4), ["7777"]);
+    }),
+  ));
+
+test("a new sign-in that isn't finished, is refused or fails its card check leaves the old one as it was, and its checks carry on", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+      const cases: Array<[string, (userId: string, sg: ReturnType<typeof fakeSimplyGo>) => Promise<void>]> = [
+        [
+          "wrong codes, in words",
+          async (userId, sg) => {
+            for (const code of ["111111", "222222"]) await assert.rejects(submitCode(userId, code, deps(db, sg, at(31))), /didn't take that code.*newest one and try again/);
+            assert.deepEqual(await activeOf(db, userId), FIRST);
+            await assert.rejects(submitCode(userId, "333333", deps(db, sg, at(31))), /didn't take 3 codes\. Your earlier sign-in is kept/);
+          },
+        ],
+        [
+          "wrong codes, as E412",
+          async (userId, sg) => {
+            sg.state.wrongCode = { e412: null };
+            for (const code of ["111111", "222222", "333333"]) await assert.rejects(submitCode(userId, code, deps(db, sg, at(35))), /didn't take/);
+          },
+        ],
+        [
+          "SimplyGo says the sign-in is over",
+          async (userId, sg) => {
+            sg.state.codeStepBroken = true;
+            await assert.rejects(submitCode(userId, "123456", deps(db, sg, at(31))), /ended the sign-in before.*Your earlier sign-in is kept/);
+          },
+        ],
+        [
+          "the password refused when signing in afresh",
+          async (userId, sg) => {
+            sg.state.password = "changed since";
+            await assert.rejects(resendCode(userId, deps(db, sg, at(50))), /refused the mobile number or password.*Your earlier sign-in is kept/);
+          },
+        ],
+        ["the card check refused (401)", async (userId, sg) => {
+          sg.state.cardsStatus = 401;
+          await assert.rejects(submitCode(userId, "123456", deps(db, sg, at(31))), /refused its card list, so it wasn't kept\. Your earlier sign-in is kept/);
+        }],
+        ["the card check refused (403)", async (userId, sg) => {
+          sg.state.cardsStatus = 403;
+          await assert.rejects(submitCode(userId, "123456", deps(db, sg, at(31))), (e: SimplyGoServiceError) => e.status === 400 && /refused its card list/.test(e.message));
+        }],
+        // Nobody opens Settings again: the job itself goes back to the old session once the code's time is up.
+        ["abandoned", async () => undefined],
+      ];
+      for (const [index, [name, fails]] of cases.entries()) {
+        const { user } = await setup(db, `sg-keep-${index}`);
+        const first = fakeSimplyGo();
+        await signedIn(db, user.id, first);
+        const before = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+        const sg = otherSimplyGo();
+        await signIn(user.id, OTHER, deps(db, sg, at(30)));
+        sg.state.calls = [];
+        await fails(user.id, sg);
+        // However it was refused, SimplyGo wasn't asked for another code.
+        assert.ok(!sg.paths().some((path) => path.includes("otp")), name);
+        assert.ok(!sg.paths().includes("v1/user/refresh_token"), name);
+
+        first.state.calls = [];
+        const due = (await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } })).nextRunAt!;
+        assert.ok(due.getTime() <= at(3 * 60).getTime(), `${name}: next check at ${due.toISOString()}`);
+        await sweepSimplyGo(db, new Date(Math.max(due.getTime(), at(41).getTime())), { fetch: first.fetch, random: () => 0.5 });
+        assert.ok(first.state.calls.length > 0, name);
+        assert.ok(first.state.calls.every((call) => call.path.startsWith("v5/") && call.headers["x-auth-token"] === "tok-1"), name);
+        const after = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+        assert.deepEqual([after.email, after.secret, after.session, after.otp, after.pause], [before.email, before.secret, before.session, null, null], name);
+        assert.equal(after.lastSuccessAt!.getTime() > before.lastSuccessAt!.getTime(), true, name);
+      }
+    }),
+  ));
+
+test("a wrong code answered with E412: entered again under the client id it gives, no other code sent; a code with a leading zero is sent whole", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "sg-e412");
       const sg = fakeSimplyGo();
-      sg.state.codeStepBroken = true;
-      sg.state.codeStepV2 = true;
-      const status = await signedIn(db, user.id, sg);
-      assert.equal(status.state, "ok");
-      assert.equal(status.signedIn, true);
-      assert.deepEqual([status.signInBy, status.account, status.email], ["email", EMAIL, EMAIL]);
-      assert.deepEqual(sg.paths().slice(0, 5), ["v2/users/login", "v1/email-otp", "v1/users/authentication", "v2/users/authentication", "v2/cards"]);
+      sg.state.code = "012345";
+      sg.state.wrongCode = { e412: "client-43" };
+      await setEnabled(user.id, true, { db, now: NOW });
+      await signIn(user.id, { email: EMAIL, password: PASSWORD }, deps(db, sg));
+      const later = new Date(NOW.getTime() + 5 * 60_000);
+      sg.state.calls = [];
+      await assert.rejects(submitCode(user.id, "12345", deps(db, sg, later)), (e: SimplyGoServiceError) => e.status === 400 && /didn't take that code/.test(e.message));
+      const status = await simplygoStatus(user.id, { db, now: later });
+      assert.deepEqual([status.state, status.otp?.triesLeft, status.otp?.since], ["otp", 2, NOW.toISOString()]);
+      // Not reached: the code isn't counted as tried.
+      sg.state.fail = 503;
+      await assert.rejects(submitCode(user.id, "012345", deps(db, sg, later)), (e: SimplyGoServiceError) => e.status === 502);
+      sg.state.fail = null;
+      assert.equal((await simplygoStatus(user.id, { db, now: later })).otp?.triesLeft, 2);
+      assert.equal((await submitCode(user.id, "012345", deps(db, sg, later))).state, "ok");
+      assert.deepEqual(sg.paths().slice(0, 4), ["v2/users/login", "v2/users/login", "v2/users/login", "v2/cards"]);
+      assert.deepEqual(sg.state.calls.slice(0, 3).map((call) => [call.body.pin_code, call.headers["x-client-id"]]), [["12345", "client-42"], ["012345", "client-43"], ["012345", "client-43"]]);
+    }),
+  ));
+
+test("the card check isn't answered: the sign-in is kept sealed and checked again without another code, by Check now or the job; refused later, it's dropped", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+      for (const [name, old] of [["sg-check-first", false], ["sg-check-over", true]] as const) {
+        const { user } = await setup(db, name);
+        const row = () => db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+        const nobody = { email: null, password: null, token: null };
+        if (old) await signedIn(db, user.id, fakeSimplyGo());
+        else await setEnabled(user.id, true, { db, now: NOW });
+        const sg = otherSimplyGo();
+        const begin = async (minutes: number) => {
+          sg.state.knownDevice = false;
+          sg.state.cardsStatus = 503;
+          await signIn(user.id, OTHER, deps(db, sg, at(minutes)));
+          await assert.rejects(submitCode(user.id, "123456", deps(db, sg, at(minutes))), (e: SimplyGoServiceError) => e.status === 502 && /no new code is needed.*press Check now/.test(e.message));
+        };
+
+        await begin(30);
+        assert.deepEqual(await activeOf(db, user.id), old ? FIRST : nobody);
+        const kept = await row();
+        assert.equal(kept.nextRunAt!.getTime(), at(30).getTime() + CHECK_BACKOFF[0]);
+        for (const secret of ["tok-other", "another password", "91234567", '"123456"']) assert.ok(!JSON.stringify(kept).includes(secret), secret);
+        const status = await simplygoStatus(user.id, { db, now: at(60) });
+        assert.deepEqual([status.state, status.signedIn, status.otp, status.account], ["backoff", true, null, "+65 •••• 4567"]);
+        assert.match(status.lastError!.shape!, /^v2\/users\/login 401 .* \| v1\/mobile-otp 200 .* \| v2\/users\/login \(code\) 200 .* \| v2\/cards \(check\) 503 /);
+        await assert.rejects(submitCode(user.id, "123456", deps(db, sg, at(31))), /isn't waiting for a code/);
+
+        // Paused by the user and back on: still kept. Check now makes the check, and no sign-in.
+        await setStopped(user.id, true, { db, now: at(31) });
+        assert.equal((await setStopped(user.id, false, { db, now: at(32) })).state, "backoff");
+        sg.state.cardsStatus = null;
+        sg.state.calls = [];
+        const checked = await checkNow(user.id, deps(db, sg, at(33)));
+        assert.deepEqual([checked.result.status, checked.status.state], ["ok", "ok"]);
+        assert.deepEqual(sg.paths(), ["v2/cards", "v5/emv/lta-other/transactions"]);
+        assert.deepEqual(await activeOf(db, user.id), SECOND);
+        assert.equal((await row()).otp, null);
+
+        // The same by the job, for a connection signed out before.
+        await signOut(user.id, { db });
+        await begin(100);
+        sg.state.cardsStatus = null;
+        sg.state.calls = [];
+        assert.equal(await sweepSimplyGo(db, at(105), { fetch: sg.fetch }), 0);
+        assert.equal(await sweepSimplyGo(db, at(111), { fetch: sg.fetch }), 1);
+        assert.deepEqual(sg.paths(), ["v2/cards", "v5/emv/lta-other/transactions"]);
+        assert.deepEqual(await activeOf(db, user.id), SECOND);
+
+        // Refused at the next check: dropped, the one before stays.
+        await begin(200);
+        sg.state.cardsStatus = 401;
+        const refused = await runUser(user.id, deps(db, sg, at(215)));
+        assert.deepEqual([refused.status, (refused as any).signIn], ["error", "dropped"]);
+        assert.equal((await row()).otp, null);
+        assert.deepEqual(await activeOf(db, user.id), SECOND);
+
+        // Signing out forgets a sign-in waiting for its check too.
+        await begin(300);
+        assert.equal((await signOut(user.id, { db })).state, "signed_out");
+        const out = await row();
+        assert.deepEqual([out.email, out.secret, out.session, out.otp, out.nextRunAt], [null, null, null, null, null]);
+      }
+    }),
+  ));
+
+test("signed out while the code or the card check is on its way: the sign-in doesn't come back", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      for (const [index, step] of ["v2/users/login", "v2/cards"].entries()) {
+        const { user } = await setup(db, `sg-out-meanwhile-${index}`);
+        const sg = fakeSimplyGo();
+        await setEnabled(user.id, true, { db, now: NOW });
+        await signIn(user.id, { email: EMAIL, password: PASSWORD }, deps(db, sg));
+        const leaving = (async (url: string | URL, init?: RequestInit) => {
+          const answer = await sg.fetch(url, init);
+          if (String(url).endsWith(step)) await signOut(user.id, { db });
+          return answer;
+        }) as typeof fetch;
+        await submitCode(user.id, "123456", { ...deps(db, sg), fetch: leaving }).catch((e) => assert.match(e.message, /replaced or cancelled/));
+        const row = await db.simplyGoConnection.findUniqueOrThrow({ where: { userId: user.id } });
+        assert.deepEqual([row.email, row.secret, row.session, row.otp], [null, null, null, null], step);
+      }
+    }),
+  ));
+
+test("a connection with an account but no session, paused by a failed code step (22 Dec 2026), signs in from Settings; a device SimplyGo knows is checked too", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user } = await setup(db, "sg-paused");
+      const sg = fakeSimplyGo();
+      await signedIn(db, user.id, sg);
+      const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+      const pause = { reason: "otp", message: "SimplyGo turned down the code step.", at: NOW.toISOString(), until: at(3 * 24 * 60).toISOString() };
+      await db.simplyGoConnection.update({ where: { userId: user.id }, data: { session: Prisma.DbNull, pause, nextRunAt: at(3 * 24 * 60) } });
+      sg.state.knownDevice = false;
+      const stuck = await simplygoStatus(user.id, { db, now: at(30) });
+      assert.deepEqual([stuck.state, stuck.signedIn], ["paused", false]);
+
+      assert.equal((await signIn(user.id, { email: EMAIL, password: PASSWORD }, deps(db, sg, at(30)))).state, "otp");
+      const done = await submitCode(user.id, "123456", deps(db, sg, at(31)));
+      assert.deepEqual([done.state, done.signedIn, done.pause], ["ok", true, null]);
+
+      // Known now: no code, and the session still has to pass the card check before it replaces the active one.
+      const second = { ...FIRST, token: "tok-2nd" };
+      sg.state.token = "tok-2nd";
+      sg.state.cardsStatus = 401;
+      await assert.rejects(signIn(user.id, { email: EMAIL, password: PASSWORD }, deps(db, sg, at(60))), /refused its card list/);
+      assert.deepEqual(await activeOf(db, user.id), FIRST);
+      sg.state.cardsStatus = null;
+      sg.state.calls = [];
+      assert.equal((await signIn(user.id, { email: EMAIL, password: PASSWORD }, deps(db, sg, at(61)))).state, "ok");
+      assert.deepEqual(sg.paths().slice(0, 2), ["v2/users/login", "v2/cards"]);
+      assert.deepEqual(await activeOf(db, user.id), second);
     }),
   ));
 
@@ -1336,6 +1600,25 @@ test("the SimplyGo API: read scopes for status, cards and journeys, accounts:wri
       assert.equal(refreshed.status, 200);
       assert.deepEqual(await refreshed.json(), { result: { status: "skipped", reason: "stopped" } });
       assert.equal((await fetch(`${base}/code`, { method: "POST", headers: writer, body: JSON.stringify({ code: "123456" }) })).status, 409);
+
+      // A code through the API with leading zeros: a string to the end; as a number it's refused, not sent short.
+      const real = globalThis.fetch;
+      sg.state.knownDevice = false;
+      sg.state.code = "012345";
+      globalThis.fetch = ((url: string | URL, init?: RequestInit) => (String(url).startsWith(API_URL) ? sg.fetch(url, init) : real(url, init))) as typeof fetch;
+      try {
+        const post = (path: string, body: unknown) => real(`${base}${path}`, { method: "POST", headers: writer, body: JSON.stringify(body) });
+        assert.equal(((await (await post("/sign-in", { email: MOBILE, password: PASSWORD })).json()) as any).state, "otp");
+        sg.state.calls = [];
+        assert.equal((await post("/code", { code: 12345 })).status, 400);
+        assert.equal(sg.state.calls.length, 0);
+        const taken = await post("/code", { code: "012345" });
+        assert.equal(taken.status, 200);
+        assert.equal(((await taken.json()) as any).signInBy, "mobile");
+        assert.equal(sg.state.calls[0].body.pin_code, "012345");
+      } finally {
+        globalThis.fetch = real;
+      }
     } finally {
       server.close();
     }

@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { globallyOff, liftForcedUpdatePauses, runSimplyGo, type Deps } from "./service";
 import { syncJourneyRule } from "./journey-rule";
 
@@ -10,7 +10,8 @@ import { syncJourneyRule } from "./journey-rule";
 export async function sweepSimplyGo(db: PrismaClient, now = new Date(), deps: Omit<Deps, "db" | "now"> = {}) {
   if (globallyOff()) return 0;
   const due = await db.simplyGoConnection.findMany({
-    where: { enabled: true, stopped: false, email: { not: null }, nextRunAt: { lte: now } },
+    // No email yet, but a first sign-in whose card check is still to be made (otp): due too.
+    where: { enabled: true, stopped: false, OR: [{ email: { not: null } }, { otp: { not: Prisma.DbNull } }], nextRunAt: { lte: now } },
     select: { userId: true },
   });
   for (const { userId } of due) await runSimplyGo(userId, { ...deps, db, now });

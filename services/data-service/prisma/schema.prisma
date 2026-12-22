@@ -1618,7 +1618,8 @@ model SimplyGoConnection {
   session        Json?
   /// The "device" Fortuna signs in as, the same every time, so SimplyGo asks for a code once.
   deviceId       String    @map("device_id")
-  /// A one-time code is waited for: { since, until, tries, sent, clientId }.
+  /// A new sign-in under way, apart from the active email, secret and session until SimplyGo's card list takes it (service.ts Pending):
+  /// { login, since, until, tries, sent, clientId, session? }, the login and session sealed (simplygo-login, simplygo-session).
   otp            Json?
   /// Stopped by a failure: { reason, message, at, until }.
   pause          Json?

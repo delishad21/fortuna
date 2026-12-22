@@ -54,10 +54,9 @@ export const CARDS_TTL = DAY;
 /**
  * A one-time code is waited for this long, and a pending code sign-in is taken
  * to live this long on SimplyGo's side: Resend after it signs in afresh rather
- * than emailing a code for a sign-in SimplyGo has dropped. How long SimplyGo
- * really keeps one isn't known (the app's code doesn't say); on 22 Dec 2026 one
- * was gone after 95 minutes. A code sent for one that's gone sooner is answered
- * "session has expired", and Fortuna then signs in afresh.
+ * than sending a code for a sign-in SimplyGo has dropped. How long SimplyGo
+ * really keeps one isn't known (the app's code doesn't say). A code for one it
+ * says is gone sooner ("session has expired") makes Fortuna sign in afresh.
  */
 export const OTP_MINUTES = 10;
 export const MAX_CODES = 3;
@@ -66,6 +65,11 @@ export const MAX_RESTARTS = 3;
 /** Network and server errors: the next try not before 2 h, doubling to 24 h; the third in a row pauses. */
 export const ERROR_BACKOFF = [2 * HOUR, 4 * HOUR, 8 * HOUR, 24 * HOUR];
 export const MAX_ERRORS = 3;
+/**
+ * A new sign-in SimplyGo took but whose card check wasn't answered: checked again this soon (the user is waiting, and its
+ * token may not last), whatever the slots say; the MAX_ERRORS-th failure in a row pauses like any other.
+ */
+export const CHECK_BACKOFF = [10 * MINUTE, 30 * MINUTE];
 
 export type PauseReason = "login" | "otp" | "changed" | "errors" | "outdated";
 /**

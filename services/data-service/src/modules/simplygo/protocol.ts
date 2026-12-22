@@ -3,19 +3,34 @@ import { signInByOf } from "./account";
 
 /**
  * SimplyGo's own API, as the SimplyGo 9.32.0 app uses it (decompiled in
- * twee-e3f6, ported from twee's server/src/simplygo-history.ts in fortu-ef11;
- * confirmed live on 15 Dec 2026: a sign-in with an emailed code, then 7 legs
- * over 2 days). Pure apart from SimplyGoApi's fetch, which tests replace.
+ * twee-e3f6, ported from twee's server/src/simplygo-history.ts in fortu-ef11),
+ * with the code step as the 9.34.0 one takes it. Pure apart from SimplyGoApi's
+ * fetch, which tests replace.
  *
- * EZ-Link's BFF is signed in to with the account's email and password
- * (v2/users/login). A device SimplyGo doesn't know gets E412 (or E451) with the
- * account's client id: a one-time code is emailed (v1/email-otp) and signed in
- * with (v1/users/authentication, pin_code). Every request carries the
- * session's X-AUTH-TOKEN and X-CLIENT-ID beside the app's own X-APP-* headers
- * (RefreshTokenInterceptor); a 401 is refreshed at v1/user/refresh_token, and
- * failing that signed in again (a known device needs no code). There is no app
- * key: the 2021 "amx" signer is still in the APK, but nothing calls it and the
- * gateway refuses it.
+ * The sign-in, all at EZ-Link's BFF (confirmed live on 22 Dec 2026 by Johan's
+ * standalone tester with the 9.34.0 profile, up to and including the cards):
+ *   1. POST v2/users/login with the account and password → 401, E412 and the
+ *      account's client id, for a device SimplyGo doesn't know;
+ *   2. POST v1/mobile-otp (an SMS) or v1/email-otp (an email) → 200;
+ *   3. POST v2/users/login again, the same body plus pin_code, under that
+ *      client id → 200 and the session;
+ *   4. GET v2/cards with the session → 200, the linked cards.
+ * Fortuna used to send step 3 to v1/users/authentication, as 9.32.0 does. That
+ * worked on 15 Dec 2026 (then 7 legs over 2 days were read); since 9.34.0 is
+ * sent it answers 401 "Your session has expired, please log in again." however
+ * fresh the sign-in. The address is the leading explanation: not every
+ * difference between the two clients was tried apart.
+ *
+ * ASSUMED, not seen live: what step 3 answers for a wrong or old code. It's the
+ * login's own address, so it may ask for a code again (E412, or E451 by email);
+ * that and any refusal that doesn't plainly say the session expired are read as
+ * a code that wasn't taken (readAnswer), never as a reason to send another.
+ *
+ * Every request carries the session's X-AUTH-TOKEN and X-CLIENT-ID beside the
+ * app's own X-APP-* headers (RefreshTokenInterceptor); a 401 is refreshed at
+ * v1/user/refresh_token, and failing that signed in again (a known device needs
+ * no code). There is no app key: the 2021 "amx" signer is still in the APK, but
+ * nothing calls it and the gateway refuses it.
  *
  * v2/cards lists the cards (CardEntity: can, type, masked_pan); only ABT
  * (SimplyGo EZ-Link) and EMV (bank) cards have this history.
@@ -37,20 +52,13 @@ import { signInByOf } from "./account";
  * looked up (Apple's public lookup API), and the request sent once more with
  * it when it's newer; later requests in this process send it too.
  *
- * 22 Dec 2026, the first code sign-in since 9.34.0 was sent: v2/users/login
- * answered E412 and the code was emailed as before, but v1/users/authentication
- * answered 401 "Your session has expired, please log in again." 14 seconds
- * later. The 9.34 app's sign-in couldn't be compared (its APK wasn't fetched),
- * so each sign-in request leaves a trace (endpoint, status, the answer's shape,
- * its header and cookie names; never a value) that Fortuna keeps with the
- * failure, to show what the newer BFF answers.
+ * Each request of a sign-in leaves a trace (which step, status, the answer's
+ * shape, its header and cookie names; never a value) that Fortuna keeps with a
+ * failure. Steps 1 and 3 share an address, so the trace names step 3
+ * "v2/users/login (code)" and step 4 "v2/cards (check)".
  *
- * Signing in with a mobile number (fortu-9247) follows 9.32.0's
- * TfaLoginPresenterV2.sendOTP: the same v2/users/login and
- * v1/users/authentication with the number as mobile_or_email, the code asked
- * for at v1/mobile-otp (an SMS; MobileOtpRequest is {mobile} alone) instead of
- * v1/email-otp. Read in the 9.32.0 app, not seen live yet, and it may end at
- * the same 401; see also ENDPOINTS.loginWithCodeV2.
+ * A mobile number (fortu-9247) goes as mobile_or_email to the same address, as
+ * 9.32.0's TfaLoginPresenterV2 does; MobileOtpRequest is {mobile} alone.
  */
 
 // ── Requests ──────────────────────────────────────────────────────────────
@@ -60,14 +68,8 @@ export const API_URL = "https://simplygobff.ezlink.com.sg/";
 /** The X-APP-VERSION sent unless SIMPLYGO_APP_VERSION says otherwise, or the App Store has a newer one (latestAppVersion). */
 export const APP_VERSION = "9.34.0";
 export const ENDPOINTS = {
+  /** Both steps of a sign-in: the account and password, then the same with the code (pin_code). */
   login: "v2/users/login",
-  loginWithCode: "v1/users/authentication",
-  /**
-   * A GUESS, not seen in any version of the app: v2/users/login has a v2, so the
-   * code step may have moved there too. Tried once, only after loginWithCode's
-   * generic "session has expired" 401 (SimplyGoApi.verify).
-   */
-  loginWithCodeV2: "v2/users/authentication",
   sendCode: "v1/email-otp",
   /** OtpApi.sendMobileOtp: the code by SMS, for a sign-in with a mobile number. */
   sendMobileCode: "v1/mobile-otp",
@@ -75,8 +77,9 @@ export const ENDPOINTS = {
   cards: "v2/cards",
   trips: (kind: CardKind, ref: string) => `v5/${kind}/${encodeURIComponent(ref)}/transactions`,
 } as const;
-/** The requests of a sign-in, whose answers are traced (traceOf). */
-const SIGN_IN_ENDPOINTS = new Set<string>([ENDPOINTS.login, ENDPOINTS.loginWithCode, ENDPOINTS.loginWithCodeV2, ENDPOINTS.sendCode, ENDPOINTS.sendMobileCode]);
+/** What a sign-in's trace calls the steps whose address alone doesn't say which they are. */
+const CODE_STEP = `${ENDPOINTS.login} (code)`;
+const CARD_CHECK = `${ENDPOINTS.cards} (check)`;
 /** What Fortuna says it is, where the app sends Build.MANUFACTURER and MODEL. */
 export const DEVICE_NAME = "Fortuna server";
 const OS_VERSION = "Android 14 ( API 34)";
@@ -118,13 +121,12 @@ export type ErrorKind =
   | "session"
   /** A one-time code is asked for. */
   | "otp"
-  /** A code that wasn't taken. */
+  /** A code that wasn't taken, or a refusal at the code step that doesn't say why: entered again, never sent again by itself. */
   | "badCode"
   /**
-   * The code step's sign-in is gone on SimplyGo's side (a 401 at
-   * v1/users/authentication, "Your session has expired, please log in again."):
-   * not the password, which v2/users/login already took. Signed in afresh, a
-   * new code is emailed.
+   * The code step says the sign-in it belongs to is over ("Your session has
+   * expired, please log in again."): not the password, which SimplyGo already
+   * took. Only signing in afresh, with a new code, gets further.
    */
   | "otpExpired"
   /** SimplyGo wants a newer app version than Fortuna sent (its forced-update 400). */
@@ -138,17 +140,14 @@ export class SimplyGoError extends Error {
   readonly shape?: string;
   /** What SimplyGo's own answer said, cut short (never echoes what was sent). */
   readonly said?: string;
-  /** otp: the account's client id the code is sent and checked under (E412's data). */
+  /** otp: the account's client id the code is sent and checked under (E412's data); badCode: a new one, when the answer gave it. */
   readonly clientId?: string;
-  /** otpExpired: the generic answer (401, no code, "Your session has expired…"), which doesn't say the code was looked at. */
-  readonly generic?: boolean;
-  constructor(kind: ErrorKind, message: string, extra: { shape?: string; said?: string; clientId?: string; generic?: boolean } = {}) {
+  constructor(kind: ErrorKind, message: string, extra: { shape?: string; said?: string; clientId?: string } = {}) {
     super(message);
     this.kind = kind;
     if (extra.shape) this.shape = extra.shape;
     if (extra.said) this.said = extra.said;
     if (extra.clientId) this.clientId = extra.clientId;
-    if (extra.generic) this.generic = true;
   }
 }
 
@@ -184,7 +183,7 @@ const PHONE = /\+?\d[\d -]{6,}\d/g;
 const BAD_REQUEST = /api request error|require not empty|invalid request/i;
 /** The BFF's forced update: "A newer version of the app is available. To continue using this service, please update to the latest version and try again." */
 export const FORCED_UPDATE = /newer version of the app|update to the latest version/i;
-/** A 401 at the code step that's plainly about the code itself ("Invalid OTP."); any other 401 there is the pending sign-in gone. */
+/** What SimplyGo says when it's about the code itself ("Invalid OTP."), whatever else it says. */
 const BAD_CODE = /\b(otp|code|pin)\b.*\b(invalid|incorrect|wrong|mismatch|not match)|\b(invalid|incorrect|wrong)\b.*\b(otp|code|pin)\b/i;
 const SESSION_EXPIRED = /session (has )?expired|expired session|log ?in again/i;
 
@@ -201,7 +200,9 @@ export function readAnswer(status: number, json: unknown, during: "signIn" | "ot
     return json.data;
   }
   const code = text(pick(json, "code", "status_code")) ?? "";
-  const said = (text(pick(json, "message", "status_text")) ?? "").replace(PHONE, "•••").slice(0, 200);
+  const words = (text(pick(json, "message", "status_text")) ?? "").replace(PHONE, "•••");
+  // At the code step, not the code either, should an answer repeat it.
+  const said = (during === "otp" ? words.replace(/\d{4,}/g, "•••") : words).slice(0, 200);
   const extra = said ? { said } : {};
   if (FORCED_UPDATE.test(said)) throw new SimplyGoError("outdated", "SimplyGo needs a newer app version.", extra);
   if (status === 400 && BAD_REQUEST.test(said)) throw new SimplyGoError("changed", "SimplyGo didn't take Fortuna's request as sent.", extra);
@@ -214,9 +215,12 @@ export function readAnswer(status: number, json: unknown, during: "signIn" | "ot
     throw new SimplyGoError("login", `SimplyGo refused the sign-in (${status}${code ? ` ${code}` : ""}).`, extra);
   }
   if (during === "otp") {
-    // 22 Dec 2026: a code for a sign-in SimplyGo had dropped got 401 "Your session has expired, please log in again."
-    if (status === 401 && (SESSION_EXPIRED.test(said) || !BAD_CODE.test(said)))
-      throw new SimplyGoError("otpExpired", "SimplyGo's sign-in for that code has expired.", { ...extra, generic: !code && SESSION_EXPIRED.test(said) });
+    // The code step is the login's own address, so it can ask for a code again (assumed: for a wrong or missing one).
+    if (codeNeeded(code, mobile)) {
+      const clientId = text(json.data);
+      throw new SimplyGoError("badCode", "SimplyGo didn't take that code.", clientId ? { clientId } : {});
+    }
+    if (SESSION_EXPIRED.test(said) && !BAD_CODE.test(said)) throw new SimplyGoError("otpExpired", "SimplyGo's sign-in for that code has expired.", extra);
     throw new SimplyGoError("badCode", "SimplyGo didn't take that code.", extra);
   }
   if (status === 401 || status === 403) throw new SimplyGoError("session", `SimplyGo answered ${status}.`, extra);
@@ -647,15 +651,15 @@ const outdated = (e: SimplyGoError, version: string) =>
   new SimplyGoError("outdated", `SimplyGo needs a newer app version than ${version}; Fortuna will retry.`, e.said ? { said: e.said } : {});
 
 /**
- * One request's trace, for a failed sign-in: `v2/users/login 400 {code:string,…} headers[…] cookies[…]`.
+ * One request's trace, for a failed sign-in: `v2/users/login 401 {code:string,…} headers[…] cookies[…]`.
  * Names and shapes only: no header, cookie or body value (and no long number or
  * address, should an answer ever use one as a key).
  */
-export function traceOf(endpoint: string, res: Response, json: unknown) {
+export function traceOf(step: string, res: Response, json: unknown) {
   const headers = [...res.headers.keys()].filter((name) => name !== "set-cookie").sort();
   const cookies = (res.headers.getSetCookie?.() ?? []).map((cookie) => cookie.split("=")[0].trim()).filter(Boolean);
   const shape = json === undefined ? "(not JSON)" : shapeOf(json).replace(/\d{6,}|[^\s{},:[\]]+@[^\s{},:[\]]+/g, "#");
-  return `${endpoint} ${res.status} ${shape} headers[${headers.join(",")}]${cookies.length ? ` cookies[${cookies.join(",")}]` : ""}`;
+  return `${step} ${res.status} ${shape} headers[${headers.join(",")}]${cookies.length ? ` cookies[${cookies.join(",")}]` : ""}`;
 }
 
 /**
@@ -665,6 +669,9 @@ export function traceOf(endpoint: string, res: Response, json: unknown) {
  * mobile only when it matches ^[89][0-9]{7}$ (StringUtils.m).
  */
 const mobileSent = (account: string) => account.slice(3);
+
+/** A request's body and headers' session, who's asking (readAnswer), and for a sign-in's requests the step its trace names. */
+type RequestOptions = { body?: Obj; session?: Partial<Session>; during?: "signIn" | "otp" | "call"; step?: string };
 
 /** One request at a time. `count` is how many were sent, for the per-run cap; `trace` what the sign-in requests answered (traceOf). */
 export class SimplyGoApi {
@@ -681,11 +688,7 @@ export class SimplyGoApi {
    * with it. Not had, or turned away again, the outdated error stands, naming
    * the version sent.
    */
-  async request(
-    method: "GET" | "POST",
-    endpoint: string,
-    o: { body?: Obj; session?: Partial<Session>; during?: "signIn" | "otp" | "call" } = {},
-  ): Promise<unknown> {
+  async request(method: "GET" | "POST", endpoint: string, o: RequestOptions = {}): Promise<unknown> {
     const sent = appVersionFor(this.config.appVersion);
     try {
       return await this.send(method, endpoint, o, sent);
@@ -704,14 +707,8 @@ export class SimplyGoApi {
     }
   }
 
-  private async send(
-    method: "GET" | "POST",
-    endpoint: string,
-    o: { body?: Obj; session?: Partial<Session>; during?: "signIn" | "otp" | "call" },
-    appVersion: string,
-  ): Promise<unknown> {
+  private async send(method: "GET" | "POST", endpoint: string, o: RequestOptions, appVersion: string): Promise<unknown> {
     const url = `${this.config.apiUrl}${endpoint}`;
-    const signingIn = SIGN_IN_ENDPOINTS.has(endpoint);
     this.count++;
     let res: Response;
     try {
@@ -728,11 +725,11 @@ export class SimplyGoApi {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
-      if (signingIn) this.trace.push(`${endpoint} (not reached)`);
+      if (o.step) this.trace.push(`${o.step} (not reached)`);
       throw new SimplyGoError("network", "SimplyGo couldn't be reached.");
     }
     if (res.status === 429 || res.status >= 500) {
-      if (signingIn) this.trace.push(traceOf(endpoint, res, await res.json().catch(() => undefined)));
+      if (o.step) this.trace.push(traceOf(o.step, res, await res.json().catch(() => undefined)));
       throw new SimplyGoError("network", `SimplyGo answered ${res.status}.`);
     }
     const raw = await res.text();
@@ -740,12 +737,12 @@ export class SimplyGoApi {
     let json: unknown;
     try {
       json = JSON.parse(raw);
-      if (signingIn) this.trace.push(traceOf(endpoint, res, json));
+      if (o.step) this.trace.push(traceOf(o.step, res, json));
     } catch {
-      if (signingIn) this.trace.push(traceOf(endpoint, res, undefined));
-      // A gateway's own refusal (no EZ-Link envelope) reads like the session's (at the code step, the pending sign-in's).
+      if (o.step) this.trace.push(traceOf(o.step, res, undefined));
+      // A gateway's own refusal (no EZ-Link envelope) reads like the session's; at the code step it says nothing of the sign-in.
       if ((res.status === 401 || res.status === 403) && o.during !== "signIn")
-        throw new SimplyGoError(o.during === "otp" ? "otpExpired" : "session", `SimplyGo answered ${res.status}.`);
+        throw o.during === "otp" ? new SimplyGoError("badCode", "SimplyGo didn't take that code.") : new SimplyGoError("session", `SimplyGo answered ${res.status}.`);
       throw new SimplyGoError("changed", `SimplyGo answered ${res.status} with something that isn't JSON.`);
     }
     return readAnswer(res.status, json, o.during ?? "call", this.mobile);
@@ -755,7 +752,7 @@ export class SimplyGoApi {
     return signInByOf(this.config.account) === "mobile";
   }
 
-  /** TfaAuthorizeRequest: what both sign-ins send (Gson leaves out pin_code while it's null). */
+  /** TfaAuthorizeRequest: what both steps of a sign-in send, the same but for the code (a string, so its leading zeros stay). */
   private credentials(deviceId: string, code?: string): Obj {
     return { mobile_or_email: this.mobile ? mobileSent(this.config.account) : this.config.account, password: this.config.password, device_id: deviceId, device_name: DEVICE_NAME, ...(code ? { pin_code: code } : {}) };
   }
@@ -768,7 +765,7 @@ export class SimplyGoApi {
    */
   async signIn(deviceId: string): Promise<Session> {
     try {
-      return this.sessionFrom(await this.request("POST", ENDPOINTS.login, { body: this.credentials(deviceId), during: "signIn" }));
+      return this.sessionFrom(await this.request("POST", ENDPOINTS.login, { body: this.credentials(deviceId), during: "signIn", step: ENDPOINTS.login }));
     } catch (e) {
       if (!(e instanceof SimplyGoError) || e.kind !== "otp" || !e.clientId) throw e;
       await this.sendOtp(e.clientId);
@@ -777,31 +774,20 @@ export class SimplyGoApi {
   }
 
   /**
-   * Signs in with the code (v1/users/authentication, pin_code), under the client
-   * id E412 gave. Answered with the generic 401 that doesn't say the code was
-   * looked at, the same request goes once to the guessed v2 address: never
-   * twice (not even for a newer app version), and never after a wrong code.
-   * Whatever goes wrong there, v1's own failure stands; the trace has both.
+   * Signs in with the code: v2/users/login again, the same body plus pin_code,
+   * under the client id E412 gave. Sent once: nothing else is tried for it.
    */
   async verify(deviceId: string, code: string, clientId: string): Promise<Session> {
-    const o = { body: this.credentials(deviceId, code), session: { clientId }, during: "otp" as const };
-    try {
-      return this.sessionFrom(await this.request("POST", ENDPOINTS.loginWithCode, o));
-    } catch (e) {
-      if (!(e instanceof SimplyGoError) || !e.generic) throw e;
-      try {
-        return this.sessionFrom(await this.send("POST", ENDPOINTS.loginWithCodeV2, o, appVersionFor(this.config.appVersion)));
-      } catch {
-        throw e;
-      }
-    }
+    return this.sessionFrom(
+      await this.request("POST", ENDPOINTS.login, { body: this.credentials(deviceId, code), session: { clientId }, during: "otp", step: CODE_STEP }),
+    );
   }
 
   /** Sends a code to the account: by SMS to a mobile number (MobileOtpRequest), else by email (EmailOtpRequest). */
   async sendOtp(clientId: string): Promise<void> {
     await (this.mobile
-      ? this.request("POST", ENDPOINTS.sendMobileCode, { body: { mobile: mobileSent(this.config.account) }, session: { clientId } })
-      : this.request("POST", ENDPOINTS.sendCode, { body: { check_availability: false, email: this.config.account }, session: { clientId } }));
+      ? this.request("POST", ENDPOINTS.sendMobileCode, { body: { mobile: mobileSent(this.config.account) }, session: { clientId }, step: ENDPOINTS.sendMobileCode })
+      : this.request("POST", ENDPOINTS.sendCode, { body: { check_availability: false, email: this.config.account }, session: { clientId }, step: ENDPOINTS.sendCode }));
   }
 
   /** A new access token for the session (RefreshTokenInterceptor, on a 401). */
@@ -821,8 +807,9 @@ export class SimplyGoApi {
     return s;
   }
 
-  async cards(session: Session): Promise<CardInfo[]> {
-    return parseCards(await this.request("GET", ENDPOINTS.cards, { session }));
+  /** The account's cards; `check` when it's a new sign-in's last step, so it's in the trace. */
+  async cards(session: Session, check = false): Promise<CardInfo[]> {
+    return parseCards(await this.request("GET", ENDPOINTS.cards, { session, ...(check ? { step: CARD_CHECK } : {}) }));
   }
 
   /** The body v5 is asked with: AbtTransactionRequestV5 with fetch_all and the card's own dates, or EmvTransactionRequestV5's days. */

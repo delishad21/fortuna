@@ -77,7 +77,7 @@ describe("requests, as the 9.32.0 app sends them", () => {
 
   test("the sign-in: v2/users/login with TfaAuthorizeRequest; E412 sends the code by email under the account's client id", async () => {
     const { sent, fetchFn } = recorder([
-      { status: 400, json: { code: "E412", message: "Two-factor authentication required", data: "client-42", error: [] } },
+      { status: 401, json: { code: "E412", message: "Two-factor authentication required", data: "client-42", error: [] } },
       { status: 200, json: { code: "", message: "", data: null } },
     ]);
     const api = new SimplyGoApi(CONFIG, fetchFn);
@@ -92,13 +92,65 @@ describe("requests, as the 9.32.0 app sends them", () => {
     assert.equal(api.count, 2);
   });
 
-  test("the code: v1/users/authentication with pin_code → the session from UserEntity", async () => {
-    const { sent, fetchFn } = recorder([{ status: 200, json: { code: "", message: "", data: { access_token: "tok", refresh_token: "ref", client_id: "client-42", email: "x" } } }]);
-    const s = await new SimplyGoApi(CONFIG, fetchFn).verify("1234567890", "123456", "client-42");
-    assert.deepEqual(s, { token: "tok", refresh: "ref", clientId: "client-42" });
-    assert.equal(sent[0].url, "https://simplygobff.ezlink.com.sg/v1/users/authentication");
-    assert.deepEqual(sent[0].body, { mobile_or_email: CONFIG.account, password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server", pin_code: "123456" });
-    assert.equal(sent[0].headers["x-client-id"], "client-42");
+  for (const account of [CONFIG.account, "+6591234567"]) {
+    const by = signInByOf(account);
+    test(`the whole sign-in by ${by}: login, the code sent, the login again with pin_code, the cards; exact addresses, bodies and headers`, async () => {
+      const { sent, fetchFn } = recorder([
+        { status: 401, json: { code: "E412", message: "Two-factor authentication required", data: "client-42" } },
+        { status: 200, json: { code: "", message: "", data: null, error: [] } },
+        { status: 200, json: { code: "", message: "", data: { access_token: "tok", refresh_token: "ref", client_id: "client-42", email: "x" } } },
+        { status: 200, json: { code: "", message: "", data: { allCards: [] } } },
+      ]);
+      const api = new SimplyGoApi({ ...CONFIG, account, appVersion: "9.34.0" }, fetchFn);
+      await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "otp" && e.clientId === "client-42");
+      const session = await api.verify("1234567890", "012345", "client-42");
+      assert.deepEqual(session, { token: "tok", refresh: "ref", clientId: "client-42" });
+      assert.deepEqual(await api.cards(session, true), []);
+
+      const mobile = by === "mobile";
+      const login = { mobile_or_email: mobile ? "91234567" : "rider@example.test", password: "correct horse", device_id: "1234567890", device_name: "Fortuna server" };
+      const headers = (token: string, clientId: string) => ({
+        "content-type": "application/json",
+        accept: "application/json,image/*",
+        "x-auth-token": token,
+        "x-client-id": clientId,
+        "x-app-type": "ANDROID",
+        "x-app-version": "9.34.0",
+        "x-device-model": "Fortuna server",
+        "x-os-version": "Android 14 ( API 34)",
+      });
+      const base = "https://simplygobff.ezlink.com.sg/";
+      assert.deepEqual(sent, [
+        { url: `${base}v2/users/login`, method: "POST", headers: headers("", ""), body: login },
+        mobile
+          ? { url: `${base}v1/mobile-otp`, method: "POST", headers: headers("", "client-42"), body: { mobile: "91234567" } }
+          : { url: `${base}v1/email-otp`, method: "POST", headers: headers("", "client-42"), body: { check_availability: false, email: "rider@example.test" } },
+        // The first body plus the code, a string with its leading zero.
+        { url: `${base}v2/users/login`, method: "POST", headers: headers("", "client-42"), body: { ...login, pin_code: "012345" } },
+        { url: `${base}v2/cards`, method: "GET", headers: headers("tok", "client-42"), body: undefined },
+      ]);
+      // The two logins are told apart in the trace, which has nothing of what was sent or answered.
+      assert.deepEqual(
+        api.trace.map((line) => line.replace(/ \{.*/, "")),
+        ["v2/users/login 401", `v1/${mobile ? "mobile" : "email"}-otp 200`, "v2/users/login (code) 200", "v2/cards (check) 200"],
+      );
+      for (const secret of ["91234567", "rider@", "correct horse", "012345", "tok", "client-42"]) assert.ok(!api.trace.join().replace(/_token/g, "").includes(secret), secret);
+    });
+  }
+
+  test("a wrong code: E412 again (or E451 by email) is a code not taken, with the new client id if it gives one; sent once, no other code asked for", async () => {
+    const answers = [
+      { status: 401, json: { code: "E412", message: "Two-factor authentication required", data: "client-43" }, clientId: "client-43" },
+      { status: 401, json: { code: "E412", message: "Two-factor authentication required", data: null }, clientId: undefined },
+      { status: 400, json: { code: "E451", message: "x", data: "client-43" }, clientId: "client-43" },
+      { status: 400, json: { code: "E403", message: "Invalid OTP.", data: null }, clientId: undefined },
+      { status: 401, json: { code: null, message: "Unauthorized", data: null }, clientId: undefined },
+    ];
+    for (const { clientId, ...answer } of answers) {
+      const { sent, fetchFn } = recorder([answer]);
+      await assert.rejects(new SimplyGoApi(CONFIG, fetchFn).verify("1234567890", "123456", "client-42"), (e: SimplyGoError) => e.kind === "badCode" && e.clientId === clientId);
+      assert.deepEqual(sent.map((s) => s.url.replace(API_URL, "")), ["v2/users/login"]);
+    }
   });
 
   test("cards and a card's journeys: v2/cards, then v5/{abt|emv}/{can}/transactions with yyyyMMdd days", async () => {
@@ -171,8 +223,8 @@ describe("requests, as the 9.32.0 app sends them", () => {
     await assert.rejects(new SimplyGoApi(CONFIG, gateway).cards({ token: "t", refresh: "", clientId: "c" }), (e: SimplyGoError) => e.kind === "session");
     const html = (async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch;
     await assert.rejects(new SimplyGoApi(CONFIG, html).cards({ token: "t", refresh: "", clientId: "c" }), (e: SimplyGoError) => e.kind === "changed");
-    // At the code step the gateway's refusal is the pending sign-in gone, not the password.
-    await assert.rejects(new SimplyGoApi(CONFIG, gateway).verify("1234567890", "123456", "client-42"), (e: SimplyGoError) => e.kind === "otpExpired");
+    // At the code step the gateway's refusal says nothing of the sign-in: the code can be entered again.
+    await assert.rejects(new SimplyGoApi(CONFIG, gateway).verify("1234567890", "123456", "client-42"), (e: SimplyGoError) => e.kind === "badCode");
   });
 
   test("22 Dec 2026: a code whose sign-in SimplyGo dropped gets 401 'session has expired', read as otpExpired, not a refused sign-in", async () => {
@@ -187,7 +239,6 @@ describe("requests, as the 9.32.0 app sends them", () => {
 
 describe("signing in with a mobile number", () => {
   const MOBILE: SimplyGoConfig = { ...CONFIG, account: "+6591234567" };
-  const codeAsked = { status: 400, json: { code: "E412", message: "Two-factor authentication required", data: "client-42" } };
 
   test("numbers as people type them become +65XXXXXXXX; anything else isn't a Singapore mobile number", () => {
     for (const typed of ["91234567", "9123 4567", " +65 9123 4567 ", "+6591234567", "6591234567", "65 9123-4567", "(+65) 91234567"])
@@ -201,26 +252,6 @@ describe("signing in with a mobile number", () => {
     assert.equal(maskMobile("+6591234567"), "+65 •••• 4567");
   });
 
-  test("the code is asked for at v1/mobile-otp under E412's client id, and checked with the same mobile_or_email as the sign-in", async () => {
-    const { sent, fetchFn } = recorder([
-      codeAsked,
-      { status: 200, json: { code: "", message: "", data: null } },
-      { status: 200, json: { code: "", message: "", data: { access_token: "tok", refresh_token: "ref", client_id: "client-42" } } },
-    ]);
-    const api = new SimplyGoApi(MOBILE, fetchFn);
-    await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "otp" && e.clientId === "client-42");
-    await api.verify("1234567890", "123456", "client-42");
-    assert.deepEqual(sent.map((s) => s.url.replace(API_URL, "")), ["v2/users/login", "v1/mobile-otp", "v1/users/authentication"]);
-    const credentials = { mobile_or_email: "91234567", password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server" };
-    assert.deepEqual(sent[0].body, credentials);
-    assert.deepEqual(sent[1].body, { mobile: "91234567" });
-    assert.equal(sent[1].headers["x-client-id"], "client-42");
-    assert.deepEqual(sent[2].body, { ...credentials, pin_code: "123456" });
-    assert.equal(sent[2].headers["x-client-id"], "client-42");
-    assert.match(api.trace.join(" | "), /^v2\/users\/login 400 .* \| v1\/mobile-otp 200 .* \| v1\/users\/authentication 200 /);
-    assert.ok(!api.trace.join().includes("91234567"));
-  });
-
   test("E451 asks for a code only when the sign-in is by email, as in the app", () => {
     const e451 = { code: "E451", message: "x", data: "client-42" };
     assert.throws(() => readAnswer(400, e451, "signIn"), (e: SimplyGoError) => e.kind === "otp");
@@ -232,59 +263,6 @@ describe("signing in with a mobile number", () => {
     const api = new SimplyGoApi(MOBILE, fetchFn);
     await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "login" && e.said === "No account for •••.");
     assert.match(api.trace[0], /data:\{#:number,#:number\}/);
-  });
-});
-
-describe("the code step's guessed v2 address, tried once after the generic 401", () => {
-  const generic = { status: 401, json: { code: null, data: null, message: "Your session has expired, please log in again." } };
-  const signedIn = { status: 200, json: { code: "", message: "", data: { access_token: "tok", refresh_token: "ref", client_id: "client-42" } } };
-  const paths = (sent: { url: string }[]) => sent.map((s) => s.url.replace(API_URL, ""));
-
-  for (const account of [CONFIG.account, "+6591234567"]) {
-    test(`taken there, it's signed in (${signInByOf(account)})`, async () => {
-      const { sent, fetchFn } = recorder([generic, signedIn]);
-      const api = new SimplyGoApi({ ...CONFIG, account }, fetchFn);
-      assert.deepEqual(await api.verify("1234567890", "123456", "client-42"), { token: "tok", refresh: "ref", clientId: "client-42" });
-      assert.deepEqual(paths(sent), ["v1/users/authentication", "v2/users/authentication"]);
-      assert.deepEqual(sent[1].body, sent[0].body);
-      assert.deepEqual(sent[1].headers, sent[0].headers);
-    });
-  }
-
-  test("refused there in any way, the first failure stands, it isn't asked again, and the trace has both", async () => {
-    const refusals = [
-      { status: 404, json: { code: "", message: "Not found", data: null } },
-      generic,
-      { status: 400, json: { code: "E403", message: "Invalid OTP.", data: null } },
-      { status: 400, json: { code: null, message: "A newer version of the app is available.", data: null } },
-      { status: 503, json: {} },
-      { status: 200, json: { code: "", message: "", data: {} } },
-    ];
-    for (const refusal of refusals) {
-      const { sent, fetchFn } = recorder([generic, refusal]);
-      const api = new SimplyGoApi(CONFIG, fetchFn);
-      await assert.rejects(api.verify("1234567890", "123456", "client-42"), (e: SimplyGoError) => e.kind === "otpExpired" && e.said === generic.json.message);
-      assert.deepEqual(paths(sent), ["v1/users/authentication", "v2/users/authentication"]);
-      assert.equal(api.trace.length, 2);
-      assert.ok(api.trace[1].startsWith(`v2/users/authentication ${refusal.status} `));
-    }
-  });
-
-  test("not tried for a wrong code, a 401 with a code of its own, or a gateway's refusal", async () => {
-    const answers = [
-      { status: 400, json: { code: "E403", message: "Invalid OTP.", data: null } },
-      { status: 401, json: { code: null, message: "Invalid OTP.", data: null } },
-      { status: 401, json: { code: "E499", message: "Your session has expired, please log in again.", data: null } },
-    ];
-    for (const answer of answers) {
-      const { sent, fetchFn } = recorder([answer]);
-      await assert.rejects(new SimplyGoApi(CONFIG, fetchFn).verify("1234567890", "123456", "client-42"), SimplyGoError);
-      assert.deepEqual(paths(sent), ["v1/users/authentication"]);
-    }
-    let asked = 0;
-    const gateway = (async () => (asked++, new Response("<html>", { status: 401 }))) as unknown as typeof fetch;
-    await assert.rejects(new SimplyGoApi(CONFIG, gateway).verify("1234567890", "123456", "client-42"), SimplyGoError);
-    assert.equal(asked, 1);
   });
 });
 
@@ -304,9 +282,11 @@ describe("reading answers", () => {
     assert.equal(kind(400, { code: "E412", message: "TFA", data: null }, "signIn"), "changed");
     assert.equal(kind(400, { code: "E401", message: "Invalid email or password." }, "signIn"), "login");
     assert.equal(kind(400, { code: "E403", message: "Invalid OTP." }, "otp"), "badCode");
-    // A 401 at the code step: a bad code only when it plainly says so; otherwise the pending sign-in is gone.
+    // The code step: the sign-in is over only when SimplyGo says so; anything else is a code to enter again.
     assert.equal(kind(401, { code: "", message: "Your session has expired, please log in again." }, "otp"), "otpExpired");
-    assert.equal(kind(401, { code: "", message: "Unauthorized" }, "otp"), "otpExpired");
+    assert.equal(kind(401, { code: "", message: "Unauthorized" }, "otp"), "badCode");
+    assert.equal(kind(401, { code: "E412", message: "TFA", data: "client-43" }, "otp"), "badCode");
+    assert.throws(() => readAnswer(400, { code: "E403", message: "OTP 123456 is invalid." }, "otp"), (e: SimplyGoError) => e.said === "OTP ••• is invalid.");
     assert.equal(kind(401, { code: "E403", message: "Invalid OTP." }, "otp"), "badCode");
     assert.equal(kind(401, { code: "", message: "The code you entered is incorrect." }, "otp"), "badCode");
     assert.equal(kind(401, { code: "", message: "Unauthorized" }, "call"), "session");
