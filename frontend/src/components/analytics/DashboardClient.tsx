@@ -1,7 +1,7 @@
 "use client";
 import { TABS } from "@/lib/glossary";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -77,44 +77,27 @@ type CoverageAccount = {
   missingMonths: string[];
 };
 
-/** What the dashboard still uses from GET /api/analytics/dashboard-review. */
-type ReviewData = {
-  coverage?: { months: string[]; accounts: CoverageAccount[] };
-};
+/** GET /api/analytics/statement-coverage. */
+type StatementCoverage = { months: string[]; accounts: CoverageAccount[] };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 type DashboardTab = "month" | "overview";
 
 export function DashboardClient({
-  initialOverview,
-  initialReview,
   initialDaily,
-  accounts = [],
+  overviewPanel,
 }: {
-  initialOverview: OverviewData;
-  initialReview: ReviewData;
   initialDaily: DailyOverviewData;
-  accounts?: AccountInfo[];
+  /** The statements/overview tab (OverviewPanel), streamed in by the page behind a skeleton. */
+  overviewPanel: ReactNode;
 }) {
   const router = useRouter();
-  const zone = useTimeZone();
   const mode: WorkflowMode = initialDaily.workflow.mode;
   // The preference only decides which tab leads; both views are always there.
   const [activeTab, setActiveTab] = useState<DashboardTab>(mode === "daily" ? "month" : "overview");
   const [promptDismissed, setPromptDismissed] = useState(false);
   const [savingMode, setSavingMode] = useState(false);
-  const [overview, setOverview] = useState(initialOverview);
-  const [loadingMonth, setLoadingMonth] = useState(false);
-
-  const changeMonth = async (month: string) => {
-    setLoadingMonth(true);
-    try {
-      setOverview(await getDashboardOverview(month, todayIn(zone)));
-    } finally {
-      setLoadingMonth(false);
-    }
-  };
 
   const chooseMode = async (value: WorkflowMode) => {
     setSavingMode(true);
@@ -131,19 +114,12 @@ export function DashboardClient({
     }
   };
 
-  // Check for new sits in the page header; after it, the page and the chosen month reload.
+  // Check for new sits in the page header; after it, the page reloads (OverviewPanel keeps the chosen month).
   const { setHeaderConfig } = useHeaderConfig();
-  const afterCheck = useRef<() => unknown>(() => undefined);
   useEffect(() => {
-    afterCheck.current = () => {
-      router.refresh();
-      return overview.selectedMonth ? changeMonth(overview.selectedMonth) : undefined;
-    };
-  });
-  useEffect(() => {
-    setHeaderConfig({ actions: <CheckForNew onChecked={() => afterCheck.current()} /> });
+    setHeaderConfig({ actions: <CheckForNew onChecked={() => router.refresh()} /> });
     return () => setHeaderConfig(null);
-  }, [setHeaderConfig]);
+  }, [setHeaderConfig, router]);
 
   const monthTab = { key: "month" as const, label: TABS.dashboard.month };
   const overviewTab = { key: "overview" as const, label: mode === "daily" ? TABS.dashboard.statements : TABS.dashboard.overview };
@@ -188,18 +164,46 @@ export function DashboardClient({
 
       <ReviewBanner attention={initialDaily.attention} />
 
-      {activeTab === "month" ? (
-        <DailyOverview data={initialDaily} />
-      ) : (
-        <OverviewTab
-          overview={overview}
-          loading={loadingMonth}
-          onMonthChange={changeMonth}
-          accounts={accounts}
-          coverage={initialReview.coverage}
-        />
-      )}
+      {activeTab === "month" ? <DailyOverview data={initialDaily} /> : null}
+      {/* Kept mounted while hidden: it loads in the background and keeps the chosen month. */}
+      <div hidden={activeTab !== "overview"}>{overviewPanel}</div>
     </div>
+  );
+}
+
+/** The statements/overview tab with its month switcher. */
+export function OverviewPanel({
+  initialOverview,
+  coverage,
+  accounts = [],
+}: {
+  initialOverview: OverviewData;
+  coverage?: StatementCoverage;
+  accounts?: AccountInfo[];
+}) {
+  const zone = useTimeZone();
+  const [overview, setOverview] = useState(initialOverview);
+  const [loadingMonth, setLoadingMonth] = useState(false);
+  const chosenMonth = useRef<string | null>(null);
+
+  const changeMonth = async (month: string) => {
+    chosenMonth.current = month;
+    setLoadingMonth(true);
+    try {
+      setOverview(await getDashboardOverview(month, todayIn(zone)));
+    } finally {
+      setLoadingMonth(false);
+    }
+  };
+
+  // A page refresh (Check for new) brings the default month again: reload the chosen one instead.
+  useEffect(() => {
+    if (chosenMonth.current && chosenMonth.current !== initialOverview.selectedMonth) void changeMonth(chosenMonth.current);
+    else setOverview(initialOverview);
+  }, [initialOverview]);
+
+  return (
+    <OverviewTab overview={overview} loading={loadingMonth} onMonthChange={changeMonth} accounts={accounts} coverage={coverage} />
   );
 }
 
@@ -259,7 +263,7 @@ function OverviewTab({
   loading: boolean;
   onMonthChange: (month: string) => void;
   accounts: AccountInfo[];
-  coverage?: ReviewData["coverage"];
+  coverage?: StatementCoverage;
 }) {
   const trend = useMemo(
     () => overview.trend.map((item) => ({ ...item, label: formatMonth(item.month, "MMM") })),
@@ -411,7 +415,7 @@ function OverviewTab({
   );
 }
 
-function CoverageCard({ coverage }: { coverage: NonNullable<ReviewData["coverage"]> }) {
+function CoverageCard({ coverage }: { coverage: StatementCoverage }) {
   return (
     <SectionCard
       title="Statement coverage"

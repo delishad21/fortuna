@@ -942,7 +942,7 @@ export function HomeScreen({ navigation }: any) {
   const todayKey = userToday();
   const overview = useResource("getDashboardOverview", month, todayKey);
   const daily = useResource("getDailyOverview", todayKey);
-  const review = useResource("getDashboardReview");
+  const review = useResource("getStatementCoverage");
   const user = useResource("getCurrentUser");
   const accountColors = useAccountColors();
   const resource = tab === "statement" ? overview : daily;

@@ -177,6 +177,7 @@ test("mobile authentication, financial workflows and phone navigation", async ({
     expect(overview.summary.totalOut).toBe(12);
     for (const op of [
       "getDashboardReview",
+      "getStatementCoverage",
       "getAnalyticsOverview",
       "getImportSummaries",
       "getImportRules",

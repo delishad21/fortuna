@@ -56,8 +56,14 @@ export async function getDailyOverview(today?: string) {
   return fetchAnalytics(`/api/analytics/daily-overview${queryString({ today: await todayOrRequest(today) })}`);
 }
 
+/** Older phone builds still ask for it; the dashboards read getStatementCoverage. */
 export async function getDashboardReview() {
   return fetchAnalytics("/api/analytics/dashboard-review");
+}
+
+/** Which months each account has statements for: `{ coverage: { months, accounts } }`. */
+export async function getStatementCoverage() {
+  return fetchAnalytics("/api/analytics/statement-coverage");
 }
 
 export async function getImportSummaries() {

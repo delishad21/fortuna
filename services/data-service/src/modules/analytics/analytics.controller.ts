@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import { Prisma } from "@prisma/client";
 import { statementAttention } from "../statements/statement-attention";
 import prisma from "../../lib/prisma";
 import {
@@ -422,14 +423,44 @@ const getRangeForQuery = (range: string, month: string) => {
   return selected;
 };
 
+/** Every column but the parser's metadata and the review questions: analytics read neither, and they are most of a row. */
+const ANALYTICS_COLUMNS = Object.fromEntries(
+  Object.values(Prisma.TransactionScalarFieldEnum)
+    .filter((field) => field !== "metadata" && field !== "questions")
+    .map((field) => [field, true]),
+) as { [Field in Exclude<Prisma.TransactionScalarFieldEnum, "metadata" | "questions">]: true };
+
+const distinctIds = (ids: Array<string | null>) => [...new Set(ids.filter((id): id is string => !!id))];
+
+/**
+ * Every transaction of the user (`where` as for findMany) with LEDGER_INCLUDE's
+ * category, account and card. The relations are read once each and joined
+ * here: for a whole ledger that is about twice as fast as Prisma's include.
+ */
+const findAnalyticsLedger = async (where: Prisma.TransactionWhereInput) => {
+  const rows = await prisma.transaction.findMany({ where, select: ANALYTICS_COLUMNS, orderBy: { date: "desc" } });
+  const [categories, accounts, cards] = await Promise.all([
+    prisma.category.findMany({ where: { id: { in: distinctIds(rows.map((row) => row.categoryId)) } } }),
+    prisma.financialAccount.findMany({
+      where: { id: { in: distinctIds(rows.map((row) => row.accountId)) } },
+      select: LEDGER_INCLUDE.account.select,
+    }),
+    prisma.card.findMany({ where: { id: { in: distinctIds(rows.map((row) => row.cardId)) } }, select: LEDGER_INCLUDE.card.select }),
+  ]);
+  const byId = <T extends { id: string }>(items: T[]) => new Map(items.map((item) => [item.id, item]));
+  const [categoryById, accountById, cardById] = [byId(categories), byId(accounts), byId(cards)];
+  return rows.map((row) => ({
+    ...row,
+    category: (row.categoryId && categoryById.get(row.categoryId)) || null,
+    account: (row.accountId && accountById.get(row.accountId)) || null,
+    card: (row.cardId && cardById.get(row.cardId)) || null,
+  }));
+};
+
 const findLatestImportedMonth = async (userId: string, today: string) => {
   const [rawTransactions, preferences] = await Promise.all([
     // Every status: the waiting ones are split off below.
-    prisma.transaction.findMany({
-      where: { userId, ...ANY_REVIEW },
-      include: LEDGER_INCLUDE,
-      orderBy: { date: "desc" },
-    }),
+    findAnalyticsLedger({ userId, ...ANY_REVIEW }),
     getAnalyticsPreferences(userId),
   ]);
   // Analytics count reviewed entries only, like the dashboard; the rest is
@@ -791,9 +822,39 @@ analyticsRouter.get("/daily-overview", async (req: Request, res: Response) => {
   }
 });
 
+/** Per Account, from statement rows only: entries the assistant logged don't stand in for a missing statement. */
+const loadStatementCoverage = async (userId: string) => {
+  const [rows, accounts] = await Promise.all([
+    prisma.transaction.findMany({ where: { userId, entrySource: "statement" }, select: { date: true, accountId: true } }),
+    prisma.financialAccount.findMany({ where: { userId }, select: { id: true, name: true, color: true } }),
+  ]);
+  return buildStatementCoverage(
+    rows.map((tx) => ({ date: tx.date, accountIdentifier: tx.accountId })),
+    accounts.map((account) => ({ accountIdentifier: account.id, label: account.name, color: account.color })),
+  );
+};
+
+/**
+ * GET /api/analytics/statement-coverage
+ * Which months each account has statements for: all the dashboards use of
+ * dashboard-review, without reading the whole ledger.
+ */
+analyticsRouter.get("/statement-coverage", async (req: Request, res: Response) => {
+  try {
+    const userId = req.query.userId as string | undefined;
+    if (!userId) {
+      return res.status(400).json({ error: "userId is required" });
+    }
+    res.json({ coverage: await loadStatementCoverage(userId) });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 /**
  * GET /api/analytics/dashboard-review
- * Cleanup and data-health summary for the home review tab
+ * Cleanup and data-health summary for the home review tab. The apps now read
+ * only its coverage, from statement-coverage; kept for older phone builds.
  */
 analyticsRouter.get("/dashboard-review", async (req: Request, res: Response) => {
   try {

@@ -58,6 +58,7 @@ import {
 import {
   getDashboardOverview,
   getDashboardReview,
+  getStatementCoverage,
   getDailyOverview,
   getImportSummaries,
   getImportDetail,
@@ -330,6 +331,7 @@ export const mobileOperations = {
   bulkDeleteTripEntriesByFilter,
   getDashboardOverview,
   getDashboardReview,
+  getStatementCoverage,
   getDailyOverview,
   getImportSummaries,
   getImportDetail,

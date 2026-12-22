@@ -254,3 +254,39 @@ test("today is the user's: 23:30 UTC on 16 Dec is 17 Dec in Singapore and still 
       assert.equal(await userTimeZone(user.id), "Asia/Singapore");
     });
   }));
+
+test("statement-coverage gives the dashboard-review coverage, and the overview its account and card", () =>
+  withChatDb(async (db) => {
+    const user = await db.user.create({ data: { username: "statement-coverage" } });
+    await db.userSettings.create({ data: { userId: user.id, currency: "SGD" } });
+    const food = await db.category.create({ data: { userId: user.id, name: "Food" } });
+    const uob = await db.financialAccount.create({ data: { userId: user.id, name: "UOB Credit Card", color: "#3b82f6" } });
+    const dbs = await db.financialAccount.create({ data: { userId: user.id, name: "DBS Multiplier", color: "#ec4899" } });
+    const card = await db.card.create({ data: { userId: user.id, accountId: uob.id, last4: "4591" } });
+    const row = (date: string, amountOut: number, accountId: string, extra: Record<string, unknown> = {}) =>
+      db.transaction.create({
+        data: { userId: user.id, date: day(date), description: `ROW ${date}`, amountOut, categoryId: food.id, accountId, entrySource: "statement", ...extra },
+      });
+    await row("2026-08-20", 40, uob.id, { cardId: card.id, metadata: { page: 1 } });
+    await row("2026-10-20", 25, uob.id, { cardId: card.id });
+    await row("2026-10-21", 12, dbs.id);
+    // Not from a statement: it doesn't fill a gap in the coverage.
+    await row("2026-09-18", 9, uob.id, { entrySource: "assistant" });
+    const { server, get } = await serve(db);
+    try {
+      const review = await get(`/api/analytics/dashboard-review?userId=${user.id}`);
+      const coverage = await get(`/api/analytics/statement-coverage?userId=${user.id}`);
+      assert.equal(coverage.status, 200);
+      assert.deepEqual(coverage.body.coverage, review.body.coverage);
+      const uobCoverage = coverage.body.coverage.accounts.find((account: any) => account.label === "UOB Credit Card");
+      assert.deepEqual(uobCoverage.missingMonths, ["2026-09"]);
+
+      const overview = await get(`/api/analytics/dashboard-overview?userId=${user.id}&today=2026-11-26&month=2026-10`);
+      assert.deepEqual(
+        overview.body.largestExpenses.map((tx: any) => [tx.amountOut, tx.account?.name, tx.card?.last4 ?? null, tx.category?.name]),
+        [[25, "UOB Credit Card", "4591", "Food"], [12, "DBS Multiplier", null, "Food"]],
+      );
+    } finally {
+      server.close();
+    }
+  }));
