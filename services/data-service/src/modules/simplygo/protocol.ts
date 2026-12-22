@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { signInByOf } from "./account";
 
 /**
  * SimplyGo's own API, as the SimplyGo 9.32.0 app uses it (decompiled in
@@ -43,6 +44,12 @@ import { createHash } from "node:crypto";
  * so each sign-in request leaves a trace (endpoint, status, the answer's shape,
  * its header and cookie names; never a value) that Fortuna keeps with the
  * failure, to show what the newer BFF answers.
+ *
+ * Signing in with a mobile number (fortu-9247) follows 9.32.0's
+ * TfaLoginPresenterV2.sendOTP: the same v2/users/login and
+ * v1/users/authentication with the number as mobile_or_email, the code asked
+ * for at v1/mobile-otp (an SMS) instead of v1/email-otp. Not seen live yet, and
+ * it may end at the same 401; see also ENDPOINTS.loginWithCodeV2.
  */
 
 // ── Requests ──────────────────────────────────────────────────────────────
@@ -54,11 +61,21 @@ export const APP_VERSION = "9.34.0";
 export const ENDPOINTS = {
   login: "v2/users/login",
   loginWithCode: "v1/users/authentication",
+  /**
+   * A GUESS, not seen in any version of the app: v2/users/login has a v2, so the
+   * code step may have moved there too. Tried once, only after loginWithCode's
+   * generic "session has expired" 401 (SimplyGoApi.verify).
+   */
+  loginWithCodeV2: "v2/users/authentication",
   sendCode: "v1/email-otp",
+  /** OtpApi.sendMobileOtp: the code by SMS, for a sign-in with a mobile number. */
+  sendMobileCode: "v1/mobile-otp",
   refresh: "v1/user/refresh_token",
   cards: "v2/cards",
   trips: (kind: CardKind, ref: string) => `v5/${kind}/${encodeURIComponent(ref)}/transactions`,
 } as const;
+/** The requests of a sign-in, whose answers are traced (traceOf). */
+const SIGN_IN_ENDPOINTS = new Set<string>([ENDPOINTS.login, ENDPOINTS.loginWithCode, ENDPOINTS.loginWithCodeV2, ENDPOINTS.sendCode, ENDPOINTS.sendMobileCode]);
 /** What Fortuna says it is, where the app sends Build.MANUFACTURER and MODEL. */
 export const DEVICE_NAME = "Fortuna server";
 const OS_VERSION = "Android 14 ( API 34)";
@@ -122,12 +139,15 @@ export class SimplyGoError extends Error {
   readonly said?: string;
   /** otp: the account's client id the code is sent and checked under (E412's data). */
   readonly clientId?: string;
-  constructor(kind: ErrorKind, message: string, extra: { shape?: string; said?: string; clientId?: string } = {}) {
+  /** otpExpired: the generic answer (401, no code, "Your session has expired…"), which doesn't say the code was looked at. */
+  readonly generic?: boolean;
+  constructor(kind: ErrorKind, message: string, extra: { shape?: string; said?: string; clientId?: string; generic?: boolean } = {}) {
     super(message);
     this.kind = kind;
     if (extra.shape) this.shape = extra.shape;
     if (extra.said) this.said = extra.said;
     if (extra.clientId) this.clientId = extra.clientId;
+    if (extra.generic) this.generic = true;
   }
 }
 
@@ -155,8 +175,10 @@ function pick(o: Obj, ...names: string[]): unknown {
 }
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
 
-/** EZ-Link's codes for "this account needs a one-time code" (TfaLoginPresenterV2: E412, and E451 for an email sign-in). */
-const CODE_NEEDED = new Set(["E412", "E451"]);
+/** EZ-Link's codes for "this account needs a one-time code" (TfaLoginPresenterV2: E412, and E451 for an email sign-in only). */
+const codeNeeded = (code: string, mobile: boolean) => code === "E412" || (code === "E451" && !mobile);
+/** A phone number in what SimplyGo says ("sent to +65 9123 4567"): never kept. */
+const PHONE = /\+?\d[\d -]{6,}\d/g;
 /** A request the BFF couldn't take as sent ("Api Request Error: fields … require not empty"): Fortuna sends the wrong shape. */
 const BAD_REQUEST = /api request error|require not empty|invalid request/i;
 /** The BFF's forced update: "A newer version of the app is available. To continue using this service, please update to the latest version and try again." */
@@ -168,21 +190,22 @@ const SESSION_EXPIRED = /session (has )?expired|expired session|log ?in again/i;
 /**
  * An answer: EZ-Link's envelope `{code, message, data, error}` (remote/Response;
  * `status_code`/`status_text` taken too). A 2xx gives its data; anything else
- * is a SimplyGoError told apart by who's asking and EZ-Link's code.
+ * is a SimplyGoError told apart by who's asking and EZ-Link's code (mobile: the
+ * sign-in is with a mobile number).
  */
-export function readAnswer(status: number, json: unknown, during: "signIn" | "otp" | "call"): unknown {
+export function readAnswer(status: number, json: unknown, during: "signIn" | "otp" | "call", mobile = false): unknown {
   if (!isObj(json)) throw new SimplyGoError("changed", `SimplyGo answered ${status} with something Fortuna doesn't know.`, { shape: shapeOf(json) });
   if (status >= 200 && status < 300) {
     if (!("data" in json)) throw new SimplyGoError("changed", "SimplyGo's answer isn't the envelope Fortuna knows.", { shape: shapeOf(json) });
     return json.data;
   }
   const code = text(pick(json, "code", "status_code")) ?? "";
-  const said = (text(pick(json, "message", "status_text")) ?? "").slice(0, 200);
+  const said = (text(pick(json, "message", "status_text")) ?? "").replace(PHONE, "•••").slice(0, 200);
   const extra = said ? { said } : {};
   if (FORCED_UPDATE.test(said)) throw new SimplyGoError("outdated", "SimplyGo needs a newer app version.", extra);
   if (status === 400 && BAD_REQUEST.test(said)) throw new SimplyGoError("changed", "SimplyGo didn't take Fortuna's request as sent.", extra);
   if (during === "signIn") {
-    if (CODE_NEEDED.has(code)) {
+    if (codeNeeded(code, mobile)) {
       const clientId = text(json.data);
       if (!clientId) throw new SimplyGoError("changed", "SimplyGo asks for a code but gives no account id Fortuna knows.", { shape: shapeOf(json) });
       throw new SimplyGoError("otp", "SimplyGo asks for a one-time code.", { clientId });
@@ -192,7 +215,7 @@ export function readAnswer(status: number, json: unknown, during: "signIn" | "ot
   if (during === "otp") {
     // 22 Dec 2026: a code for a sign-in SimplyGo had dropped got 401 "Your session has expired, please log in again."
     if (status === 401 && (SESSION_EXPIRED.test(said) || !BAD_CODE.test(said)))
-      throw new SimplyGoError("otpExpired", "SimplyGo's sign-in for that code has expired.", extra);
+      throw new SimplyGoError("otpExpired", "SimplyGo's sign-in for that code has expired.", { ...extra, generic: !code && SESSION_EXPIRED.test(said) });
     throw new SimplyGoError("badCode", "SimplyGo didn't take that code.", extra);
   }
   if (status === 401 || status === 403) throw new SimplyGoError("session", `SimplyGo answered ${status}.`, extra);
@@ -548,7 +571,8 @@ export function nextPageOf(data: unknown, asked: Obj, from: string): Obj | null 
 // ── The client ────────────────────────────────────────────────────────────
 
 export interface SimplyGoConfig {
-  email: string;
+  /** An email, or a mobile number as +65XXXXXXXX (account.ts). */
+  account: string;
   password: string;
   /** API_URL unless SIMPLYGO_API_URL moves it. */
   apiUrl: string;
@@ -559,7 +583,7 @@ export interface SimplyGoConfig {
 }
 
 /** The API's address and version from the environment: SIMPLYGO_API_URL (https only), SIMPLYGO_APP_VERSION, SIMPLYGO_USER_AGENT. */
-export function apiSettings(env: NodeJS.ProcessEnv = process.env): Omit<SimplyGoConfig, "email" | "password"> {
+export function apiSettings(env: NodeJS.ProcessEnv = process.env): Omit<SimplyGoConfig, "account" | "password"> {
   const apiUrl = (env.SIMPLYGO_API_URL?.trim() || API_URL).replace(/\/?$/, "/");
   if (!/^https:\/\//.test(apiUrl)) throw new Error("SIMPLYGO_API_URL must be https.");
   const userAgent = env.SIMPLYGO_USER_AGENT?.trim();
@@ -623,13 +647,29 @@ const outdated = (e: SimplyGoError, version: string) =>
 
 /**
  * One request's trace, for a failed sign-in: `v2/users/login 400 {code:string,…} headers[…] cookies[…]`.
- * Names and shapes only: no header, cookie or body value.
+ * Names and shapes only: no header, cookie or body value (and no long number or
+ * address, should an answer ever use one as a key).
  */
 export function traceOf(endpoint: string, res: Response, json: unknown) {
   const headers = [...res.headers.keys()].filter((name) => name !== "set-cookie").sort();
   const cookies = (res.headers.getSetCookie?.() ?? []).map((cookie) => cookie.split("=")[0].trim()).filter(Boolean);
-  return `${endpoint} ${res.status} ${json === undefined ? "(not JSON)" : shapeOf(json)} headers[${headers.join(",")}]${cookies.length ? ` cookies[${cookies.join(",")}]` : ""}`;
+  const shape = json === undefined ? "(not JSON)" : shapeOf(json).replace(/\d{6,}|[^\s{},:[\]]+@[^\s{},:[\]]+/g, "#");
+  return `${endpoint} ${res.status} ${shape} headers[${headers.join(",")}]${cookies.length ? ` cookies[${cookies.join(",")}]` : ""}`;
 }
+
+/**
+ * A mobile number (+65XXXXXXXX) as SimplyGo is sent it, in mobile_or_email and
+ * in MobileOtpRequest alike (sendOTP passes the one on as the other).
+ * UNCONFIRMED: the 8 digits alone are a guess; the excerpts of 9.32.0 don't show
+ * the format.
+ */
+export const mobileSent = (account: string) => account.slice(3);
+
+/**
+ * MobileOtpRequest's JSON. UNCONFIRMED: the excerpts of 9.32.0 show the class is
+ * made from the number alone, not its field names; these mirror EmailOtpRequest's.
+ */
+export const mobileOtpBody = (account: string): Obj => ({ check_availability: false, mobile: mobileSent(account) });
 
 /** One request at a time. `count` is how many were sent, for the per-run cap; `trace` what the sign-in requests answered (traceOf). */
 export class SimplyGoApi {
@@ -676,6 +716,7 @@ export class SimplyGoApi {
     appVersion: string,
   ): Promise<unknown> {
     const url = `${this.config.apiUrl}${endpoint}`;
+    const signingIn = SIGN_IN_ENDPOINTS.has(endpoint);
     this.count++;
     let res: Response;
     try {
@@ -692,13 +733,16 @@ export class SimplyGoApi {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
+      if (signingIn) this.trace.push(`${endpoint} (not reached)`);
       throw new SimplyGoError("network", "SimplyGo couldn't be reached.");
     }
-    if (res.status === 429 || res.status >= 500) throw new SimplyGoError("network", `SimplyGo answered ${res.status}.`);
+    if (res.status === 429 || res.status >= 500) {
+      if (signingIn) this.trace.push(traceOf(endpoint, res, await res.json().catch(() => undefined)));
+      throw new SimplyGoError("network", `SimplyGo answered ${res.status}.`);
+    }
     const raw = await res.text();
     if (raw.length > MAX_TEXT) throw new SimplyGoError("changed", "SimplyGo's answer is far larger than expected.");
     let json: unknown;
-    const signingIn = endpoint === ENDPOINTS.login || endpoint === ENDPOINTS.loginWithCode || endpoint === ENDPOINTS.sendCode;
     try {
       json = JSON.parse(raw);
       if (signingIn) this.trace.push(traceOf(endpoint, res, json));
@@ -709,18 +753,23 @@ export class SimplyGoApi {
         throw new SimplyGoError(o.during === "otp" ? "otpExpired" : "session", `SimplyGo answered ${res.status}.`);
       throw new SimplyGoError("changed", `SimplyGo answered ${res.status} with something that isn't JSON.`);
     }
-    return readAnswer(res.status, json, o.during ?? "call");
+    return readAnswer(res.status, json, o.during ?? "call", this.mobile);
+  }
+
+  private get mobile() {
+    return signInByOf(this.config.account) === "mobile";
   }
 
   /** TfaAuthorizeRequest: what both sign-ins send (Gson leaves out pin_code while it's null). */
   private credentials(deviceId: string, code?: string): Obj {
-    return { mobile_or_email: this.config.email, password: this.config.password, device_id: deviceId, device_name: DEVICE_NAME, ...(code ? { pin_code: code } : {}) };
+    return { mobile_or_email: this.mobile ? mobileSent(this.config.account) : this.config.account, password: this.config.password, device_id: deviceId, device_name: DEVICE_NAME, ...(code ? { pin_code: code } : {}) };
   }
 
   /**
    * Signs in (v2/users/login) → the session. A device SimplyGo doesn't know gets
-   * E412 with the account's client id: the code is sent by email (as the app
-   * does) and a SimplyGoError otp carries the client id to check it under.
+   * E412 with the account's client id: the code is sent by email, or by SMS for
+   * a mobile number (as the app does), and a SimplyGoError otp carries the
+   * client id to check it under.
    */
   async signIn(deviceId: string): Promise<Session> {
     try {
@@ -732,16 +781,32 @@ export class SimplyGoApi {
     }
   }
 
-  /** Signs in with the code (v1/users/authentication, pin_code), under the client id E412 gave. */
+  /**
+   * Signs in with the code (v1/users/authentication, pin_code), under the client
+   * id E412 gave. Answered with the generic 401 that doesn't say the code was
+   * looked at, the same request goes once to the guessed v2 address: never
+   * twice (not even for a newer app version), and never after a wrong code.
+   * Whatever goes wrong there, v1's own failure stands; the trace has both.
+   */
   async verify(deviceId: string, code: string, clientId: string): Promise<Session> {
-    return this.sessionFrom(
-      await this.request("POST", ENDPOINTS.loginWithCode, { body: this.credentials(deviceId, code), session: { clientId }, during: "otp" }),
-    );
+    const o = { body: this.credentials(deviceId, code), session: { clientId }, during: "otp" as const };
+    try {
+      return this.sessionFrom(await this.request("POST", ENDPOINTS.loginWithCode, o));
+    } catch (e) {
+      if (!(e instanceof SimplyGoError) || !e.generic) throw e;
+      try {
+        return this.sessionFrom(await this.send("POST", ENDPOINTS.loginWithCodeV2, o, appVersionFor(this.config.appVersion)));
+      } catch {
+        throw e;
+      }
+    }
   }
 
-  /** Sends a code to the account's email (EmailOtpRequest). */
+  /** Sends a code to the account: by SMS to a mobile number (MobileOtpRequest), else by email (EmailOtpRequest). */
   async sendOtp(clientId: string): Promise<void> {
-    await this.request("POST", ENDPOINTS.sendCode, { body: { check_availability: false, email: this.config.email }, session: { clientId } });
+    await (this.mobile
+      ? this.request("POST", ENDPOINTS.sendMobileCode, { body: mobileOtpBody(this.config.account), session: { clientId } })
+      : this.request("POST", ENDPOINTS.sendCode, { body: { check_availability: false, email: this.config.account }, session: { clientId } }));
   }
 
   /** A new access token for the session (RefreshTokenInterceptor, on a 401). */

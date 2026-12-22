@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emailBanksText, emailErrorProblem, emailRunText, emailSummary, simplyGoCardsText, simplyGoNeedsSignIn, simplyGoSummary } from "./connections";
 import type { EmailReaderStatus } from "./emailReader";
+import { sgNewestCode, sgSignInBy } from "./simplygo";
 import type { SimplyGoCardRow, SimplyGoStatus } from "./simplygo";
 
 const email = (over: Partial<EmailReaderStatus> = {}): EmailReaderStatus => ({
@@ -42,6 +43,8 @@ const sg = (over: Partial<SimplyGoStatus> = {}): SimplyGoStatus => ({
   stopped: false,
   signedIn: true,
   email: "me@gmail.com",
+  account: "me@gmail.com",
+  signInBy: "email",
   running: false,
   lastCheckAt: "2026-12-15T06:04:00.000Z",
   lastSuccessAt: "2026-12-15T06:04:00.000Z",
@@ -125,6 +128,23 @@ test("the SimplyGo sign-in form shows only when it's needed", () => {
   assert.equal(simplyGoSummary(failed).problem?.action, "sign_in");
   assert.equal(simplyGoNeedsSignIn(sg({ state: "otp", otp: { since: "", until: "", tries: 0, triesLeft: 3 } })), false);
   assert.equal(simplyGoNeedsSignIn(sg({ enabled: false, state: "off", signedIn: false })), false);
+});
+
+test("SimplyGo's code: by email or by SMS, as the account signs in, with the number masked", () => {
+  const otp = { since: "", until: "2026-12-22T09:00:00.000Z", tries: 0, triesLeft: 3 };
+  assert.match(simplyGoSummary(sg({ state: "otp", otp })).problem!.text, /^SimplyGo emailed a one-time code to me@gmail\.com\. Enter the code from the newest email below by /);
+  const mobile = sg({ state: "otp", otp, email: null, account: "+65 •••• 4567", signInBy: "mobile" });
+  assert.match(simplyGoSummary(mobile).problem!.text, /^SimplyGo sent a one-time code by SMS to \+65 •••• 4567\. Enter the code from the newest SMS below by /);
+  const refused = { reason: "login" as const, message: "", at: "", until: "2026-12-29T00:00:00.000Z" };
+  assert.match(simplyGoSummary({ ...mobile, state: "paused", otp: null, pause: refused }).problem!.text, /didn't accept the saved mobile number and password/);
+  assert.equal(sgNewestCode("mobile"), "Only the code in the newest SMS works.");
+  assert.equal(sgNewestCode("email"), "Only the code in the newest email works.");
+});
+
+test("the SimplyGo sign-in form takes an email or a Singapore mobile number", () => {
+  for (const typed of ["91234567", "+65 9123 4567", "65 8123-4567"]) assert.equal(sgSignInBy(typed), "mobile", typed);
+  assert.equal(sgSignInBy(" me@gmail.com "), "email");
+  for (const typed of ["", "61234567", "9123456", "+60 12 345 6789", "me@gmail"]) assert.equal(sgSignInBy(typed), null, typed);
 });
 
 test("SimplyGo cards to link are counted and asked for", () => {

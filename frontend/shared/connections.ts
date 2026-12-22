@@ -160,7 +160,8 @@ export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_T
   const lastCheck = status.lastCheckAt ? connectionWhen(status.lastCheckAt, zone) : null;
   const nextCheck = status.running ? "now" : status.nextCheckAt ? connectionWhen(status.nextCheckAt, zone) : null;
   const base = { lastCheck, nextCheck, problem: null as ConnectionProblem | null };
-  const who = status.email ? `${status.email} · ` : "";
+  const who = status.account ? `${status.account} · ` : "";
+  const byMobile = status.signInBy === "mobile";
   if (status.state === "disabled")
     return { ...base, nextCheck: null, tone: "off", label: "Off on this server", line: "SimplyGo is switched off on this Fortuna server." };
   if (!status.enabled)
@@ -189,7 +190,7 @@ export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_T
       label: "Waiting for the code",
       line: `${who}signing in`,
       problem: {
-        text: `SimplyGo emailed a one-time code to ${status.email ?? "your email"}. Enter the code from the newest email below${status.otp ? ` by ${connectionWhen(status.otp.until, zone)}` : ""}.`,
+        text: `SimplyGo ${byMobile ? "sent a one-time code by SMS" : "emailed a one-time code"} to ${status.account ?? "you"}. Enter the code from the newest ${byMobile ? "SMS" : "email"} below${status.otp ? ` by ${connectionWhen(status.otp.until, zone)}` : ""}.`,
         action: "enter_code",
         button: null,
       },
@@ -201,10 +202,10 @@ export function simplyGoSummary(status: SimplyGoStatus, zone: string = DEFAULT_T
       nextCheck: null,
       tone: again ? "error" : "warn",
       label: again ? "Sign in again" : "Not signed in",
-      line: again ? `${who}the saved password stopped working` : "Sign in with your SimplyGo email and password.",
+      line: again ? `${who}the saved password stopped working` : "Sign in with your SimplyGo email or mobile number, and password.",
       problem: {
         text: again
-          ? "SimplyGo didn't accept the saved email and password. Sign in again below; until then it waits, so the account isn't locked."
+          ? `SimplyGo didn't accept the saved ${byMobile ? "mobile number" : "email"} and password. Sign in again below; until then it waits, so the account isn't locked.`
           : "Sign in to SimplyGo below to start reading your journeys.",
         action: "sign_in",
         button: null,

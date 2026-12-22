@@ -6,9 +6,14 @@ import { ConnectionStatus } from "./connections";
 import {
   BUS_MRT_EXPLAINER,
   BUS_MRT_QUESTION,
-  SG_NEWEST_CODE,
+  SG_ACCOUNT_INVALID,
+  SG_ACCOUNT_LABEL,
+  SG_SIGN_IN_HINT,
+  sgCodeSent,
   sgCodeTimeLeft,
+  sgNewestCode,
   sgRunText,
+  sgSignInBy,
   sgWhen,
   type SimplyGoCardRow,
   type SimplyGoJourney,
@@ -42,7 +47,7 @@ function linkOf(choice: string): SimplyGoLink | null {
 /**
  * Settings › Connections › SimplyGo, as on the web: the status, last and
  * next check, Check now, Pause (the kill switch) and Turn off; sign-in and
- * the emailed code only when they're needed; the BUS/MRT question until it's
+ * the one-time code only when they're needed; the BUS/MRT question until it's
  * answered; card links, the BUS/MRT setting, recent journeys, the account and
  * the terms-of-use warning behind "Show details".
  */
@@ -54,7 +59,8 @@ export function SimplyGoScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
+  const [account, setAccount] = useState("");
+  const [accountInvalid, setAccountInvalid] = useState(false);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -82,7 +88,7 @@ export function SimplyGoScreen() {
       setStatus(next.data!);
       setAccounts(list ?? []);
       setJourneys(recent.data?.journeys ?? []);
-      if (next.data!.email) setEmail((value) => value || next.data!.email!);
+      if (next.data!.email) setAccount((value) => value || next.data!.email!);
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -230,7 +236,7 @@ export function SimplyGoScreen() {
       {status.enabled && status.state === "otp" && status.otp ? (
         <Card>
           <Input label="One-time code" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" placeholder="123456" />
-          <Txt muted size={13}>{`${sgCodeTimeLeft(status.otp.until, clock)} ${SG_NEWEST_CODE} ${status.otp.triesLeft} ${status.otp.triesLeft === 1 ? "try" : "tries"} left.`}</Txt>
+          <Txt muted size={13}>{`${sgCodeTimeLeft(status.otp.until, clock)} ${sgNewestCode(status.signInBy)} ${status.otp.triesLeft} ${status.otp.triesLeft === 1 ? "try" : "tries"} left.`}</Txt>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
             <Button
               title="Sign in"
@@ -239,20 +245,37 @@ export function SimplyGoScreen() {
               disabled={Boolean(busy) || !code.trim()}
               onPress={() => void act("code", "submitSimplyGoCode", [code], "Signed in").then(() => setCode(""))}
             />
-            <Button title="Send another code" ghost compact disabled={Boolean(busy)} onPress={() => void act("resend", "resendSimplyGoCode", [], "SimplyGo emailed a new code. Enter the newest one.")} />
+            <Button title="Send another code" ghost compact disabled={Boolean(busy)} onPress={() => void act("resend", "resendSimplyGoCode", [], sgCodeSent(status.signInBy))} />
           </View>
         </Card>
       ) : signIn ? (
         <Card>
-          <Input label="SimplyGo email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+          <Input
+            label={SG_ACCOUNT_LABEL}
+            value={account}
+            onChangeText={(value: string) => {
+              setAccount(value);
+              setAccountInvalid(false);
+            }}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="username"
+            textContentType="username"
+            error={accountInvalid}
+            hint={accountInvalid ? SG_ACCOUNT_INVALID : undefined}
+          />
           <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
-          <Txt muted size={13}>Kept encrypted in Fortuna. On a new device SimplyGo emails a one-time code to enter next.</Txt>
+          <Txt muted size={13}>{SG_SIGN_IN_HINT}</Txt>
           <Button
             title="Sign in"
             compact
             loading={busy === "signin"}
-            disabled={Boolean(busy) || !email.trim() || !password}
-            onPress={() => void act("signin", "signInSimplyGo", [email, password]).then(() => setPassword(""))}
+            disabled={Boolean(busy) || !account.trim() || !password}
+            onPress={() => {
+              if (!sgSignInBy(account)) return setAccountInvalid(true);
+              void act("signin", "signInSimplyGo", [account, password]).then(() => setPassword(""));
+            }}
           />
         </Card>
       ) : null}
@@ -363,7 +386,7 @@ export function SimplyGoScreen() {
       {status.enabled && details ? (
         <Section title="Account">
           <Card>
-            <KeyValue label="Signed in as" value={status.email ?? "Not signed in"} />
+            <KeyValue label="Signed in as" value={status.account ?? "Not signed in"} />
             <Txt muted size={13}>{status.schedule}</Txt>
             {sgRunText(status.lastRun) ? <KeyValue label="Last read" value={sgRunText(status.lastRun)} /> : null}
             <KeyValue label="Last error" value={status.lastError ? sgWhen(status.lastError.at, currentTimeZone()) : "None"} />

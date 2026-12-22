@@ -30,7 +30,7 @@ export function emailCheck(result: { status: string; error?: string; counts?: Re
 export function simplygoCheck(result: { status: string; error?: string; counts?: Record<string, number> } | null | undefined): SourceCheck {
   if (result?.status === "ok") return { status: "ok", added: (result.counts?.written ?? 0) + (result.counts?.topUps ?? 0) };
   if (result?.status === "error") return { status: "failed", error: result.error || "The SimplyGo check failed" };
-  // SimplyGo asked for a new emailed code mid-run: the add-on's page takes it.
+  // SimplyGo asked for a new one-time code mid-run: the add-on's page takes it.
   if (result?.status === "otp") return { status: "failed", error: "SimplyGo sent a code to enter" };
   return { status: "skipped" };
 }

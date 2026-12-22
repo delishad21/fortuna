@@ -26,9 +26,14 @@ import { cardDisplay, type Account } from "@/lib/accountTypes";
 import {
   BUS_MRT_EXPLAINER,
   BUS_MRT_QUESTION,
-  SG_NEWEST_CODE,
+  SG_ACCOUNT_INVALID,
+  SG_ACCOUNT_LABEL,
+  SG_SIGN_IN_HINT,
+  sgCodeSent,
   sgCodeTimeLeft,
+  sgNewestCode,
   sgRunText,
+  sgSignInBy,
   sgWhen,
   type SimplyGoCardRow,
   type SimplyGoJourney,
@@ -62,7 +67,7 @@ function linkOf(choice: string): SimplyGoLink | null {
 /**
  * Settings › Connections › SimplyGo: the add-on that reads the user's
  * SimplyGo journey history, as one card. The status, last and next check,
- * Check now, Pause (the kill switch) and Turn off; sign-in and the emailed
+ * Check now, Pause (the kill switch) and Turn off; sign-in and the one-time
  * code only when they're needed; the BUS/MRT question until it's answered;
  * card links, the BUS/MRT setting, recent journeys, the account and the
  * terms-of-use warning behind "Show details".
@@ -74,7 +79,8 @@ export function SimplyGoPanel() {
   const [journeys, setJourneys] = useState<SimplyGoJourney[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [email, setEmail] = useState("");
+  const [account, setAccount] = useState("");
+  const [accountInvalid, setAccountInvalid] = useState(false);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -88,7 +94,7 @@ export function SimplyGoPanel() {
     setStatus(next.data!);
     setAccounts(list);
     setJourneys(recent.data?.journeys ?? []);
-    if (next.data!.email) setEmail((value) => value || next.data!.email!);
+    if (next.data!.email) setAccount((value) => value || next.data!.email!);
   };
   useEffect(() => {
     void refresh().catch((error) => setMessage((error as Error).message));
@@ -346,7 +352,7 @@ export function SimplyGoPanel() {
             <DetailBlock title="Account">
               <dl className="grid grid-cols-[7.5rem_1fr] gap-x-4 gap-y-1.5 text-sm">
                 <dt className={muted}>Signed in as</dt>
-                <dd className="break-all text-dark dark:text-white">{status.email ?? "Not signed in"}</dd>
+                <dd className="break-all text-dark dark:text-white">{status.account ?? "Not signed in"}</dd>
                 <dt className={muted}>Schedule</dt>
                 <dd className="text-dark dark:text-white">{status.schedule}</dd>
                 {sgRunText(status.lastRun) ? (
@@ -430,13 +436,13 @@ export function SimplyGoPanel() {
             />
           </label>
           <p className={muted}>
-            {sgCodeTimeLeft(status.otp.until, clock)} {SG_NEWEST_CODE} {status.otp.triesLeft} {status.otp.triesLeft === 1 ? "try" : "tries"} left.
+            {sgCodeTimeLeft(status.otp.until, clock)} {sgNewestCode(status.signInBy)} {status.otp.triesLeft} {status.otp.triesLeft === 1 ? "try" : "tries"} left.
           </p>
           <div className="flex gap-2">
             <Button type="submit" size="sm" isLoading={busy === "code"} disabled={Boolean(busy) || !code.trim()}>
               Sign in
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void act("resend", resendSimplyGoCode, "SimplyGo emailed a new code. Enter the newest one.")}>
+            <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void act("resend", resendSimplyGoCode, sgCodeSent(status.signInBy))}>
               Send another code
             </Button>
           </div>
@@ -446,19 +452,40 @@ export function SimplyGoPanel() {
           className="space-y-2 rounded-lg border border-stroke p-3 text-sm dark:border-stroke-dark"
           onSubmit={(event) => {
             event.preventDefault();
-            void act("signin", () => signInSimplyGo(email, password)).then(() => setPassword(""));
+            if (!sgSignInBy(account)) return setAccountInvalid(true);
+            void act("signin", () => signInSimplyGo(account, password)).then(() => setPassword(""));
           }}
         >
           <label className="block">
-            SimplyGo email
-            <input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className={field} />
+            {SG_ACCOUNT_LABEL}
+            <input
+              type="text"
+              inputMode="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={account}
+              onChange={(event) => {
+                setAccount(event.target.value);
+                setAccountInvalid(false);
+              }}
+              aria-invalid={accountInvalid}
+              aria-describedby={accountInvalid ? "simplygo-account-error" : undefined}
+              className={field}
+            />
           </label>
+          {accountInvalid ? (
+            <p id="simplygo-account-error" role="alert" className="text-red">
+              {SG_ACCOUNT_INVALID}
+            </p>
+          ) : null}
           <label className="block">
             Password
             <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className={field} />
           </label>
-          <p className={muted}>Kept encrypted in Fortuna. On a new device SimplyGo emails a one-time code to enter next.</p>
-          <Button type="submit" size="sm" isLoading={busy === "signin"} disabled={Boolean(busy) || !email.trim() || !password}>
+          <p className={muted}>{SG_SIGN_IN_HINT}</p>
+          <Button type="submit" size="sm" isLoading={busy === "signin"} disabled={Boolean(busy) || !account.trim() || !password}>
             Sign in
           </Button>
         </form>

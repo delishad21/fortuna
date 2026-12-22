@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient, type SimplyGoConnection } from "@prisma/clie
 import { z } from "zod";
 import prisma from "../../lib/prisma";
 import { openCredential, sealCredential, type EncryptedSecret } from "../chat/credentials";
+import { maskMobile, normaliseMobile, signInByOf, type SignInBy } from "./account";
 import { dayOf } from "./journeys";
 import {
   apiSettings,
@@ -53,7 +54,7 @@ import { ANY_REVIEW } from "../../lib/ledger-scope";
  * refused sign-in pauses it a week (retrying could lock the account), a code
  * not given in time or an answer Fortuna can't read pause it 3 days (a code
  * whose sign-in SimplyGo has dropped isn't a failure: it signs in afresh and a
- * new code is emailed), SimplyGo
+ * new code is sent), SimplyGo
  * wanting a newer app version than the App Store gives pauses it 3 hours,
  * network errors back off 2, 4, 8 h and the third in a row pauses it 2 days.
  * The kill switch stops every request at once. SIMPLYGO=off stops it for
@@ -77,7 +78,7 @@ const MINUTE = 60_000;
 
 /**
  * A code waited for: since the sign-in that asked for it, until when it's
- * taken, the codes tried, when one was last emailed and the client id it's
+ * taken, the codes tried, when one was last sent and the client id it's
  * checked under; restarts: fresh sign-ins after SimplyGo dropped the pending
  * one; stale: SimplyGo is known to have dropped it (Resend signs in afresh);
  * trace: what the sign-in's requests answered (SimplyGoApi.trace: names and
@@ -106,7 +107,7 @@ export async function connectionOf(userId: string, db: PrismaClient = prisma) {
 function credentials(c: SimplyGoConnection) {
   if (!c.email || !c.secret) return null;
   try {
-    return { email: c.email, password: openCredential(c.userId, c.secret as unknown as EncryptedSecret, "simplygo-password") };
+    return { account: c.email, password: openCredential(c.userId, c.secret as unknown as EncryptedSecret, "simplygo-password") };
   } catch {
     return null;
   }
@@ -162,6 +163,7 @@ export async function simplygoStatus(userId: string, deps: Deps = {}) {
   c = await expireOtp(db, c, now);
   const otp = otpOf(c);
   const pause = pauseOf(c);
+  const by = c.email ? signInByOf(c.email) : null;
   const state: SimplyGoState = globallyOff()
     ? "disabled"
     : !c.enabled
@@ -202,7 +204,10 @@ export async function simplygoStatus(userId: string, deps: Deps = {}) {
     enabled: c.enabled,
     stopped: c.stopped,
     signedIn: Boolean(c.email && c.secret && sessionOf(c)),
-    email: c.email,
+    // A mobile number is only ever shown masked; an email also fills in the sign-in form.
+    email: by === "email" ? c.email : null,
+    account: c.email && by === "mobile" ? maskMobile(c.email) : c.email,
+    signInBy: by,
     running: running.has(userId),
     lastCheckAt: c.lastCheckAt,
     lastSuccessAt: c.lastSuccessAt,
@@ -300,27 +305,32 @@ export async function setStopped(userId: string, stopped: boolean, deps: Deps = 
   return simplygoStatus(userId, deps);
 }
 
+/** `email` takes either (the name callers already send): a mobile number comes out as +65XXXXXXXX. */
 export const SignInSchema = z
   .object({
-    email: z.string().trim().toLowerCase().email().max(254),
+    email: z
+      .string()
+      .max(254)
+      .transform((value) => normaliseMobile(value) ?? value.trim().toLowerCase())
+      .refine((value) => signInByOf(value) === "mobile" || z.string().email().safeParse(value).success),
     password: z.string().min(1).max(200),
   })
   .strict();
 
 /**
- * Sign in from Settings: the email and password are tried at once. Taken, the
- * session is kept and the history read; a new device is sent a one-time code
- * by email, entered next (submitCode). Refused, nothing is kept.
+ * Sign in from Settings: the email or mobile number and the password are tried
+ * at once. Taken, the session is kept and the history read; a new device is sent
+ * a one-time code by email or SMS, entered next (submitCode). Refused, nothing is kept.
  */
 export async function signIn(userId: string, raw: unknown, deps: Deps = {}) {
   const db = deps.db ?? prisma;
   const now = deps.now ?? new Date();
   const parsed = SignInSchema.safeParse(raw);
-  if (!parsed.success) throw new SimplyGoServiceError(400, "Enter the email and password of your SimplyGo account.");
+  if (!parsed.success) throw new SimplyGoServiceError(400, "Enter the email or Singapore mobile number of your SimplyGo account, and its password.");
   if (globallyOff()) throw new SimplyGoServiceError(409, "SimplyGo is switched off on this Fortuna server.");
   const c = await connectionOf(userId, db);
   if (!c.enabled) throw new SimplyGoServiceError(409, "Switch the SimplyGo add-on on first.");
-  const api = new SimplyGoApi({ ...parsed.data, ...apiSettings() }, deps.fetch ?? fetch);
+  const api = new SimplyGoApi({ account: parsed.data.email, password: parsed.data.password, ...apiSettings() }, deps.fetch ?? fetch);
   const sealed = {
     email: parsed.data.email,
     secret: sealCredential(userId, parsed.data.password, "simplygo-password") as unknown as Prisma.InputJsonValue,
@@ -340,14 +350,14 @@ export async function signIn(userId: string, raw: unknown, deps: Deps = {}) {
       });
       return simplygoStatus(userId, deps);
     }
-    throw asServiceError(error);
+    throw asServiceError(error, signInByOf(parsed.data.email));
   }
   await runSimplyGo(userId, deps);
   return simplygoStatus(userId, deps);
 }
 
-/** The sign-in requests' traces, the earlier ones first, as one line for lastError.shape. */
-const traceText = (...parts: Array<string | string[] | undefined>) => parts.flat().filter(Boolean).join(" | ").slice(0, 1500);
+/** The sign-in requests' traces, the earlier ones first, as one line for lastError.shape (room for a sign-in's four, with a gateway's many headers). */
+const traceText = (...parts: Array<string | string[] | undefined>) => parts.flat().filter(Boolean).join(" | ").slice(0, 4000);
 
 const newOtp = (now: Date, clientId: string, restarts = 0, trace = ""): Prisma.InputJsonValue => ({
   since: now.toISOString(),
@@ -362,7 +372,7 @@ const newOtp = (now: Date, clientId: string, restarts = 0, trace = ""): Prisma.I
 /**
  * A code step whose sign-in "expired" sooner than this after the sign-in began
  * wasn't dropped for its age (22 Dec 2026: 14 seconds): signing in again would
- * only email codes that fail the same way, so it stops and keeps the trace.
+ * only send codes that fail the same way, so it stops and keeps the trace.
  */
 const EXPIRED_AT_ONCE_MS = 3 * MINUTE;
 
@@ -370,12 +380,13 @@ const EXPIRED_AT_ONCE_MS = 3 * MINUTE;
 const signInGone = (otp: Otp, now: Date) =>
   Boolean(otp.stale) || now.getTime() - Date.parse(otp.since) >= OTP_MINUTES * MINUTE || now.getTime() >= Date.parse(otp.until);
 
-export const EXPIRED_CODE_TEXT = "That code's sign-in expired, so SimplyGo emailed a new code. Enter the newest one.";
+export const expiredCodeText = (by: SignInBy) =>
+  `That code's sign-in expired, so SimplyGo ${by === "mobile" ? "sent a new code by SMS" : "emailed a new code"}. Enter the newest one.`;
 
-function asServiceError(error: unknown) {
+function asServiceError(error: unknown, by: SignInBy) {
   if (!(error instanceof SimplyGoError)) return new SimplyGoServiceError(502, "Fortuna couldn't read SimplyGo's answer.");
   const said = error.said ? ` SimplyGo said: ${error.said}` : "";
-  if (error.kind === "login") return new SimplyGoServiceError(400, `SimplyGo refused the email or password.${said}`);
+  if (error.kind === "login") return new SimplyGoServiceError(400, `SimplyGo refused the ${by === "mobile" ? "mobile number" : "email"} or password.${said}`);
   if (error.kind === "network") return new SimplyGoServiceError(502, `${error.message} Try again in a moment.`);
   return new SimplyGoServiceError(502, `${error.message}${said}`);
 }
@@ -417,9 +428,9 @@ async function stopWaiting(db: PrismaClient, c: SimplyGoConnection, err: SimplyG
 }
 
 /**
- * Signs in afresh with the stored email and password, for a code sign-in
+ * Signs in afresh with the stored account and password, for a code sign-in
  * SimplyGo has dropped (as Settings' Sign in does): E412 again, a new code is
- * emailed under the client id it gives, and that's the code waited for now,
+ * sent under the client id it gives, and that's the code waited for now,
  * its tries and time starting again. A device SimplyGo knows by now is signed
  * in at once ("session"). Refused here, it's the password's: paused a week. A
  * network error leaves the code waited for, marked gone, so Resend tries again.
@@ -446,14 +457,14 @@ async function signInAfresh(db: PrismaClient, c: SimplyGoConnection, api: Simply
     }
     const err = error instanceof SimplyGoError ? error : new SimplyGoError("changed", "Fortuna couldn't read SimplyGo's answer.");
     await stopWaiting(db, c, err, now);
-    throw asServiceError(err);
+    throw asServiceError(err, signInByOf(c.email ?? ""));
   }
 }
 
 /**
- * The emailed code: checked with SimplyGo; signed in, the history is read at
+ * The one-time code: checked with SimplyGo; signed in, the history is read at
  * once. Three wrong codes pause it. A code whose sign-in SimplyGo has dropped
- * (otpExpired) signs in afresh so a new code is emailed, and says so; a few of
+ * (otpExpired) signs in afresh so a new code is sent, and says so; a few of
  * those in a row pause it like wrong codes, never as a refused password.
  */
 export async function submitCode(userId: string, rawCode: unknown, deps: Deps = {}) {
@@ -464,7 +475,8 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
   const otp = otpOf(c);
   const api = apiFor(c, deps);
   if (!otp || !api) throw new SimplyGoServiceError(409, "SimplyGo isn't waiting for a code.");
-  if (!/^\d{4,8}$/.test(code)) throw new SimplyGoServiceError(400, "The code is the 4 to 8 digits SimplyGo emailed you.");
+  const by = signInByOf(c.email ?? "");
+  if (!/^\d{4,8}$/.test(code)) throw new SimplyGoServiceError(400, `The code is the 4 to 8 digits SimplyGo ${by === "mobile" ? "sent you by SMS" : "emailed you"}.`);
   const tries = otp.tries + 1;
   c = await db.simplyGoConnection.update({ where: { userId }, data: { otp: { ...otp, tries } } });
   try {
@@ -490,7 +502,7 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
         await stopWaiting(db, c, traced, now, message);
         throw new SimplyGoServiceError(400, message);
       }
-      if ((await signInAfresh(db, c, api, { ...otp, tries }, now, restarts)) === "otp") throw new SimplyGoServiceError(409, EXPIRED_CODE_TEXT);
+      if ((await signInAfresh(db, c, api, { ...otp, tries }, now, restarts)) === "otp") throw new SimplyGoServiceError(409, expiredCodeText(by));
       await runSimplyGo(userId, deps);
       return simplygoStatus(userId, deps);
     }
@@ -503,10 +515,10 @@ export async function submitCode(userId: string, rawCode: unknown, deps: Deps = 
 }
 
 /**
- * Emails the code again (v1/email-otp): at most once a minute, and the code's
+ * Sends the code again (v1/email-otp, or v1/mobile-otp by SMS): at most once a minute, and the code's
  * time starts again. A sign-in SimplyGo has most likely dropped (started longer
  * ago than the window, or known gone) isn't sent a code that can't work: it
- * signs in afresh, and SimplyGo emails a new code for that.
+ * signs in afresh, and SimplyGo sends a new code for that.
  */
 export async function resendCode(userId: string, deps: Deps = {}) {
   const db = deps.db ?? prisma;
@@ -523,7 +535,7 @@ export async function resendCode(userId: string, deps: Deps = {}) {
   try {
     await api.sendOtp(otp.clientId);
   } catch (error) {
-    throw asServiceError(error);
+    throw asServiceError(error, signInByOf(c.email ?? ""));
   }
   await db.simplyGoConnection.update({
     where: { userId },
@@ -532,7 +544,7 @@ export async function resendCode(userId: string, deps: Deps = {}) {
   return simplygoStatus(userId, deps);
 }
 
-/** Forgets the email, password and session. Cards, their links and the entries written stay. */
+/** Forgets the email or number, password and session. Cards, their links and the entries written stay. */
 export async function signOut(userId: string, deps: Deps = {}) {
   const db = deps.db ?? prisma;
   await connectionOf(userId, db);

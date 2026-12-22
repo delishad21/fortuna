@@ -49,8 +49,9 @@ export async function setSimplyGoStopped(stopped: boolean) {
   return call<SimplyGoStatus>("/stopped", "POST", { stopped });
 }
 
-export async function signInSimplyGo(email: string, password: string) {
-  return call<SimplyGoStatus>("/sign-in", "POST", { email, password });
+/** account: an email or a Singapore mobile number (data-service takes either as `email`). */
+export async function signInSimplyGo(account: string, password: string) {
+  return call<SimplyGoStatus>("/sign-in", "POST", { email: account, password });
 }
 
 export async function submitSimplyGoCode(code: string) {

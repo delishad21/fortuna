@@ -10,6 +10,8 @@ import {
   historyKeyOf,
   latestAppVersion,
   last4Of,
+  mobileOtpBody,
+  mobileSent,
   nextPageOf,
   parseCards,
   parseTopUps,
@@ -21,6 +23,7 @@ import {
   type CardInfo,
   type SimplyGoConfig,
 } from "./protocol";
+import { maskMobile, normaliseMobile, signInByOf } from "./account";
 import { daysOf } from "./schedule";
 
 /**
@@ -36,7 +39,7 @@ const SGT = 8 * 3_600_000;
 /** December 2026 at hh:mm(:ss), Singapore. */
 const dec = (day: number, hhmm: string, ss = 0) => Date.UTC(2026, 11, day, Number(hhmm.slice(0, 2)), Number(hhmm.slice(3)), ss) - SGT;
 
-const CONFIG: SimplyGoConfig = { email: "rider@example.test", password: "correct horse", apiUrl: API_URL, appVersion: "9.32.0" };
+const CONFIG: SimplyGoConfig = { account: "rider@example.test", password: "correct horse", apiUrl: API_URL, appVersion: "9.32.0" };
 
 /** A fetch that keeps what it was sent and answers from a list. */
 function recorder(answers: { status: number; json: unknown }[]) {
@@ -83,10 +86,10 @@ describe("requests, as the 9.32.0 app sends them", () => {
     await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "otp" && e.clientId === "client-42");
     assert.equal(sent[0].url, "https://simplygobff.ezlink.com.sg/v2/users/login");
     assert.equal(sent[0].method, "POST");
-    assert.deepEqual(sent[0].body, { mobile_or_email: CONFIG.email, password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server" });
+    assert.deepEqual(sent[0].body, { mobile_or_email: CONFIG.account, password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server" });
     assert.equal(sent[0].headers["x-client-id"], "");
     assert.equal(sent[1].url, "https://simplygobff.ezlink.com.sg/v1/email-otp");
-    assert.deepEqual(sent[1].body, { check_availability: false, email: CONFIG.email });
+    assert.deepEqual(sent[1].body, { check_availability: false, email: CONFIG.account });
     assert.equal(sent[1].headers["x-client-id"], "client-42");
     assert.equal(api.count, 2);
   });
@@ -96,7 +99,7 @@ describe("requests, as the 9.32.0 app sends them", () => {
     const s = await new SimplyGoApi(CONFIG, fetchFn).verify("1234567890", "123456", "client-42");
     assert.deepEqual(s, { token: "tok", refresh: "ref", clientId: "client-42" });
     assert.equal(sent[0].url, "https://simplygobff.ezlink.com.sg/v1/users/authentication");
-    assert.deepEqual(sent[0].body, { mobile_or_email: CONFIG.email, password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server", pin_code: "123456" });
+    assert.deepEqual(sent[0].body, { mobile_or_email: CONFIG.account, password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server", pin_code: "123456" });
     assert.equal(sent[0].headers["x-client-id"], "client-42");
   });
 
@@ -181,6 +184,109 @@ describe("requests, as the 9.32.0 app sends them", () => {
       new SimplyGoApi(CONFIG, expired).verify("1234567890", "123456", "client-42"),
       (e: SimplyGoError) => e.kind === "otpExpired" && e.said === said && !e.message.includes("123456"),
     );
+  });
+});
+
+describe("signing in with a mobile number", () => {
+  const MOBILE: SimplyGoConfig = { ...CONFIG, account: "+6591234567" };
+  const codeAsked = { status: 400, json: { code: "E412", message: "Two-factor authentication required", data: "client-42" } };
+
+  test("numbers as people type them become +65XXXXXXXX; anything else isn't a Singapore mobile number", () => {
+    for (const typed of ["91234567", "9123 4567", " +65 9123 4567 ", "+6591234567", "6591234567", "65 9123-4567", "(+65) 91234567"])
+      assert.equal(normaliseMobile(typed), "+6591234567", typed);
+    assert.equal(normaliseMobile("81234567"), "+6581234567");
+    // A landline, too short or long, another country, an email, an 8-digit number that only starts with 65.
+    for (const typed of ["61234567", "9123456", "912345678", "+60 12 345 6789", "65912345", "rider@example.test", "91234567@example.test", ""])
+      assert.equal(normaliseMobile(typed), null, typed);
+    assert.equal(signInByOf("+6591234567"), "mobile");
+    assert.equal(signInByOf("rider@example.test"), "email");
+    assert.equal(maskMobile("+6591234567"), "+65 •••• 4567");
+  });
+
+  test("the code is asked for at v1/mobile-otp under E412's client id, and checked with the same mobile_or_email as the sign-in", async () => {
+    const { sent, fetchFn } = recorder([
+      codeAsked,
+      { status: 200, json: { code: "", message: "", data: null } },
+      { status: 200, json: { code: "", message: "", data: { access_token: "tok", refresh_token: "ref", client_id: "client-42" } } },
+    ]);
+    const api = new SimplyGoApi(MOBILE, fetchFn);
+    await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "otp" && e.clientId === "client-42");
+    await api.verify("1234567890", "123456", "client-42");
+    assert.deepEqual(sent.map((s) => s.url.replace(API_URL, "")), ["v2/users/login", "v1/mobile-otp", "v1/users/authentication"]);
+    const credentials = { mobile_or_email: mobileSent(MOBILE.account), password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server" };
+    assert.deepEqual(sent[0].body, credentials);
+    assert.deepEqual(sent[1].body, mobileOtpBody(MOBILE.account));
+    assert.equal(sent[1].headers["x-client-id"], "client-42");
+    assert.deepEqual(sent[2].body, { ...credentials, pin_code: "123456" });
+    assert.equal(sent[2].headers["x-client-id"], "client-42");
+    assert.match(api.trace.join(" | "), /^v2\/users\/login 400 .* \| v1\/mobile-otp 200 .* \| v1\/users\/authentication 200 /);
+    assert.ok(!api.trace.join().includes("91234567"));
+  });
+
+  test("E451 asks for a code only when the sign-in is by email, as in the app", () => {
+    const e451 = { code: "E451", message: "x", data: "client-42" };
+    assert.throws(() => readAnswer(400, e451, "signIn"), (e: SimplyGoError) => e.kind === "otp");
+    assert.throws(() => readAnswer(400, e451, "signIn", true), (e: SimplyGoError) => e.kind === "login");
+  });
+
+  test("neither the trace nor what SimplyGo said keeps a number or an address", async () => {
+    const { fetchFn } = recorder([{ status: 400, json: { code: "E1", message: "No account for +65 9123 4567.", data: { "6591234567": 1, "rider@example.test": 1 } } }]);
+    const api = new SimplyGoApi(MOBILE, fetchFn);
+    await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "login" && e.said === "No account for •••.");
+    assert.match(api.trace[0], /data:\{#:number,#:number\}/);
+  });
+});
+
+describe("the code step's guessed v2 address, tried once after the generic 401", () => {
+  const generic = { status: 401, json: { code: null, data: null, message: "Your session has expired, please log in again." } };
+  const signedIn = { status: 200, json: { code: "", message: "", data: { access_token: "tok", refresh_token: "ref", client_id: "client-42" } } };
+  const paths = (sent: { url: string }[]) => sent.map((s) => s.url.replace(API_URL, ""));
+
+  for (const account of [CONFIG.account, "+6591234567"]) {
+    test(`taken there, it's signed in (${signInByOf(account)})`, async () => {
+      const { sent, fetchFn } = recorder([generic, signedIn]);
+      const api = new SimplyGoApi({ ...CONFIG, account }, fetchFn);
+      assert.deepEqual(await api.verify("1234567890", "123456", "client-42"), { token: "tok", refresh: "ref", clientId: "client-42" });
+      assert.deepEqual(paths(sent), ["v1/users/authentication", "v2/users/authentication"]);
+      assert.deepEqual(sent[1].body, sent[0].body);
+      assert.deepEqual(sent[1].headers, sent[0].headers);
+    });
+  }
+
+  test("refused there in any way, the first failure stands, it isn't asked again, and the trace has both", async () => {
+    const refusals = [
+      { status: 404, json: { code: "", message: "Not found", data: null } },
+      generic,
+      { status: 400, json: { code: "E403", message: "Invalid OTP.", data: null } },
+      { status: 400, json: { code: null, message: "A newer version of the app is available.", data: null } },
+      { status: 503, json: {} },
+      { status: 200, json: { code: "", message: "", data: {} } },
+    ];
+    for (const refusal of refusals) {
+      const { sent, fetchFn } = recorder([generic, refusal]);
+      const api = new SimplyGoApi(CONFIG, fetchFn);
+      await assert.rejects(api.verify("1234567890", "123456", "client-42"), (e: SimplyGoError) => e.kind === "otpExpired" && e.said === generic.json.message);
+      assert.deepEqual(paths(sent), ["v1/users/authentication", "v2/users/authentication"]);
+      assert.equal(api.trace.length, 2);
+      assert.ok(api.trace[1].startsWith(`v2/users/authentication ${refusal.status} `));
+    }
+  });
+
+  test("not tried for a wrong code, a 401 with a code of its own, or a gateway's refusal", async () => {
+    const answers = [
+      { status: 400, json: { code: "E403", message: "Invalid OTP.", data: null } },
+      { status: 401, json: { code: null, message: "Invalid OTP.", data: null } },
+      { status: 401, json: { code: "E499", message: "Your session has expired, please log in again.", data: null } },
+    ];
+    for (const answer of answers) {
+      const { sent, fetchFn } = recorder([answer]);
+      await assert.rejects(new SimplyGoApi(CONFIG, fetchFn).verify("1234567890", "123456", "client-42"), SimplyGoError);
+      assert.deepEqual(paths(sent), ["v1/users/authentication"]);
+    }
+    let asked = 0;
+    const gateway = (async () => (asked++, new Response("<html>", { status: 401 }))) as unknown as typeof fetch;
+    await assert.rejects(new SimplyGoApi(CONFIG, gateway).verify("1234567890", "123456", "client-42"), SimplyGoError);
+    assert.equal(asked, 1);
   });
 });
 

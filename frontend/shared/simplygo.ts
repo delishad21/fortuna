@@ -4,6 +4,9 @@ import { DEFAULT_TIME_ZONE, formatDateTimeIn } from "./timezone";
 
 export type SimplyGoState = "off" | "disabled" | "stopped" | "signed_out" | "otp" | "paused" | "backoff" | "ok";
 
+/** What the SimplyGo account is signed in to with; its one-time code comes by email or by SMS. */
+export type SimplyGoSignInBy = "email" | "mobile";
+
 export type SimplyGoCardRow = {
   id: string;
   kind: "abt" | "emv";
@@ -26,7 +29,11 @@ export type SimplyGoStatus = {
   enabled: boolean;
   stopped: boolean;
   signedIn: boolean;
+  /** The email signed in with, to fill in the form; null for a mobile number. */
   email: string | null;
+  /** Who's signed in, to show: the email, or the mobile number masked. */
+  account: string | null;
+  signInBy: SimplyGoSignInBy | null;
   running: boolean;
   lastCheckAt: string | null;
   lastSuccessAt: string | null;
@@ -78,10 +85,25 @@ export const BUS_MRT_EXPLAINER =
 export const sgWhen = (value: string | null, zone: string = DEFAULT_TIME_ZONE) =>
   value ? formatDateTimeIn(value, zone, false) || "never" : "never";
 
-/** Said under the code field: SimplyGo takes only the code from its latest email (a new sign-in or Resend makes the earlier ones useless). */
-export const SG_NEWEST_CODE = "Only the code in the newest email works.";
+export const SG_ACCOUNT_LABEL = "Email or mobile number";
+export const SG_ACCOUNT_INVALID = "Enter an email, or a Singapore mobile number (8 digits, with or without +65).";
+export const SG_SIGN_IN_HINT =
+  "Kept encrypted in Fortuna. On a new device SimplyGo sends a one-time code to enter next: by SMS for a mobile number, by email for an email.";
 
-/** The emailed code's time left, for the code form ("8 minutes left on this code."); past it, to send another. */
+/** What was typed in the sign-in form: an email, a Singapore mobile number (spaces, 65 or +65 allowed), or neither. The server decides. */
+export function sgSignInBy(typed: string): SimplyGoSignInBy | null {
+  if (/^(?:\+?65)?[89]\d{7}$/.test(typed.replace(/[\s\-().]/g, ""))) return "mobile";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed.trim()) ? "email" : null;
+}
+
+/** Said under the code field: SimplyGo takes only its latest code (a new sign-in or Resend makes the earlier ones useless). */
+export const sgNewestCode = (by: SimplyGoSignInBy | null) => `Only the code in the newest ${by === "mobile" ? "SMS" : "email"} works.`;
+
+/** Said after "Send another code". */
+export const sgCodeSent = (by: SimplyGoSignInBy | null) =>
+  `SimplyGo ${by === "mobile" ? "sent a new code by SMS" : "emailed a new code"}. Enter the newest one.`;
+
+/** The one-time code's time left, for the code form ("8 minutes left on this code."); past it, to send another. */
 export function sgCodeTimeLeft(until: string, now: number = Date.now()) {
   const ms = Date.parse(until) - now;
   if (!(ms > 0)) return "This code's time is up: send another code.";
