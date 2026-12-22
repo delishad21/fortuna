@@ -1,5 +1,6 @@
 "use client";
 
+import fortunaMark from "@/assets/brand/fortuna-mark.webp";
 import { cn } from "@/lib/utils";
 
 interface BrandMarkProps {
@@ -15,7 +16,16 @@ export function BrandMark({ className, iconClassName }: BrandMarkProps) {
         className,
       )}
     >
-      <img src="/images/brand/fortuna.png" alt="" aria-hidden="true" className="absolute h-[170%] w-[170%] max-w-none object-cover" />
+      {/* A 384 px copy (branding/ via npm run brand:sync) at a hashed, long-cached URL. */}
+      <img
+        src={fortunaMark.src}
+        width={fortunaMark.width}
+        height={fortunaMark.height}
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        className="absolute h-[170%] w-[170%] max-w-none object-cover"
+      />
     </div>
   );
 }

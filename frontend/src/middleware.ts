@@ -27,5 +27,6 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  // Static files in public/images need no session (and get no auth cookies).
+  matcher: ["/((?!api|_next/static|_next/image|images/|favicon.ico).*)"],
 };

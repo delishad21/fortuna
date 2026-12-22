@@ -55,7 +55,7 @@ Login throttling is process-local; multi-replica deployments should enforce shar
 
 ## Branding
 
-`../branding/fortuna.png` is the exact supplied image. Run `npm run brand:sync` here to copy it to both apps. Web uses a CSS crop for small brand marks; launcher icons, splash, favicon and Apple icon use the supplied image. No AI recreation is involved.
+`../branding/fortuna.png` is the exact supplied image. Run `npm run brand:sync` here to copy it to both apps. Launcher icons and splash use the supplied image; the web favicon, Apple icon and brand mark are small copies of it (see `branding/README.md`), with a CSS crop for the brand mark. No AI recreation is involved.
 
 ## Validation
 
