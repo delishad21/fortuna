@@ -48,8 +48,9 @@ import { signInByOf } from "./account";
  * Signing in with a mobile number (fortu-9247) follows 9.32.0's
  * TfaLoginPresenterV2.sendOTP: the same v2/users/login and
  * v1/users/authentication with the number as mobile_or_email, the code asked
- * for at v1/mobile-otp (an SMS) instead of v1/email-otp. Not seen live yet, and
- * it may end at the same 401; see also ENDPOINTS.loginWithCodeV2.
+ * for at v1/mobile-otp (an SMS; MobileOtpRequest is {mobile} alone) instead of
+ * v1/email-otp. Read in the 9.32.0 app, not seen live yet, and it may end at
+ * the same 401; see also ENDPOINTS.loginWithCodeV2.
  */
 
 // ── Requests ──────────────────────────────────────────────────────────────
@@ -659,17 +660,11 @@ export function traceOf(endpoint: string, res: Response, json: unknown) {
 
 /**
  * A mobile number (+65XXXXXXXX) as SimplyGo is sent it, in mobile_or_email and
- * in MobileOtpRequest alike (sendOTP passes the one on as the other).
- * UNCONFIRMED: the 8 digits alone are a guess; the excerpts of 9.32.0 don't show
- * the format.
+ * in MobileOtpRequest alike: the 8 digits alone. 9.32.0's login screen passes
+ * the number on as typed, and TfaAuthorizeRequest.isMobileType takes it for a
+ * mobile only when it matches ^[89][0-9]{7}$ (StringUtils.m).
  */
-export const mobileSent = (account: string) => account.slice(3);
-
-/**
- * MobileOtpRequest's JSON. UNCONFIRMED: the excerpts of 9.32.0 show the class is
- * made from the number alone, not its field names; these mirror EmailOtpRequest's.
- */
-export const mobileOtpBody = (account: string): Obj => ({ check_availability: false, mobile: mobileSent(account) });
+const mobileSent = (account: string) => account.slice(3);
 
 /** One request at a time. `count` is how many were sent, for the per-run cap; `trace` what the sign-in requests answered (traceOf). */
 export class SimplyGoApi {
@@ -805,7 +800,7 @@ export class SimplyGoApi {
   /** Sends a code to the account: by SMS to a mobile number (MobileOtpRequest), else by email (EmailOtpRequest). */
   async sendOtp(clientId: string): Promise<void> {
     await (this.mobile
-      ? this.request("POST", ENDPOINTS.sendMobileCode, { body: mobileOtpBody(this.config.account), session: { clientId } })
+      ? this.request("POST", ENDPOINTS.sendMobileCode, { body: { mobile: mobileSent(this.config.account) }, session: { clientId } })
       : this.request("POST", ENDPOINTS.sendCode, { body: { check_availability: false, email: this.config.account }, session: { clientId } }));
   }
 

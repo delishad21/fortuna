@@ -10,8 +10,6 @@ import {
   historyKeyOf,
   latestAppVersion,
   last4Of,
-  mobileOtpBody,
-  mobileSent,
   nextPageOf,
   parseCards,
   parseTopUps,
@@ -213,9 +211,9 @@ describe("signing in with a mobile number", () => {
     await assert.rejects(api.signIn("1234567890"), (e: SimplyGoError) => e.kind === "otp" && e.clientId === "client-42");
     await api.verify("1234567890", "123456", "client-42");
     assert.deepEqual(sent.map((s) => s.url.replace(API_URL, "")), ["v2/users/login", "v1/mobile-otp", "v1/users/authentication"]);
-    const credentials = { mobile_or_email: mobileSent(MOBILE.account), password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server" };
+    const credentials = { mobile_or_email: "91234567", password: CONFIG.password, device_id: "1234567890", device_name: "Fortuna server" };
     assert.deepEqual(sent[0].body, credentials);
-    assert.deepEqual(sent[1].body, mobileOtpBody(MOBILE.account));
+    assert.deepEqual(sent[1].body, { mobile: "91234567" });
     assert.equal(sent[1].headers["x-client-id"], "client-42");
     assert.deepEqual(sent[2].body, { ...credentials, pin_code: "123456" });
     assert.equal(sent[2].headers["x-client-id"], "client-42");
