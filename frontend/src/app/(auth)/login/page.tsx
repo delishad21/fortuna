@@ -28,13 +28,14 @@ export default function LoginPage() {
 
       if (result?.error) {
         setError("Invalid username or password");
+        setLoading(false);
       } else {
+        // The button keeps spinning until the dashboard replaces this page.
         router.push("/dashboard");
         router.refresh();
       }
     } catch (err) {
       setError("An error occurred. Please try again.");
-    } finally {
       setLoading(false);
     }
   };

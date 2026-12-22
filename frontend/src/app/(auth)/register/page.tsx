@@ -38,12 +38,12 @@ export default function RegisterPage() {
     try {
       await registerUser({ name, username, password, baseCurrency });
 
+      // The button keeps spinning until the sign-in page replaces this one.
       router.push("/login?registered=true");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "An error occurred. Please try again.",
       );
-    } finally {
       setLoading(false);
     }
   };
