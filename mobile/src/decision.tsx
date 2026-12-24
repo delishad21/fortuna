@@ -85,10 +85,12 @@ export function DecisionBlock({
 function Question({
   transactionId,
   question,
+  before,
   onAnswered,
 }: {
   transactionId: string;
   question: EntryQuestion;
+  before?: () => Promise<boolean>;
   onAnswered: () => Promise<any> | void;
 }) {
   const { call } = useApi();
@@ -105,6 +107,7 @@ function Question({
         }
         initial={questionEstimate(question)}
         onSave={async (amount, source) => {
+          if (before && !(await before())) return false;
           await call("answerReviewQuestion", {
             transactionId,
             questionId: question.id,
@@ -119,6 +122,7 @@ function Question({
   const answer = async (key: string, body: { option?: string; value?: string }) => {
     setBusy(key);
     try {
+      if (before && !(await before())) return;
       const result = await call<{ alsoAnswered?: unknown[] }>("answerReviewQuestion", {
         transactionId,
         questionId: question.id,
@@ -176,17 +180,20 @@ function Question({
 export function Questions({
   transactionId,
   questions,
+  before,
   onAnswered,
 }: {
   transactionId: string;
   questions: EntryQuestion[] | null | undefined;
+  /** Saves what is typed on the entry before an answer; false stops it. */
+  before?: () => Promise<boolean>;
   onAnswered: () => Promise<any> | void;
 }) {
   if (!questions?.length) return null;
   return (
     <View style={{ gap: 12 }}>
       {questions.map((q) => (
-        <Question key={q.id} transactionId={transactionId} question={q} onAnswered={onAnswered} />
+        <Question key={q.id} transactionId={transactionId} question={q} before={before} onAnswered={onAnswered} />
       ))}
     </View>
   );
@@ -205,6 +212,7 @@ export function SgdAmountEditor({
 }: {
   title: string;
   initial: number | null;
+  /** Resolves false when it wasn't saved and the user has been told. */
   onSave: (amount: number, source: SgdAnswerSource) => Promise<any>;
 }) {
   const [value, setValue] = useState(initial ? initial.toFixed(2) : "");
@@ -215,7 +223,7 @@ export function SgdAmountEditor({
     if (!amount) return;
     setBusy(true);
     try {
-      await onSave(amount, source);
+      if ((await onSave(amount, source)) === false) return;
       toast("SGD amount saved");
     } catch (error) {
       notice(error);

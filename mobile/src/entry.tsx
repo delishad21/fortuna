@@ -1,10 +1,12 @@
 import { ENTRY_TYPE } from "../../frontend/shared/glossary";
 import { ReimbursableSheet } from "./reimbursables";
 import { entryTitle, titleForOwedBy, type ReimbursableFlag } from "../../frontend/shared/reimbursables";
-import React, { useEffect, useState } from "react";
-import { TextInput, View } from "react-native";
+import React, { useState } from "react";
+import { View } from "react-native";
 import { useApi, useResource } from "./api";
 import { TransactionThumb } from "./images";
+import type { LabelDrafts } from "./labelDrafts";
+import { LabelInput } from "./labelInput";
 import { RADIUS, Button, cardDepth, Checkbox, Choice, Form, Pill, Section, Segmented, Sheet, styles, toast, notice, confirm, Txt, fmtDate, today, money, moneyCode, useTheme } from "./ui";
 import { accountDisplay } from "../../frontend/shared/accounts";
 import {
@@ -36,6 +38,10 @@ export interface EntryTypeControls {
   editOwed: () => void;
   pickExpenses: () => void;
   pickReimbursedBy: () => void;
+  /** Saves the typed label and waits for the entry's other edits; false when something wasn't saved (shown already). */
+  saveLabel: () => Promise<boolean>;
+  /** The label as typed, saved or not. */
+  label: () => string | null;
 }
 
 /** What the card shows and edits; build it with entryOfReview or entryOfItem. */
@@ -134,7 +140,7 @@ export function EntryCard({
   categories,
   accounts,
   onSaved,
-  pendingEdits,
+  drafts,
   tone,
   accountColor,
   selecting,
@@ -150,7 +156,8 @@ export function EntryCard({
   categories: any[];
   accounts: any[];
   onSaved: () => void | Promise<void>;
-  pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
+  /** The screen's typed labels and the edits still being saved, which its own actions wait for. */
+  drafts: LabelDrafts;
   /** The card's left edge when its account has no colour: a question to answer, or a repayment to confirm. */
   tone?: "amber" | "purple" | "green";
   /** The card's left edge: its account's colour, as on Transactions rows. Found in `accounts` when not given. */
@@ -181,17 +188,13 @@ export function EntryCard({
   const { colors, isDark } = useTheme();
   const { call } = useApi();
   const saveEntry = useEntrySave(onSaved);
-  // One save at a time per entry, in the order they were made.
-  const queue = (id: string, task: () => Promise<boolean>) => {
-    const previous = pendingEdits?.current.get(id);
-    const run = (previous ?? Promise.resolve(true)).then(task);
-    pendingEdits?.current.set(id, run);
-    void run.then((ok) => { if (ok && pendingEdits?.current.get(id) === run) pendingEdits.current.delete(id); });
-    return run;
-  };
-  const save = (current: EntryData, values: Record<string, any>) => queue(current.id, () => saveEntry(current, values));
+  /** The entry with its label as typed, for what opens from the card. */
+  const typed = (): EntryData => ({ ...entry, label: drafts.label(entry.id, entry.label) });
+  /** A tap doesn't blur the label's box: every other action on the card saves it first. */
+  const commitLabel = () => void drafts.commit(entry.id);
+  const save = (current: EntryData, values: Record<string, any>) => drafts.queue(current.id, () => saveEntry(current, values));
   const send = (body: Record<string, unknown>) =>
-    queue(entry.id, async () => {
+    drafts.queue(entry.id, async () => {
       try {
         await call("updateTransaction", entry.id, body);
         await onSaved();
@@ -206,21 +209,22 @@ export function EntryCard({
     : categories.filter((c) => !["internal", "reimbursement"].includes(String(c.name).toLowerCase()));
   /** A category or linkage change: confirm, save, then pick the expenses of a reimbursement. */
   const runChange = (change: EntryCategoryChange) => {
+    const current = typed();
+    commitLabel();
     if ("error" in change) return notice(new Error(change.error));
     const go = async () => {
       if (change.edit && !(await send(change.edit.body))) return;
-      if (change.pickExpenses) onPickExpenses?.({ ...entry, ...(change.edit?.local ?? {}) });
+      if (change.pickExpenses) onPickExpenses?.({ ...current, ...(change.edit?.local ?? {}) });
     };
     if (change.confirm) confirm("Remove links?", change.confirm, go, "Remove");
     else void go();
   };
   const pickCategory = (categoryId: string) => {
+    commitLabel();
     if (!linkControls) return void save(entry, { categoryId: categoryId || null });
     runChange(entryCategoryChange(entry, categoryId || null, categoryList));
   };
   const links = entryLinkCount(entry.linkage);
-  const [label, setLabel] = useState(entry.label || "");
-  const [labelFocused, setLabelFocused] = useState(false);
   const owedBy = entry.reimbursable?.owedBy;
   const [editing, setEditing] = useState(false);
   const [editingOwed, setEditingOwed] = useState(false);
@@ -228,11 +232,21 @@ export function EntryCard({
   const typeControls: EntryTypeControls = {
     linkControls: !!linkControls,
     setKind: (kind) => runChange(entryLinkageChange(entry, kind === "none" ? null : { type: kind }, categoryList)),
-    editOwed: () => setEditingOwed(true),
-    pickExpenses: () => onPickExpenses?.(entry),
-    pickReimbursedBy: () => onPickReimbursedBy?.(entry),
+    editOwed: () => {
+      commitLabel();
+      setEditingOwed(true);
+    },
+    pickExpenses: () => {
+      commitLabel();
+      onPickExpenses?.(typed());
+    },
+    pickReimbursedBy: () => {
+      commitLabel();
+      onPickReimbursedBy?.(typed());
+    },
+    saveLabel: () => drafts.flush([entry.id]),
+    label: () => typed().label,
   };
-  useEffect(() => setLabel(entry.label || ""), [entry.label]);
   const income = Number(entry.amountIn || 0) > 0;
   // The meta line under the name: the caller's, or by default the foreign charge.
   const foreign = foreignAmountDetail(entry);
@@ -242,9 +256,6 @@ export function EntryCard({
   // The tile: the category shown in the picker (Internal and Reimbursement included).
   const shownCategoryId = linkControls ? entryShownCategoryId(entry, categoryList) : entry.categoryId;
   const shownCategory = categoryList.find((c: any) => c.id === shownCategoryId) ?? null;
-  const commitLabel = () => {
-    if (label.trim() !== (entry.label || "")) void save(entry, { label: label.trim() || null });
-  };
   return (
     <View
       style={{
@@ -285,31 +296,13 @@ export function EntryCard({
           )}
         </View>
       )}
-      <TextInput
-        accessibilityLabel={`Label for ${entry.description}`}
+      <LabelInput
+        drafts={drafts}
+        id={entry.id}
+        label={entry.label}
+        description={entry.description}
         // Another name in brackets shows who owes it until the label is edited (display only).
-        value={!labelFocused && label === (entry.label || "") ? titleForOwedBy(label, owedBy) : label}
-        placeholder="Label"
-        placeholderTextColor={colors.faint}
-        onChangeText={setLabel}
-        onFocus={() => setLabelFocused(true)}
-        onBlur={() => {
-          setLabelFocused(false);
-          commitLabel();
-        }}
-        onSubmitEditing={commitLabel}
-        returnKeyType="done"
-        style={{
-          borderWidth: 1,
-          borderColor: colors.line,
-          borderRadius: RADIUS.control,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          fontSize: 14,
-          fontFamily: "DMSans_400Regular",
-          color: colors.text,
-          backgroundColor: colors.card,
-        }}
+        display={titleForOwedBy(entry.label || "", owedBy)}
       />
       <View style={[styles.row, { gap: 8 }]}>
         <View style={{ flex: 1 }}>
@@ -322,14 +315,19 @@ export function EntryCard({
             onChange={pickCategory}
           />
         </View>
-        <Button title="Edit" label={`Edit ${entryTitle({ label: entry.label, description: entry.description, owedBy })}`} compact secondary icon="create-outline" onPress={() => setEditing(true)} />
+        <Button title="Edit" label={`Edit ${entryTitle({ label: entry.label, description: entry.description, owedBy })}`} compact secondary icon="create-outline"
+          onPress={() => {
+            commitLabel();
+            setEditing(true);
+          }}
+        />
       </View>
       {typeof children === "function" ? children(typeControls) : children}
       {linkControls && <ReimbursableSheet visible={editingOwed} ids={[entry.id]} current={entry.reimbursable}
         amountOut={entry.amountOut ?? undefined} onClose={() => setEditingOwed(false)} onSaved={onSaved} />}
       <EntryEditSheet
         visible={editing}
-        entry={entry}
+        entry={typed()}
         accounts={accounts}
         onClose={() => setEditing(false)}
         onSaved={onSaved}

@@ -53,6 +53,7 @@ export function ReviewEntryDetails({
   const splitOrigin = splitOriginOf(item);
   const undoSplit = (parentId: string) =>
     confirm(SPLIT.undo, SPLIT.undoConfirm, async () => {
+      if (!(await controls.saveLabel())) return;
       const result = await call("unsplitTransaction", parentId);
       toast(SPLIT.undone);
       if (result?.warnings?.length) Alert.alert(SPLIT.undo, result.warnings.join("\n"));
@@ -69,13 +70,14 @@ export function ReviewEntryDetails({
           {
             key: "repayment",
             body: (
-              <RepaymentProposalCard bare proposal={item.reimbursementProposal} title={item.label || item.description} navigation={navigation} onConfirmed={onReload} />
+              <RepaymentProposalCard bare proposal={item.reimbursementProposal} title={controls.label() || item.description} navigation={navigation}
+                before={controls.saveLabel} onConfirmed={onReload} />
             ),
           },
         ]
       : []),
     ...(item.questions?.length
-      ? [{ key: "questions", body: <Questions transactionId={item.id} questions={item.questions} onAnswered={onReload} /> }]
+      ? [{ key: "questions", body: <Questions transactionId={item.id} questions={item.questions} before={controls.saveLabel} onAnswered={onReload} /> }]
       : []),
     ...(toReview ? reviewAttention(item.reviewReasons, item.questions) : []).map((reason) => ({ key: reason.reason, text: reason.text })),
   ];
@@ -133,7 +135,12 @@ export function ReviewEntryDetails({
               title={SPLIT.action}
               secondary
               icon="cut-outline"
-              onPress={() => navigation.navigate("Split", { item, target: { kind: "saved", id: item.id, markReviewed: toReview } })}
+              onPress={() => {
+                const label = controls.label();
+                void controls.saveLabel().then((saved) => {
+                  if (saved) navigation.navigate("Split", { item: { ...item, label }, target: { kind: "saved", id: item.id, markReviewed: toReview } });
+                });
+              }}
             />
           )}
         </>

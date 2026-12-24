@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  TextInput,
   Platform,
   Pressable,
   RefreshControl,
@@ -20,6 +19,7 @@ import { useChatApi } from "./chat/api";
 import { shareDownload } from "./sharing";
 import { appendFile } from "./upload";
 import { pickImage, RemoteImage, TransactionThumb } from "./images";
+import { useLabelDrafts, LabelInput } from "./labelInput";
 import { stagedRowOriginal } from "../../frontend/shared/foreignAmounts";
 import { AttentionCard, ClassifiedSection, StatementDataSection, TypeSection } from "./entryDetails";
 import {
@@ -651,7 +651,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
   const { colors } = useTheme();
   const [drafts, setDrafts] = useState<any[]>([]);
   const draftsRef = useRef<any[]>([]);
-  const queues = useRef(new Map<string, Promise<void>>());
+  const queues = useRef(new Map<string, Promise<boolean>>());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -693,10 +693,10 @@ export function DraftReviewScreen({ route, navigation }: any) {
   );
   const replaceDraft = (draft: any) =>
     setAll(draftsRef.current.map((d) => (d.id === draft.id ? draft : d)));
-  /** Serialized row update with one retry when the row changed underneath us. */
+  /** Serialized row update with one retry when the row changed underneath us; resolves false when it wasn't saved. */
   const updateRow = (draftId: string, rowId: string, input: (row: any) => any) => {
     const key = `${draftId}:${rowId}`;
-    const previous = queues.current.get(key) || Promise.resolve();
+    const previous = queues.current.get(key) || Promise.resolve(true);
     setBusy(true);
     setMessage("");
     setPendingCommit(null);
@@ -725,13 +725,32 @@ export function DraftReviewScreen({ route, navigation }: any) {
         }
         replaceDraft((await call("getAgentDraft", draftId)).draft);
       })
-      .catch((e) => setMessage(e.message || "Could not update row"))
+      .then(
+        () => true,
+        (e) => {
+          setMessage(e.message || "Could not update row");
+          return false;
+        },
+      )
       .finally(() => {
         if (queues.current.get(key) === run) queues.current.delete(key);
         if (!queues.current.size) setBusy(false);
       });
     queues.current.set(key, run);
     return run;
+  };
+  const draftIdOf = (rowId: string) => draftsRef.current.find((d) => d.rows?.some((r: any) => r.id === rowId))?.id;
+  const labels = useLabelDrafts({
+    save: async (rowId, label) => {
+      const draftId = draftIdOf(rowId);
+      return draftId ? updateRow(draftId, rowId, (r) => ({ currentPayload: { ...r.currentPayload, label: label || null } })) : true;
+    },
+  });
+  /** Saves the typed labels (all, or these rows') before something that uses or replaces them; false, with a notice, when one wasn't saved. */
+  const saveLabels = async (rowIds?: string[]) => {
+    if (await labels.flush(rowIds)) return true;
+    notice(new Error("A label you typed wasn't saved. It is still on its row: try again."));
+    return false;
   };
   const items: Item[] = useMemo(
     () =>
@@ -812,12 +831,16 @@ export function DraftReviewScreen({ route, navigation }: any) {
     return problems;
   }, [items]);
   const setAllSelected = async (selected: boolean) => {
+    if (!(await saveLabels())) return;
     setBusy(true);
     try {
+      // The rows as they are now: saving a label gave its row a new version.
       await Promise.all(
-        items
-          .filter((i) => !!i.row.selected !== selected)
-          .map((i) => call("updateAgentDraftRow", i.draft.id, i.row.id, { expectedVersion: i.row.version, selected })),
+        draftsRef.current.flatMap((d) =>
+          (d.rows || [])
+            .filter((r: any) => !!r.selected !== selected)
+            .map((r: any) => call("updateAgentDraftRow", d.id, r.id, { expectedVersion: r.version, selected })),
+        ),
       );
       await refresh();
     } catch (e: any) {
@@ -829,6 +852,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
   };
   /** Give every selected bank row the same account, creating the account first if needed. */
   const applyAccount = async () => {
+    if (!(await saveLabels())) return;
     setBusy(true);
     try {
       let id = accountChoice;
@@ -860,6 +884,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
   };
   /** Change a draft's reconcile plan; retried once on a newer draft version. */
   const changeReconcile = async (draftId: string, change: any) => {
+    if (!(await saveLabels())) return;
     setBusy(true);
     setMessage("");
     setPendingCommit(null);
@@ -904,6 +929,8 @@ export function DraftReviewScreen({ route, navigation }: any) {
     }
   };
   const validate = async () => {
+    // What is validated is what gets committed, so the typed labels go first.
+    if (!(await saveLabels())) return;
     setBusy(true);
     setMessage("");
     setPendingCommit(null);
@@ -983,6 +1010,7 @@ export function DraftReviewScreen({ route, navigation }: any) {
                 onPress: () =>
                   confirm("Delete staged import?", "Unsaved edits are lost. Links to these rows are removed.", async () => {
                     for (const d of drafts) await call("discardAgentDraft", d.id);
+                    labels.discard();
                     toast("Staged import deleted");
                     navigation.goBack();
                   }, "Delete"),
@@ -1080,8 +1108,9 @@ export function DraftReviewScreen({ route, navigation }: any) {
             multiple={multiple}
             disabled={closed}
             categories={categories.data || []}
+            labels={labels}
             onToggle={() => void updateRow(item.draft.id, item.row.id, (r) => ({ selected: !r.selected }))}
-            onOpen={() => setEditing({ draftId: item.draft.id, rowId: item.row.id })}
+            onOpen={() => void saveLabels([item.row.id]).then((saved) => saved && setEditing({ draftId: item.draft.id, rowId: item.row.id }))}
             onEdit={(patch: any) =>
               void updateRow(item.draft.id, item.row.id, (r) => ({ currentPayload: { ...r.currentPayload, ...patch } }))
             }
@@ -1254,18 +1283,13 @@ export function DraftReviewScreen({ route, navigation }: any) {
  * One staged row. Like the web review table, the label and category are edited
  * in place; everything else opens the row sheet.
  */
-function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, onEdit, onAddCategory }: any) {
+function DraftRowCard({ item, multiple, disabled, categories, labels, onToggle, onOpen, onEdit, onAddCategory }: any) {
   const { colors, isDark } = useTheme();
   const p = item.row.currentPayload || {};
   const r = item.row.review || {};
   const income = Number(p.amountIn || 0) > 0;
   const proposals = (item.row.proposals || []).filter((x: any) => x.status === "proposed");
   const internal = p.linkage?.type === "internal";
-  const [label, setLabel] = useState(p.label || "");
-  useEffect(() => setLabel(p.label || ""), [p.label]);
-  const saveLabel = () => {
-    if (label.trim() !== (p.label || "")) onEdit({ label: label.trim() || null });
-  };
   // Same tints the web table uses for rows that need a label or carry suggestions.
   const edge = r.labelling ? "#F59E0B" : proposals.length ? colors.purple : p.suggestionApplied || p.suggestionSource ? "#3B82F6" : "transparent";
   return (
@@ -1303,27 +1327,7 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
       {disabled ? (
         <Txt size={14}>{p.label || "No label"}</Txt>
       ) : (
-        <TextInput
-          accessibilityLabel={`Label for ${p.description}`}
-          value={label}
-          placeholder="Label"
-          placeholderTextColor={colors.faint}
-          onChangeText={setLabel}
-          onBlur={saveLabel}
-          onSubmitEditing={saveLabel}
-          returnKeyType="done"
-          style={{
-            borderWidth: 1,
-            borderColor: colors.line,
-            borderRadius: RADIUS.control,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            fontSize: 14,
-            fontFamily: "DMSans_400Regular",
-            color: colors.text,
-            backgroundColor: colors.card,
-          }}
-        />
+        <LabelInput drafts={labels} id={item.row.id} label={p.label} description={p.description} />
       )}
       <View style={[styles.row, { gap: 8 }]}>
         <View style={{ flex: 1 }}>
@@ -1339,7 +1343,12 @@ function DraftRowCard({ item, multiple, disabled, categories, onToggle, onOpen, 
                 { label: "Uncategorized", value: "" },
                 ...categories.map((c: any) => ({ label: c.name, value: c.id, color: c.color, icon: c.icon ?? null })),
               ]}
-              onChange={(categoryId) => !disabled && onEdit({ categoryId: categoryId || null })}
+              onChange={(categoryId) => {
+                if (disabled) return;
+                // Picking doesn't blur the label's box, and the row may leave this view.
+                void labels.commit(item.row.id);
+                onEdit({ categoryId: categoryId || null });
+              }}
               onAdd={disabled ? undefined : onAddCategory}
               addLabel="New category"
             />

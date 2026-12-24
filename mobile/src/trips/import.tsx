@@ -1,7 +1,7 @@
 import { inTripPeriod } from "../../../frontend/shared/tripPeriod";
 import { TripCategoryChoice, useTripCategories } from "./category";
-import React, { useMemo, useState } from "react";
-import { FlatList, Pressable, TextInput, View } from "react-native";
+import React, { useMemo, useRef, useState } from "react";
+import { FlatList, Pressable, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, useResource } from "../api";
@@ -40,6 +40,7 @@ import {
 } from "../ui";
 import { FILE_TYPES } from "../imports";
 import { appendFile } from "../upload";
+import { LabelInput, useLabelDrafts } from "../labelInput";
 import { FundingOutFields, fundingOutFromMetadata, emptyFundingOut } from "./common";
 
 const ROUTED = ["revolut_statement", "youtrip_statement"];
@@ -106,7 +107,13 @@ export function TripImportScreen({ route, navigation }: any) {
   const [walletId, setWalletId] = useState(route.params.walletId || "");
   const [files, setFiles] = useState<DocumentPicker.DocumentPickerAsset[]>([]);
   const [supplement, setSupplement] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [rows, setRowsState] = useState<Row[] | null>(null);
+  // The rows as last changed, for an import that starts before the next render.
+  const rowsRef = useRef<Row[] | null>(null);
+  const setRows = (next: Row[] | null) => {
+    rowsRef.current = next;
+    setRowsState(next);
+  };
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -150,8 +157,13 @@ export function TripImportScreen({ route, navigation }: any) {
     setRows(all);
     setSelected(new Set(all.map((_, i) => i)));
   };
-  const update = (index: number, fn: (r: Row) => Row) =>
-    setRows((old) => (old ? old.map((r, i) => (i === index ? fn(r) : r)) : old));
+  const update = (index: number, fn: (r: Row) => Row) => {
+    if (rowsRef.current) setRows(rowsRef.current.map((r, i) => (i === index ? fn(r) : r)));
+  };
+  /** Typed labels, by row index; saving one puts it on the row. */
+  const labels = useLabelDrafts({
+    save: async (index, label) => update(Number(index), (r) => ({ ...r, label: label || undefined })),
+  });
   const setMeta = (index: number, fn: (m: Record<string, any>) => void) =>
     update(index, (r) => {
       const m = { ...meta(r) };
@@ -183,6 +195,9 @@ export function TripImportScreen({ route, navigation }: any) {
     );
   const unresolved = (rows || []).filter((r, i) => selected.has(i) && !conversionResolved(r)).length;
   const commit = async () => {
+    // A tap on Import doesn't blur a label's box: put what is typed on its row first.
+    if (!(await labels.flush())) return;
+    const rows = rowsRef.current;
     if (!rows) return;
     const chosen = [...selected].sort((a, b) => a - b);
     if (!chosen.length) return notice(new Error("Select at least one row"));
@@ -315,7 +330,11 @@ export function TripImportScreen({ route, navigation }: any) {
             <Heading
               title="Review import"
               subtitle={`${rows.length} rows · ${selected.size} selected`}
-              right={<Button title="Start over" compact secondary onPress={() => setRows(null)} />}
+              right={<Button title="Start over" compact secondary
+                onPress={() => {
+                  labels.discard();
+                  setRows(null);
+                }} />}
             />
             <State {...categories} />
             {!!message && <Banner tone="amber" icon="alert-circle-outline" message={message} />}
@@ -354,6 +373,8 @@ export function TripImportScreen({ route, navigation }: any) {
         renderItem={({ item: { r, i } }) => (
           <ImportRow
             row={r}
+            labels={labels}
+            labelId={String(i)}
             base={base}
             included={selected.has(i)}
             categories={categories}
@@ -366,7 +387,10 @@ export function TripImportScreen({ route, navigation }: any) {
               })
             }
             onEdit={(patch: Row) => update(i, (x) => ({ ...x, ...patch }))}
-            onOpen={() => setEditing(i)}
+            onOpen={() => {
+              void labels.commit(String(i));
+              setEditing(i);
+            }}
           />
         )}
       />
@@ -394,15 +418,10 @@ export function TripImportScreen({ route, navigation }: any) {
   );
 }
 /** A statement row with the label and category edited in place, like the web review table. */
-function ImportRow({ row: r, base, included, categories, onInclude, onEdit, onOpen }: any) {
+function ImportRow({ row: r, labels, labelId, base, included, categories, onInclude, onEdit, onOpen }: any) {
   const { colors } = useTheme();
   const income = Number(r.amountIn || 0) > 0;
   const checks = checksOf(r);
-  const [label, setLabel] = useState(r.label || "");
-  React.useEffect(() => setLabel(r.label || ""), [r.label]);
-  const saveLabel = () => {
-    if (label !== (r.label || "")) onEdit({ label: label.trim() || undefined });
-  };
   const spending = !income && !r.entryTypeOverride;
   return (
     <View
@@ -435,26 +454,7 @@ function ImportRow({ row: r, base, included, categories, onInclude, onEdit, onOp
           </Txt>
         </View>
       </View>
-      <TextInput
-        accessibilityLabel={`Label for ${r.description}`}
-        value={label}
-        placeholder="Label"
-        placeholderTextColor={colors.faint}
-        onChangeText={setLabel}
-        onBlur={saveLabel}
-        onSubmitEditing={saveLabel}
-        returnKeyType="done"
-        style={{
-          borderWidth: 1,
-          borderColor: colors.line,
-          borderRadius: RADIUS.control,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          fontSize: 14,
-          fontFamily: "DMSans_400Regular",
-          color: colors.text,
-        }}
-      />
+      <LabelInput drafts={labels} id={labelId} label={r.label} description={r.description} />
       <View style={[styles.row, { gap: 8 }]}>
         <View style={{ flex: 1 }}>
           {spending ? (

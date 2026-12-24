@@ -634,11 +634,13 @@ export function useConfirmRepayment(transactionId: string, onDone: () => void | 
  * Review… (the link picker with the suggestion ticked), Not a repayment (never
  * suggested again) and Later (left for the Reimbursements tab).
  */
-export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed, bare = false, summary, onLater, markReviewed = true }: {
+export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed, before, bare = false, summary, onLater, markReviewed = true }: {
   proposal: RepaymentProposal;
   title: string;
   navigation: any;
   onConfirmed: () => Promise<void>;
+  /** Saves what is typed on the entry before any choice here; false stops it. */
+  before?: () => Promise<boolean>;
   /** Inside a box that already frames it (an entry's Needs attention): no card of its own. */
   bare?: boolean;
   /** Shown instead of "Looks like it pays back…" and the match (the Reimbursements screen says it its own way). */
@@ -653,9 +655,17 @@ export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed
   const available = proposal.available ?? total + proposal.unallocated;
   const amountIn = proposal.amountIn ?? available;
   const { choose, busy, sheet } = useConfirmRepayment(proposal.transactionId, onConfirmed, markReviewed);
+  /** Runs a choice once what is typed on the entry is saved. */
+  const after = async (work: () => unknown) => {
+    if (!before) return work();
+    setSaving(true);
+    const saved = await before().finally(() => setSaving(false));
+    if (saved) work();
+  };
   const act = async (operation: string, message: string) => {
     setSaving(true);
     try {
+      if (before && !(await before())) return;
       await call(operation, proposal.transactionId);
       toast(message);
       await onConfirmed();
@@ -681,12 +691,12 @@ export function RepaymentProposalCard({ proposal, title, navigation, onConfirmed
       {/* Accept and Review… side by side; Not a repayment and Later quieter, under them. */}
       <View style={[styles.row, { gap: 8 }]}>
         <Button compact title="Accept" loading={busy} disabled={saving} style={{ flex: 1 }}
-          onPress={() => choose(proposal.links.map(({ transactionId, amount }) => ({ transactionId, amount })), available)} />
+          onPress={() => void after(() => choose(proposal.links.map(({ transactionId, amount }) => ({ transactionId, amount })), available))} />
         <Button compact secondary title="Review…" disabled={saving || busy} style={{ flex: 1 }}
-          onPress={() => navigation.navigate("LinkPicker", {
+          onPress={() => void after(() => navigation.navigate("LinkPicker", {
             subject: { transactionId: proposal.transactionId }, mode: "expenses", title,
             initial: proposal.links, confirm: { amountIn },
-          })} />
+          }))} />
       </View>
       <View style={[styles.row, { gap: 20, marginTop: -2 }]}>
         <QuietButton title="Not a repayment" disabled={saving || busy}

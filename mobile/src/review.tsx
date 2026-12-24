@@ -1,6 +1,6 @@
 import { REVIEW, RULES, entryCount } from "../../frontend/shared/glossary";
 import { entryTitle } from "../../frontend/shared/reimbursables";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, RefreshControl, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useApi, usePaged, useResource } from "./api";
@@ -54,6 +54,8 @@ import {
   type ReviewEntry,
   type ReviewQueue,
 } from "../../frontend/shared/reviewTypes";
+import { reviewAfterLabels } from "./labelDrafts";
+import { useLabelDrafts } from "./labelInput";
 import { ReviewEntryDetails } from "./reviewEntryDetails";
 import { EntryCard, entryOfReview, foreignAmountDetail, useEntryChoices, type EntryData } from "./entry";
 
@@ -525,7 +527,6 @@ export function ReviewScreen({ navigation }: any) {
   const [selecting, setSelecting] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [reimbursing, setReimbursing] = useState(false);
-  const pendingEdits = useRef(new Map<string, Promise<boolean>>());
   const accounts = useResource<Account[]>("getAccounts", { includeArchived: false });
   const choices = useEntryChoices();
   // A date only once it is a whole day (the web build types it).
@@ -568,11 +569,14 @@ export function ReviewScreen({ navigation }: any) {
   const reload = async () => {
     await Promise.all([queue.reload(), counts.reload(), accounts.reload()]);
   };
+  const drafts = useLabelDrafts({
+    save: (id, text) => call("updateTransaction", id, { label: text || null }),
+    onSaved: (id, text) => queue.setItems((items) => items.map((e) => (e.id === id ? { ...e, label: text || null } : e))),
+    refresh: reload,
+  });
   const markReviewed = async (ids: string[]) => {
     try {
-      const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
-      if (saved.some((ok) => !ok)) return;
-      await call("setReviewEntriesStatus", ids, "reviewed");
+      if (!(await reviewAfterLabels(drafts, ids, (reviewed) => call("setReviewEntriesStatus", reviewed, "reviewed")))) return;
       toast(ids.length === 1 ? REVIEW.markedReviewed : `${entryCount(ids.length)} ${REVIEW.markedReviewed.toLowerCase()}`);
       setSelected((now) => now.filter((id) => !ids.includes(id)));
       await reload();
@@ -620,7 +624,7 @@ export function ReviewScreen({ navigation }: any) {
         categories={choices.categories}
         accounts={choices.accounts}
         onSaved={reload}
-        pendingEdits={pendingEdits}
+        drafts={drafts}
         linkControls
         onPickExpenses={(entry) => pickLinks(entry, "expenses")}
         onPickReimbursedBy={(entry) => pickLinks(entry, "reimbursements")}
@@ -780,7 +784,9 @@ export function ReviewScreen({ navigation }: any) {
             </Txt>
             <View style={{ flexDirection: "row", gap: 8 }}>
               <View style={{ flex: 1 }}>
-                <Button title="Correct…" compact disabled={!chosen.length} onPress={() => setCorrecting(true)} />
+                <Button title="Correct…" compact disabled={!chosen.length}
+                  // Its label replaces theirs, so theirs save before it, never after.
+                  onPress={() => void drafts.flush(chosen.map((e) => e.id)).then((saved) => saved && setCorrecting(true))} />
               </View>
               <View style={{ flex: 1 }}>
                 <Button title="Reimbursable…" compact secondary disabled={!chosen.length} onPress={() => setReimbursing(true)} />
