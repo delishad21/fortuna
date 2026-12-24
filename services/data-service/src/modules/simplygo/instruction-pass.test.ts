@@ -6,6 +6,7 @@ import { withChatDb } from "../chat/test-harness";
 import { withDatabase } from "../../lib/database-context";
 import { AssistantEntries } from "../transactions/assistant-entries.service";
 import { CreateEntrySchema } from "../transactions/assistant-entries";
+import { setReimbursable } from "../reimbursements/reimbursables.service";
 import { withUserEdits } from "../transactions/resend-guard";
 import { syncJourneyRule } from "./journey-rule";
 import { SIMPLYGO_ACTOR } from "./writer";
@@ -134,6 +135,56 @@ test("the pass never touches an entry the user owns: reviewed ones go as context
       const unnamed = await classifyJourneys(user.id, [another], { db, request: async () => ({ reply: reply([{ id: another, label: "MRT/Bus (Johan)", instructionIds: ["something-else"] }]) }) });
       assert.deepEqual(unnamed, { status: "ok", asked: 1, decided: 0, reimbursable: 0, left: 1 });
       assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: another } })).label, "MRT/Bus");
+    }),
+  ));
+
+test("a note that is exactly a name already used in Owed by says who owes it; any other note leaves Owed by empty", () =>
+  withChatDb((db) =>
+    withDatabase(db, async () => {
+      const { user, uobCard, dbsCard, instruction } = await setup(db, "pass-owed-by");
+      const ride = (from: string) => journey(user.id, uobCard.id, "2026-12-22", "08:21", from, "Townsville Pr Sch", 2.11);
+      const saved = async (id: string) => {
+        const row = await db.transaction.findUniqueOrThrow({ where: { id }, include: { reimbursableShares: true } });
+        return [row.reimbursable, row.reimbursableNote, row.reimbursableOwedBy, row.reimbursableShares.map((share) => share.name)];
+      };
+      const decide = (decisions: Array<[string, { note?: string; owedBy?: string | null }]>) =>
+        classifyJourneys(user.id, decisions.map(([id]) => id), {
+          db,
+          request: async () => ({
+            reply: reply(decisions.map(([id, reimbursable]) => ({ id, label: "MRT/Bus (Madeline)", instructionIds: [instruction.id], reimbursable }))),
+          }),
+        });
+
+      // No one owes anything as "Madeline" yet, and another user's names don't count.
+      const other = await setup(db, "pass-owed-by-other");
+      const theirs = await journey(other.user.id, other.dbsCard.id, "2026-12-22", "07:00", "Bedok", "Simei", 1.5);
+      await setReimbursable(other.user.id, { ids: [theirs], owedBy: "Madeline" }, SIMPLYGO_ACTOR);
+      const early = await ride("Simei");
+      await decide([[early, { note: "Madeline" }]]);
+      assert.deepEqual(await saved(early), [true, "Madeline", null, [null]]);
+
+      for (const name of ["Madeline", "Ken"]) {
+        const lent = await journey(user.id, dbsCard.id, "2026-12-22", "07:00", "Bedok", name, 1.5);
+        await setReimbursable(user.id, { ids: [lent], owedBy: name }, SIMPLYGO_ACTOR);
+      }
+      const [named, spelled, sentence, unknown, none, given] = [await ride("A"), await ride("B"), await ride("C"), await ride("D"), await ride("E"), await ride("F")];
+      const result = await decide([
+        [named, { note: "Madeline", owedBy: null }],
+        [spelled, { note: "madeline" }],
+        [sentence, { note: "Madeline's ride" }],
+        [unknown, { note: "Alice" }],
+        [none, {}],
+        [given, { note: "Madeline", owedBy: "Ken" }],
+      ]);
+      assert.deepEqual(result, { status: "ok", asked: 6, decided: 6, reimbursable: 6, left: 0 });
+      assert.deepEqual(await saved(named), [true, "Madeline", "Madeline", ["Madeline"]]);
+      assert.deepEqual(await saved(spelled), [true, "madeline", "Madeline", ["Madeline"]]);
+      assert.deepEqual(await saved(sentence), [true, "Madeline's ride", null, [null]]);
+      assert.deepEqual(await saved(unknown), [true, "Alice", null, [null]]);
+      assert.deepEqual(await saved(none), [true, null, null, [null]]);
+      assert.deepEqual(await saved(given), [true, "Madeline", "Ken", ["Ken"]]);
+      // The entry marked before is left as it was.
+      assert.deepEqual(await saved(early), [true, "Madeline", null, [null]]);
     }),
   ));
 

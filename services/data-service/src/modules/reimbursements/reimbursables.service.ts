@@ -625,19 +625,24 @@ export async function clearReimbursable(userId: string, ids: string[], actor: En
 /** The key a share's name matches by, in SQL: as owedByKey (case and spacing don't matter). */
 const SHARE_KEY_SQL = Prisma.sql`lower(regexp_replace(btrim("s"."name"), '[[:space:]]+', ' ', 'g'))`;
 
+/** The name already used for who owes something that this text is, as spelled there (case and spacing don't matter); null when it's none of them. */
+export async function usedOwedBy(userId: string, text: string | null | undefined): Promise<string | null> {
+  if (!text?.trim()) return null;
+  const used = await prisma.$queryRaw<Array<{ name: string }>>`
+    SELECT "s"."name" AS "name"
+    FROM "reimbursable_shares" AS "s"
+    WHERE "s"."user_id" = ${userId} AND ${SHARE_KEY_SQL} = ${owedByKey(text)}
+    ORDER BY "s"."updated_at" DESC
+    LIMIT 1`;
+  return used[0]?.name ?? null;
+}
+
 /**
  * The spelling already in use for a name (names match without regard to case
  * or spacing), so "madeline" joins "Madeline"; the name as given when new.
  */
 async function spelledAsBefore<T extends string | null | undefined>(userId: string, name: T): Promise<T> {
-  if (!name) return name;
-  const used = await prisma.$queryRaw<Array<{ name: string }>>`
-    SELECT "s"."name" AS "name"
-    FROM "reimbursable_shares" AS "s"
-    WHERE "s"."user_id" = ${userId} AND ${SHARE_KEY_SQL} = ${owedByKey(name)}
-    ORDER BY "s"."updated_at" DESC
-    LIMIT 1`;
-  return (used[0]?.name ?? name) as T;
+  return ((await usedOwedBy(userId, name)) ?? name) as T;
 }
 
 /**

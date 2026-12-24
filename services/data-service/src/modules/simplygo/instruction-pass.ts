@@ -5,7 +5,7 @@ import { InstructionService } from "../instructions/instructions.service";
 import { AssistantEntries, type EntryActor } from "../transactions/assistant-entries.service";
 import { UpdateEntrySchema } from "../transactions/assistant-entries";
 import { ownership, userEditedFields } from "../transactions/resend-guard";
-import { setReimbursable } from "../reimbursements/reimbursables.service";
+import { setReimbursable, usedOwedBy } from "../reimbursements/reimbursables.service";
 import { historyIdOf, TWEE_NOTIF_PREFIX } from "./journeys";
 import { MAX_PASS_ENTRIES, parseDecisions, type PassEntry, type PassRequest } from "./instruction-pass.core";
 
@@ -22,7 +22,9 @@ import { MAX_PASS_ENTRIES, parseDecisions, type PassEntry, type PassRequest } fr
  * with decision.instructionIds), so it's recorded as decided by the
  * instruction and the entry stays in To review (assistant_category) for the
  * user to confirm; set_reimbursable follows when the instruction says the
- * journey is paid back. An entry the user owns or has reviewed is never
+ * journey is paid back. When the instruction puts a person's name in the note
+ * and says nothing of who owes it, a note that is exactly a name already used
+ * in Owed by sets that too. An entry the user owns or has reviewed is never
  * touched. A failed call (no connection, the model not on the account, a
  * timeout) is logged, and the journeys stay flagged instruction_pending.
  *
@@ -268,13 +270,15 @@ async function pass(userId: string, ids: string[], deps: { request?: PassCall; d
     }
     if (decision.reimbursable && !now.reimbursable) {
       try {
+        const { amount, note } = decision.reimbursable;
+        const owedBy = decision.reimbursable.owedBy ?? (await usedOwedBy(userId, note));
         await setReimbursable(
           userId,
           {
             ids: [row.id],
-            ...(decision.reimbursable.amount ? { amount: decision.reimbursable.amount } : {}),
-            ...(decision.reimbursable.note ? { note: decision.reimbursable.note } : {}),
-            ...(decision.reimbursable.owedBy ? { owedBy: decision.reimbursable.owedBy } : {}),
+            ...(amount ? { amount } : {}),
+            ...(note ? { note } : {}),
+            ...(owedBy ? { owedBy } : {}),
           },
           PASS_ACTOR,
         );
