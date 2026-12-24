@@ -21,6 +21,7 @@ import { originalAmountText, isEstimated, isAmountMissing } from "@/lib/foreignA
 import type { SgdAmountStatus } from "@/lib/foreignAmounts";
 import { NewCategoryModal } from "@/components/ui/NewCategoryModal";
 import { ReimbursementLinkPicker } from "@/components/reimbursement/ReimbursementLinkPicker";
+import { PendingEdits } from "@/lib/pendingEdits";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { EntryCards } from "./EntryCards";
 import { TransactionAvatar } from "@/components/ui/CategoryIcon";
@@ -111,7 +112,8 @@ export function EntryTable({
   search,
 }: {
   entries: EditableEntry[];
-  pendingEdits?: React.MutableRefObject<Map<string, Promise<boolean>>>;
+  /** Where edits being saved are queued, when the screen has actions that must wait for them. */
+  pendingEdits?: PendingEdits;
   categories: Category[];
   /** After a change was saved, e.g. to refresh totals. */
   onSaved?: (entry: EditableEntry, patch: Record<string, unknown>) => void;
@@ -158,7 +160,8 @@ export function EntryTable({
   const onLinkedRef = useRef(onLinked);
   onLinkedRef.current = onLinked;
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getAccountNumbers>>>([]);
-  const queues = useRef(new Map<string, Promise<unknown>>());
+  const [ownEdits] = useState(() => new PendingEdits());
+  const edits = pendingEdits ?? ownEdits;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
 
@@ -178,7 +181,7 @@ export function EntryTable({
       const local = { ...edit.local, ...known };
       setRows((previous) => previous.map((row) => (row.id === entry.id ? { ...row, ...local } : row)));
       // One save at a time per entry, in the order they were made.
-      const run = (queues.current.get(entry.id) ?? Promise.resolve()).then(async () => {
+      void edits.queue(entry.id, async () => {
         try {
           await updateTransaction(entry.id, edit.body);
           onSaved?.({ ...entry, ...local } as EditableEntry, edit.local);
@@ -190,11 +193,8 @@ export function EntryTable({
           return false;
         }
       });
-      queues.current.set(entry.id, run);
-      pendingEdits?.current.set(entry.id, run);
-      void run.then((ok) => { if (ok && pendingEdits?.current.get(entry.id) === run) pendingEdits.current.delete(entry.id); });
     },
-    [onError, onSaved, pendingEdits],
+    [edits, onError, onSaved],
   );
 
   /** A category or linkage change: confirm, save, then pick expenses or reload what depends on it. */

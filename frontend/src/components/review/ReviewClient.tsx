@@ -48,6 +48,7 @@ import {
   type ReviewQueueFilters,
   type ReviewReason,
 } from "@/lib/reviewTypes";
+import { PendingEdits } from "@/lib/pendingEdits";
 import { cn } from "@/lib/utils";
 import { RepaymentProposalCard } from "@/components/reimbursables/RepaymentProposalCard";
 import { ReimbursableEditor } from "@/components/reimbursables/ReimbursableEditor";
@@ -111,7 +112,7 @@ export function ReviewClient({
   // The entry whose Reimbursable editor is open.
   const [owingId, setOwingId] = useState<string | null>(null);
   const requestId = useRef(0);
-  const pendingEdits = useRef(new Map<string, Promise<boolean>>());
+  const [pendingEdits] = useState(() => new PendingEdits());
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const autoCreated = accounts.filter((account) => account.autoCreated);
@@ -160,11 +161,15 @@ export function ReviewClient({
     });
 
   const markReviewed = async (ids: string[]) => {
-    setError(null);
     setLoading(true);
     try {
-      const saved = await Promise.all(ids.map((id) => pendingEdits.current.get(id) ?? true));
-      if (saved.some((ok) => !ok)) { setLoading(false); return; }
+      if (!(await pendingEdits.settle(ids))) {
+        // The failed save has said why; say what that stopped.
+        setError((reason) => `${reason ?? "A change wasn't saved"}${/[.!?]$/.test(reason ?? "") ? "" : "."} ${ids.length === 1 ? "The entry wasn't" : "The entries weren't"} marked reviewed.`);
+        setLoading(false);
+        return;
+      }
+      setError(null);
       await setReviewEntriesStatus(ids, "reviewed");
       setNotice(`${entryCount(ids.length)} ${REVIEW.markedReviewed.toLowerCase()}.`);
       await refresh();
@@ -237,8 +242,9 @@ export function ReviewClient({
   const coversAll = rows.length >= queue.total && shownToReview.length === rows.filter((row) => row.reviewStatus === "to_review").length;
   const showSummary = needsYouCount > 0 || needsYouOn || summaryReasons.length > 0;
 
+  const newPress = () => pendingEdits.newPress();
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" onPointerDownCapture={newPress} onKeyDownCapture={newPress}>
       {error ? <div role="alert" className="rounded-lg bg-red/10 px-4 py-3 text-sm text-red">{error}</div> : null}
       {notice ? (
         <div className="flex items-center justify-between gap-3 rounded-lg bg-green/10 px-4 py-3 text-sm text-dark dark:text-white">
