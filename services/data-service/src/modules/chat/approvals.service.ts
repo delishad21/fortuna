@@ -235,7 +235,13 @@ export class ApprovalService {
               },
             });
             // Recorded repayments show as their card, with Undo, rather than as data.
-            const shown = (outcome as { repaymentsBlock?: unknown } | null)?.repaymentsBlock;
+            const done = outcome as {
+              repaymentsBlock?: unknown;
+              repaymentsBlocks?: unknown[];
+            } | null;
+            const shown = done?.repaymentsBlock
+              ? [done.repaymentsBlock]
+              : done?.repaymentsBlocks;
             await tx.chatMessage.create({
               data: {
                 userId,
@@ -246,7 +252,9 @@ export class ApprovalService {
                     type: "text",
                     text: `Changes applied: ${(proposal.preview as any)?.title || proposal.kind}.`,
                   },
-                  shown || { type: "data", title: "Applied action", data: outcome },
+                  ...(shown || [
+                    { type: "data", title: "Applied action", data: outcome },
+                  ]),
                 ]),
               },
             });

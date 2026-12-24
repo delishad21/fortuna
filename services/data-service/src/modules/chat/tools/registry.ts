@@ -7,6 +7,14 @@ import {
 } from "./trip-tools";
 import { ReviewService } from "../reviews.service";
 import { executeRecordRepayments, recordRepaymentsDefinition } from "./repayment-tools";
+import {
+  MARK_KIND,
+  executeReimbursementRead,
+  reimbursementDefinitions,
+  reimbursementProposalKinds,
+  reimbursementReadToolNames,
+} from "./reimbursement-tools";
+import { type MarkPreview, markPreviewForModel } from "./reimbursement-actions";
 import { sanitizeToolResult } from "./sanitize";
 import { ChatActions } from "./actions";
 import { workflowDefinitions, executeWorkflowTool } from "./workflow-tools";
@@ -24,7 +32,7 @@ import { MailConnectionService } from "../mail/gmail";
 import { executeMailTool, mailDefinitions, mailToolNames } from "./mail";
 import { ApprovalService } from "../approvals.service";
 import { TransactionActions, json } from "./transactions";
-import { ReadTools } from "./read";
+import { ReadTools, reimbursementFilterProperties } from "./read";
 import { documentDefinitions, executeDocumentTool } from "./documents";
 import { executeInstructionTool, instructionDefinitions, instructionToolNames } from "./instructions";
 import { executeLedgerTool, ledgerDefinitions, ledgerToolNames } from "./ledger";
@@ -60,7 +68,7 @@ const range = {
     description: "Only these transactions, e.g. the ones a trip gap report names",
   },
 };
-/** A proposal shows the user one review link; the model gets the full preview to describe it. */
+/** A proposal shows the user one review link; the model gets the full preview to describe it (a summary for a batch of up to 500 rows). */
 function proposalResult(proposal: {
   id: string;
   kind: string;
@@ -87,7 +95,10 @@ function proposalResult(proposal: {
     model: {
       proposalId: proposal.id,
       status: "awaiting the user's approval in the interface",
-      preview: proposal.preview,
+      preview:
+        proposal.kind === MARK_KIND
+          ? json(markPreviewForModel(proposal.preview as unknown as MarkPreview))
+          : proposal.preview,
       ...(proposal.replaced?.length
         ? {
             replacedProposalIds: proposal.replaced,
@@ -132,10 +143,11 @@ export function createToolRegistry(
     {
       name: "find_transactions",
       description:
-        "Find a page of saved transactions with IDs for review or edit proposals: at most 100 per call (limit, default 30). Returns total (all matches) and nextOffset; call again with offset=nextOffset for the next page. Visible only to you; use show_component with transaction_list to display transactions.",
+        "Find a page of saved transactions with IDs for review or edit proposals: at most 100 per call (limit, default 30). Returns total (all matches) and nextOffset; call again with offset=nextOffset for the next page. Money out carries reimbursement: its state, and when owed who owes how much and what is repaid and left. Visible only to you; use show_component with transaction_list to display transactions.",
       inputSchema: objectSchema(
         {
           ...range,
+          ...reimbursementFilterProperties,
           limit: { type: "integer", minimum: 1, maximum: 100 },
           offset: { type: "integer", minimum: 0 },
         },
@@ -253,6 +265,7 @@ export function createToolRegistry(
   definitions.push(...ruleDefinitions);
   definitions.push(...tripToolDefinitions);
   definitions.push(recordRepaymentsDefinition);
+  definitions.push(...reimbursementDefinitions);
   async function execute(
     context: ChatContext,
     name: string,
@@ -283,7 +296,15 @@ export function createToolRegistry(
           total: page.total,
           offset,
           nextOffset: next < page.total ? next : null,
-          rows: page.rows,
+          rows: page.rows.map(
+            // The cards read these; reimbursement says the same with the amounts.
+            ({
+              reimbursable: _marked,
+              reimbursableOwedBy: _owedBy,
+              reimbursementResolvedAt: _resolvedAt,
+              ...row
+            }) => row,
+          ),
         }),
       };
     }
@@ -294,10 +315,17 @@ export function createToolRegistry(
       if (outcome.proposal) return proposalResult(outcome.proposal);
       return { blocks: outcome.blocks!, model: outcome.model };
     }
-    if (name in tripProposalKinds) {
+    if (reimbursementReadToolNames.includes(name))
+      return {
+        blocks: [],
+        model: json(await executeReimbursementRead(db, context, input)),
+      };
+    const proposalKind =
+      tripProposalKinds[name] || reimbursementProposalKinds[name];
+    if (proposalKind) {
       const proposal = await approvals.proposeAction(context, {
         ...(input as object),
-        kind: tripProposalKinds[name],
+        kind: proposalKind,
       });
       return proposalResult(proposal);
     }
@@ -427,6 +455,7 @@ export function createToolRegistry(
         "check_statement_totals",
         "list_import_rules",
         "test_import_rule",
+        ...reimbursementReadToolNames,
         ...tripReadToolNames,
       ].includes(name),
   };

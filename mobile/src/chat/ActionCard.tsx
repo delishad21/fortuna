@@ -14,6 +14,8 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   restage_draft: "refresh-outline",
   discard_draft: "trash-outline",
   record_repayments: "cash-outline",
+  mark_reimbursable: "cash-outline",
+  change_repayments: "cash-outline",
   draft: "document-text-outline",
   transaction: "receipt-outline",
 };

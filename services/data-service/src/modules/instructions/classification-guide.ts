@@ -42,7 +42,7 @@ const tools = {
     createRule:
       "propose_action with kind update_import_rule and no ruleId; the user approves it in the app.",
     reimbursable:
-      "Mark the expense Reimbursable with an optional amount owed and note (e.g. who owes it). Mark money in as Reimbursement. Links are optional; Mark resolved hides either side without changing allocations.",
+      "Mark saved expenses with propose_reimbursable (who owes it, an amount or several people's shares). Money in that pays them back: propose_repayment_change links it, leaves it for later or says it isn't a repayment. Links are optional; resolve closes either side without changing them.",
   },
 } as const;
 

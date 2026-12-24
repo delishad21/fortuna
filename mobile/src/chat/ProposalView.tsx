@@ -1,7 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 import { RADIUS, Card, Txt, TransactionRow, useTheme } from "../ui";
-import { REPAYMENTS_KIND, ROW_STATUS, choiceKey, choiceOptions, paymentLine, type RepaymentsPreview } from "./api";
+import { MARK_KIND, REPAYMENT_CHANGE_KIND, REPAYMENTS_KIND, ROW_STATUS, choiceKey, choiceOptions, paymentLine, type RepaymentsPreview } from "./api";
 import {
   Proposal,
   CategoryChip,
@@ -24,6 +24,8 @@ import {
   previewAccountName,
   accountDisplay,
 } from "./api";
+
+import { MarkReimbursableView, RepaymentChangeView } from "./ReimbursementProposals";
 
 const NEUTRAL = "#9CA3AF";
 
@@ -484,6 +486,8 @@ function RepaymentRows({ preview }: { preview: RepaymentsPreview }) {
 
 export function ProposalView({ proposal }: { proposal: Proposal }) {
   const preview = proposal.preview || {};
+  if (proposal.kind === MARK_KIND) return <MarkReimbursableView preview={preview} />;
+  if (proposal.kind === REPAYMENT_CHANGE_KIND) return <RepaymentChangeView preview={preview} />;
   if (proposal.kind === REPAYMENTS_KIND) return <RepaymentRows preview={preview} />;
   if (proposal.kind === "edit_transactions" || preview.changes)
     return <TransactionEdits preview={preview} />;

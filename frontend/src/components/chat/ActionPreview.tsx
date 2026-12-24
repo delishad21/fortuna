@@ -133,11 +133,6 @@ export function ActionPreview({
             I reviewed the duplicate matches and want to commit them anyway.
           </label>
         )}
-        {error && (
-          <p role="alert" className="text-red">
-            {error}
-          </p>
-        )}
         {!pending && (
           <p
             role="status"
@@ -150,7 +145,13 @@ export function ActionPreview({
         )}
       </div>
       {(pending || ["expired", "stale"].includes(state.status)) && (
-        <div className="sticky bottom-0 flex justify-end gap-3 border-t border-stroke bg-white p-5 dark:border-stroke-dark dark:bg-gray-dark">
+        <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 border-t border-stroke bg-white p-5 dark:border-stroke-dark dark:bg-gray-dark">
+          {/* Beside the buttons: a long card scrolls anything above out of sight. */}
+          {error && (
+            <p role="alert" className="min-w-0 basis-full text-sm text-red">
+              {error}
+            </p>
+          )}
           {["expired", "stale"].includes(state.status) && (
             <Button
               variant="secondary"

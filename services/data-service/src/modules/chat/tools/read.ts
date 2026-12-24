@@ -2,6 +2,13 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { ChatError } from "../contracts";
 import { ledgerRowsSql } from "../../../lib/ledger-scope";
+import { withDatabase } from "../../../lib/database-context";
+import { REIMBURSEMENT_STATES } from "../../reimbursements/reimbursables.core";
+import {
+  type ExpenseState,
+  expenseStates,
+  narrowByReimbursement,
+} from "../../reimbursements/reimbursement-state.service";
 export const rangeFields = {
   dateFrom: z.string().datetime({ offset: true }),
   dateTo: z.string().datetime({ offset: true }),
@@ -31,13 +38,55 @@ export const summarySchema = z
         366 * 10 * 86400000,
     "Choose a date range of at most ten years",
   );
+/** Which expenses, by where they stand with being paid back and who owes them. */
+export const reimbursementFields = {
+  reimbursement: z.array(z.enum(REIMBURSEMENT_STATES)).min(1).optional(),
+  /** A person's name; null for marked expenses with no one named. */
+  owedBy: z.string().trim().min(1).max(80).nullable().optional(),
+};
+export const reimbursementFilterProperties = {
+  reimbursement: {
+    type: "array",
+    items: { enum: REIMBURSEMENT_STATES },
+    description:
+      "Only expenses in these states. Not paid back yet: open + partly_repaid (marked as owed). not_marked: nobody owes it and no repayment is linked. resolved: closed by hand",
+  },
+  owedBy: {
+    type: ["string", "null"],
+    description:
+      "Only expenses this person owes; the state is then of their share. null: marked, no one named. Not with not_marked: use search",
+  },
+};
 export const transactionsSchema = z
   .object({
     ...rangeFields,
+    ...reimbursementFields,
     offset: z.number().int().min(0).max(100000).default(0),
     limit: z.number().int().min(1).max(100).default(30),
   })
   .strict();
+/** What a listed expense says about being paid back; nothing for money in and internal transfers. */
+function reimbursementView(
+  row: { linkage: Prisma.JsonValue },
+  state?: ExpenseState,
+) {
+  const type = (row.linkage as { type?: string } | null)?.type;
+  if (!state || type === "internal") return undefined;
+  if (!state.marked) return { state: state.state };
+  return {
+    state: state.state,
+    owed: state.owed,
+    repaid: state.repaid,
+    left: state.left,
+    shares: state.shares.map(({ id, name, owed, repaid, left }) => ({
+      shareId: id,
+      name,
+      owed,
+      repaid,
+      left,
+    })),
+  };
+}
 export class ReadTools {
   constructor(private db: PrismaClient) {}
   private async assertFilters(
@@ -171,7 +220,17 @@ export class ReadTools {
   async transactionPage(userId: string, raw: unknown) {
     const filters = transactionsSchema.parse(raw);
     await this.assertFilters(userId, filters);
-    const where = this.transactionWhere(userId, filters);
+    if (filters.owedBy !== undefined && filters.reimbursement?.includes("not_marked"))
+      throw new ChatError(
+        400,
+        "not_marked expenses name no one, so owedBy can't narrow them. List them by search (e.g. the name in the label) without owedBy.",
+      );
+    const where = await withDatabase(this.db, () =>
+      narrowByReimbursement(userId, this.transactionWhere(userId, filters), {
+        states: filters.reimbursement,
+        owedBy: filters.owedBy,
+      }),
+    );
     const [rows, total] = await Promise.all([
       this.db.transaction.findMany({
         where,
@@ -190,11 +249,23 @@ export class ReadTools {
           accountIdentifier: true,
           linkage: true,
           updatedAt: true,
+          reimbursable: true,
+          reimbursableOwedBy: true,
+          reimbursementResolvedAt: true,
         },
       }),
       this.db.transaction.count({ where }),
     ]);
-    return { rows, total };
+    const states = await withDatabase(this.db, () =>
+      expenseStates(userId, rows.map((row) => row.id)),
+    );
+    return {
+      rows: rows.map((row) => {
+        const reimbursement = reimbursementView(row, states.get(row.id));
+        return reimbursement ? { ...row, reimbursement } : row;
+      }),
+      total,
+    };
   }
   async context(userId: string) {
     const [categories, accounts] = await Promise.all([

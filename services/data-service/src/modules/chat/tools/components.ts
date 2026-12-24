@@ -7,7 +7,12 @@ import {
   SUBMITTED_REVIEW_TITLE,
 } from "../contracts";
 import { ToolDefinition } from "../providers/provider";
-import { ReadTools, rangeFields } from "./read";
+import {
+  ReadTools,
+  rangeFields,
+  reimbursementFields,
+  reimbursementFilterProperties,
+} from "./read";
 
 /** Rows embedded in a transaction list block; further pages are fetched by the client. */
 export const TRANSACTION_PREVIEW_ROWS = 25;
@@ -23,7 +28,7 @@ export const showComponentSchema = z
       "comparison",
     ]),
     title: z.string().min(1).max(120),
-    filters: filtersSchema.optional(),
+    filters: filtersSchema.extend(reimbursementFields).strict().optional(),
     series: z
       .array(
         z
@@ -46,12 +51,23 @@ export const showComponentSchema = z
   .strict()
   .refine((v) => (v.component === "comparison" ? !!v.series : !!v.filters), {
     message: "comparison needs series; other components need filters",
-  });
+  })
+  .refine(
+    (v) =>
+      v.component === "transaction_list" ||
+      (v.filters?.reimbursement === undefined &&
+        v.filters?.owedBy === undefined),
+    {
+      message:
+        "reimbursement and owedBy filter transaction_list only; get_reimbursements gives the totals",
+      path: ["filters"],
+    },
+  );
 const str = { type: "string" };
 export const showComponentDefinition: ToolDefinition = {
   name: "show_component",
   description:
-    "Display data to the user as a rich component. The user cannot see other tool results. Components compute exact totals in the database; do not repeat their numbers at length in text. transaction_list: matching transactions as cards; any size, the UI paginates. summary_tiles: spent, income, net and count per currency, optionally against the previous period of equal length. breakdown: spending ranked by category, merchant or account, top `limit` plus Other. trend: spending and income over time by day, week or month. comparison: 2-4 labelled queries (series, each with its own filters) totalled side by side per currency, with the difference between the first two and optionally a month-by-month running difference; use it to reconcile two sources (e.g. a wallet's journeys vs the card charges that fund it) or compare periods or accounts. Internal transfers are excluded unless a series sets includeInternal=true, which reconciling wallet top-ups needs.",
+    "Display data to the user as a rich component. The user cannot see other tool results. Components compute exact totals in the database; do not repeat their numbers at length in text. transaction_list: matching transactions as cards; any size, the UI paginates; filters.reimbursement and owedBy (transaction_list only) show what is or isn't paid back, and by whom. summary_tiles: spent, income, net and count per currency, optionally against the previous period of equal length. breakdown: spending ranked by category, merchant or account, top `limit` plus Other. trend: spending and income over time by day, week or month. comparison: 2-4 labelled queries (series, each with its own filters) totalled side by side per currency, with the difference between the first two and optionally a month-by-month running difference; use it to reconcile two sources (e.g. a wallet's journeys vs the card charges that fund it) or compare periods or accounts. Internal transfers are excluded unless a series sets includeInternal=true, which reconciling wallet top-ups needs.",
   inputSchema: {
     type: "object",
     properties: {
@@ -88,6 +104,7 @@ export const showComponentDefinition: ToolDefinition = {
             description:
               "Only these transactions (e.g. the ones find_trip_transactions or trip_gap_report name); keep the date range around them",
           },
+          ...reimbursementFilterProperties,
         },
         required: ["dateFrom", "dateTo"],
         additionalProperties: false,
@@ -449,6 +466,7 @@ export function componentForModel(block: ComponentBlock, preview: boolean) {
               amountOut: r.amountOut,
               currency: r.currency,
               category: r.category?.name,
+              ...(r.reimbursement ? { reimbursement: r.reimbursement } : {}),
             })),
           }
         : {}),

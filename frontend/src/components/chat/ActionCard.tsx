@@ -37,6 +37,8 @@ const ICONS: Record<string, LucideIcon> = {
   restage_draft: RefreshCw,
   discard_draft: Trash2,
   record_repayments: HandCoins,
+  mark_reimbursable: HandCoins,
+  change_repayments: HandCoins,
 };
 const STATE_STYLE: Record<string, string> = {
   [NEEDS_APPROVAL]: "bg-primary text-white",

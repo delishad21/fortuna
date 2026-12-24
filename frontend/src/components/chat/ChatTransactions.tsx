@@ -40,6 +40,9 @@ export function asTransactions(
       ? { ...row.category, color: row.category.color || "#9ca3af" }
       : undefined,
     linkage: row.linkage ?? null,
+    reimbursable: row.reimbursable === true,
+    reimbursableOwedBy: row.reimbursableOwedBy ?? null,
+    reimbursementResolvedAt: row.reimbursementResolvedAt ?? null,
   }));
 }
 

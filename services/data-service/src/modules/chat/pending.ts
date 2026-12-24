@@ -64,6 +64,17 @@ export function proposalTargets(args: unknown): string[] {
       return keys("trip-splits", a.tripId);
     case "resolve_duplicate":
       return keys("row", [a.keepId, a.otherId]);
+    // Their own prefixes: marking a row as owed doesn't replace a pending edit of its label.
+    case "mark_reimbursable":
+      return keys("owed", a.ids);
+    case "change_repayments":
+      return (Array.isArray(a.changes) ? a.changes : []).flatMap((c: any) => [
+        ...keys("batch", c?.batchId),
+        ...(c?.shareId
+          ? keys("share", c.shareId)
+          : keys("repayment", c?.transactionId)),
+        ...keys("repayment", c?.transactionIds),
+      ]);
     default:
       return [];
   }

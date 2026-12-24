@@ -15,6 +15,12 @@ import {
   waitingIds,
   reviewCategory,
   NEUTRAL_COLOR,
+  markPeople,
+  markRowView,
+  skippedGroups,
+  unusedRepaymentText,
+  type MarkPreview,
+  type MarkRow,
 } from "../../../shared/chat";
 
 const stagedLink = {
@@ -176,4 +182,45 @@ test("a review row shows its mark's category, with a neutral dot for a missing c
   assert.deepEqual(show(null), { name: "Uncategorized", color: NEUTRAL_COLOR });
   assert.equal(show("snacks", { type: "internal" }).name, "Internal");
   assert.equal(show("snacks", { type: "reimbursed" }).name, "Snacks");
+});
+
+const markRow = (id: string, more: Partial<MarkRow> = {}): MarkRow => ({
+  id, date: "2026-09-01", title: `Ride ${id}`, description: "BUS/MRT", currency: "SGD", amountOut: 5, owed: 5,
+  shares: [{ name: "Madeline", owed: 5 }], before: null, repaid: 0, toReview: false, ...more,
+});
+const money = (amount: number, currency: string) => `${currency} ${amount.toFixed(2)}`;
+const markPreview = (more: Partial<MarkPreview> = {}): MarkPreview => ({
+  title: "Mark 2 expenses as owed by Madeline", detail: "SGD 10.00 owed · 1 skipped", action: "mark",
+  totals: [{ currency: "SGD", amount: 10 }], people: [{ name: "Madeline", currency: "SGD", owed: 10, items: 2 }],
+  rows: [markRow("a"), markRow("b")], skipped: [], unusedRepayments: [], ...more,
+});
+
+test("a card marking expenses as owed can be confirmed and says the total, not a parser change", () => {
+  const card = { kind: "mark_reimbursable", status: "pending", preview: markPreview() };
+  assert.equal(previewHasChanges(card), true);
+  assert.equal(proposalSummary(card).detail, "SGD 10.00 owed · 1 skipped");
+  assert.deepEqual(markPeople(markPreview(), money), [{ key: "Madeline:SGD", name: "Madeline", amount: "SGD 10.00", detail: "2 expenses" }]);
+});
+
+test("a row says what it replaces, its split and what stays linked", () => {
+  const plain = markRowView(markRow("a"), markPreview(), money);
+  assert.deepEqual(plain.notes, []);
+  const replaced = markRow("b", {
+    amountOut: 80, owed: 55, repaid: 4, toReview: true,
+    shares: [{ name: "Alice", owed: 30 }, { name: "Bob", owed: 25 }],
+    before: { owed: 80, shares: [{ name: "Madeline", owed: 80 }], note: null },
+  });
+  const view = markRowView(replaced, markPreview(), money);
+  assert.match(view.date, /To review$/);
+  assert.deepEqual(view.notes, ["of SGD 80.00", "Alice 30.00, Bob 25.00", "Was owed by Madeline, SGD 80.00", "SGD 4.00 already repaid stays linked"]);
+  const unmark = markPreview({ action: "unmark", rows: [replaced] });
+  assert.equal(markRowView(replaced, unmark, money).amount, "SGD 80.00");
+  assert.equal(markPeople(unmark, money)[0].name, "No longer owed");
+});
+
+test("skipped rows are grouped by why, and unused money is explained", () => {
+  const skipped = ["a", "b", "c"].map((id, i) => ({ id, date: "2026-09-01", description: id, reason: i ? "Repaid already" : "Marked resolved" }));
+  assert.deepEqual(skippedGroups(skipped).map((g) => [g.reason, g.rows.length]), [["Repaid already", 2], ["Marked resolved", 1]]);
+  const text = unusedRepaymentText({ id: "r", name: "Madeline", date: "2026-09-10", description: "PAYNOW", label: "Madeline transport", currency: "SGD", amountIn: 35.83, unused: 32.11, rows: 18, total: 32.62 }, money);
+  assert.match(text, /“Madeline transport” on .*2026 has SGD 32.11 not linked to anything\. 18 expenses here up to that day are SGD 32.62\./);
 });

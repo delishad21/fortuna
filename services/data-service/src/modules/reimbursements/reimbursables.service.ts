@@ -522,6 +522,25 @@ async function spelledShares(userId: string, shares: CleanShare[]) {
   return out;
 }
 
+/** A row as a preview lists it: what would be owed, and by whom. */
+const plannedRow = (row: Row, amount: number, shares: CleanShare[]) => ({
+  id: row.id,
+  date: dayKey(row.date),
+  description: row.description,
+  label: row.label,
+  amountOut: money(toNumber(row.amountOut)),
+  owed: amount,
+  owedBy: owedBySummary(shares),
+  shares: shares.map((share) => ({ name: share.name, owed: share.amount, note: share.note })),
+  already: row.reimbursable,
+});
+const skippedRow = (row: Row, reason: string) => ({ id: row.id, date: dayKey(row.date), description: row.label || row.description, reason });
+
+/** The ids a search matches (or these ids, checked to be the user's), as setReimbursable finds them. */
+export async function reimbursableTargets(userId: string, input: { ids?: string[]; search?: SearchInput }) {
+  return (await rowsFor(userId, input)).map((row) => row.id);
+}
+
 /**
  * Marks transactions reimbursable, by ids or by a search (to mark past
  * spending): owed in full unless an amount is given, by one person (owedBy)
@@ -548,7 +567,7 @@ export async function setReimbursable(userId: string, input: SetInput, actor: En
         ? `The amount owed (${money(toNumber(wanted)).toFixed(2)}) must be more than 0 and at most the expense (${money(toNumber(row.amountOut)).toFixed(2)})`
         : null);
     if (reason) {
-      skipped.push({ id: row.id, date: dayKey(row.date), description: row.label || row.description, reason });
+      skipped.push(skippedRow(row, reason));
       continue;
     }
     const amount = owedAmount(toNumber(row.amountOut), wanted) as number;
@@ -557,17 +576,7 @@ export async function setReimbursable(userId: string, input: SetInput, actor: En
   if (input.preview)
     return {
       preview: true,
-      matched: planned.map(({ row, amount, shares }) => ({
-        id: row.id,
-        date: dayKey(row.date),
-        description: row.description,
-        label: row.label,
-        amountOut: money(toNumber(row.amountOut)),
-        owed: amount,
-        owedBy: owedBySummary(shares),
-        shares: shares.map((share) => ({ name: share.name, owed: share.amount, note: share.note })),
-        already: row.reimbursable,
-      })),
+      matched: planned.map(({ row, amount, shares }) => plannedRow(row, amount, shares)),
       owed: money(planned.reduce((sum, item) => sum + item.amount, 0)),
       skipped,
     };
@@ -590,6 +599,15 @@ export async function setReimbursable(userId: string, input: SetInput, actor: En
       skipped,
     };
   });
+}
+
+/** What clearReimbursable would unmark; nothing is written. */
+export async function previewClear(userId: string, ids: string[]) {
+  const rows = await rowsFor(userId, { ids });
+  return {
+    matched: rows.filter((row) => row.reimbursable).map((row) => plannedRow(row, 0, [])),
+    skipped: rows.filter((row) => !row.reimbursable).map((row) => skippedRow(row, "Not reimbursable")),
+  };
 }
 
 /** Unmarks transactions; linked reimbursements stay linked. */
@@ -642,6 +660,26 @@ export async function owedByNames(userId: string, limit = 50) {
   return { names: rows.map((row) => ({ name: row.name, items: row.items, open: row.open, lastUsed: row.lastUsed.toISOString() })) };
 }
 
+/** Which rows setOwedBy changes: reimbursable, and owed by at most one person. */
+async function planOwedBy(userId: string, input: { ids: string[]; owedBy: string | null }) {
+  const rows = await rowsFor(userId, { ids: input.ids });
+  const owedBy = await spelledAsBefore(userId, cleanOwedBy(input.owedBy) ?? null);
+  const skipped = [
+    ...rows.filter((row) => !row.reimbursable).map((row) => skippedRow(row, "Not reimbursable")),
+    ...rows.filter((row) => row.reimbursable && row.reimbursableShares.length > 1).map((row) => skippedRow(row, "Owed by several people; edit it to change who")),
+  ];
+  const planned = rows
+    .filter((row) => row.reimbursable && row.reimbursableShares.length <= 1)
+    .map((row) => ({ row, shares: [singleShare(toNumber(row.reimbursableAmount), owedBy, sharesOf(row)[0]?.note ?? null)] }));
+  return { owedBy, planned, skipped };
+}
+
+/** What setOwedBy would change; nothing is written. */
+export async function previewOwedBy(userId: string, input: { ids: string[]; owedBy: string | null }) {
+  const { owedBy, planned, skipped } = await planOwedBy(userId, input);
+  return { owedBy, matched: planned.map(({ row, shares }) => plannedRow(row, shares[0].amount, shares)), skipped };
+}
+
 /**
  * Sets (or with null, clears) who owes these reimbursable expenses, one
  * person owing what each owes now, leaving the note as it is. Rows that
@@ -649,23 +687,12 @@ export async function owedByNames(userId: string, limit = 50) {
  * one), are skipped and listed.
  */
 export async function setOwedBy(userId: string, input: { ids: string[]; owedBy: string | null }, actor: EntryActor) {
-  const rows = await rowsFor(userId, { ids: input.ids });
-  const owedBy = await spelledAsBefore(userId, cleanOwedBy(input.owedBy) ?? null);
-  const skip = (row: Row, reason: string) => ({ id: row.id, date: dayKey(row.date), description: row.label || row.description, reason });
-  const skipped = [
-    ...rows.filter((row) => !row.reimbursable).map((row) => skip(row, "Not reimbursable")),
-    ...rows.filter((row) => row.reimbursable && row.reimbursableShares.length > 1).map((row) => skip(row, "Owed by several people; edit it to change who")),
-  ];
-  const planned = rows.filter((row) => row.reimbursable && row.reimbursableShares.length <= 1);
+  const { owedBy, planned, skipped } = await planOwedBy(userId, input);
   if (!planned.length) throw new EntryError(400, skipped[0]?.reason === "Not reimbursable" ? "None of these is reimbursable" : skipped[0]?.reason ?? "Nothing to change", { skipped });
   return runInTransaction(async () => {
     const saved = [];
-    for (const row of planned)
-      saved.push(
-        row.reimbursableOwedBy === owedBy
-          ? row
-          : await writeFlag(userId, row, { shares: [singleShare(toNumber(row.reimbursableAmount), owedBy, sharesOf(row)[0]?.note ?? null)] }, actor, "set_reimbursable_owed_by"),
-      );
+    for (const { row, shares } of planned)
+      saved.push(row.reimbursableOwedBy === owedBy ? row : await writeFlag(userId, row, { shares }, actor, "set_reimbursable_owed_by"));
     return { owedBy, transactions: saved.map((row) => withReimbursable(publicEntry(row), row)), skipped };
   });
 }

@@ -58,6 +58,21 @@ export function reimbursementLists(input: { reimbursables: OwedInput[]; reimburs
 }
 
 /**
+ * Where an expense stands: not_marked (no one owes it and no repayment is
+ * linked), open (owed, nothing repaid), partly_repaid, repaid (also an
+ * expense never marked that a repayment is linked to: nothing more is owed)
+ * or resolved (taken off the tab by hand, whatever its amounts).
+ */
+export const REIMBURSEMENT_STATES = ["not_marked", "open", "partly_repaid", "repaid", "resolved"] as const;
+export type ReimbursementState = (typeof REIMBURSEMENT_STATES)[number];
+export function reimbursementState(row: { marked: boolean; owed: number; covered: number; resolved: boolean }): ReimbursementState {
+  if (row.resolved) return "resolved";
+  if (!row.marked) return row.covered > EPSILON ? "repaid" : "not_marked";
+  if (money(row.owed - row.covered) <= EPSILON) return "repaid";
+  return row.covered > EPSILON ? "partly_repaid" : "open";
+}
+
+/**
  * What is owed when an expense is marked reimbursable: the whole amount unless
  * a smaller amount is given. Null when the amount can't be owed.
  */

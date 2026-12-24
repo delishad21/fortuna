@@ -38,6 +38,10 @@ export type ComponentRow = {
   accountIdentifier: string | null;
   category: { id: string; name: string; color?: string | null } | null;
   linkage: any;
+  /** Marked as owed back, who owes it, and closed by hand; as on the transactions page. */
+  reimbursable?: boolean;
+  reimbursableOwedBy?: string | null;
+  reimbursementResolvedAt?: string | null;
 };
 type Totals = { expense: string; income: string; net: string; count: number };
 /** Rich components chosen by the assistant. Amounts are decimal strings; currencies are never mixed. */
@@ -363,6 +367,13 @@ export const STEP_LABELS: Record<string, string> = {
   suggest_draft_labels: "Suggested labels",
   remember: "Saved a note",
   forget: "Removed a note",
+  get_reimbursements: "Checked who owes what",
+  propose_reimbursable: "Prepared what to mark as owed",
+  propose_repayment_change: "Prepared repayment changes",
+  get_reimbursement_candidates: "Looked for expenses to link",
+  record_repayments: "Read the repayments",
+  find_similar_transactions: "Looked at similar entries",
+  get_classification_guide: "Read the classification guide",
 };
 export const stepLabel = (name: string) =>
   STEP_LABELS[name] ||
@@ -551,3 +562,5 @@ export * from "./proposals";
 export * from "./accounts";
 
 export * from "./repayments";
+
+export * from "./reimbursementProposals";

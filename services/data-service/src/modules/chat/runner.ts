@@ -64,7 +64,11 @@ async function coveredTransactionIds(db: PrismaClient, runId: string) {
       ),
     ),
     ...proposals.flatMap((p) =>
-      (((p.preview as any)?.changes as any[]) || []).map((c) => String(c.id)),
+      [
+        ...(((p.preview as any)?.changes as any[]) || []),
+        // Expenses marked as owed list their rows; other cards' rows have no id.
+        ...(((p.preview as any)?.rows as any[]) || []),
+      ].flatMap((c) => (typeof c?.id === "string" ? [c.id] : [])),
     ),
   ]);
 }

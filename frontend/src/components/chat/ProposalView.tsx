@@ -4,8 +4,6 @@ import {
   ArrowLeftRight,
   Receipt,
   Link2,
-  AlertTriangle,
-  CheckCircle2,
 } from "lucide-react";
 import {
   Proposal,
@@ -32,7 +30,10 @@ import {
   accountDisplay,
 } from "@/lib/chat/client";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
-import { REPAYMENTS_KIND, ROW_STATUS, choiceKey, choiceOptions, paymentLine, type RepaymentsPreview } from "@/lib/chat/client";
+import { MARK_KIND, REPAYMENT_CHANGE_KIND, REPAYMENTS_KIND, ROW_STATUS, choiceKey, choiceOptions, paymentLine, type RepaymentsPreview } from "@/lib/chat/client";
+
+import { Notice } from "./Notice";
+import { MarkReimbursableView, RepaymentChangeView } from "./ReimbursementProposals";
 
 const NEUTRAL = "#9CA3AF";
 
@@ -368,30 +369,6 @@ function SummaryList({
   );
 }
 
-function Notice({
-  tone,
-  children,
-}: {
-  tone: "error" | "warning" | "ok";
-  children: React.ReactNode;
-}) {
-  const Icon = tone === "ok" ? CheckCircle2 : AlertTriangle;
-  return (
-    <p
-      className={`flex items-start gap-2 rounded-md px-3 py-2 text-sm ${
-        tone === "error"
-          ? "bg-red/10 text-red"
-          : tone === "warning"
-            ? "bg-orange/10 text-orange-dark dark:text-orange"
-            : "bg-green/10 text-green dark:text-green-light"
-      }`}
-    >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-      <span>{children}</span>
-    </p>
-  );
-}
-
 function MiniTransaction({ t }: { t: LinkedSummary & { filename?: string } }) {
   const { income, value } = signedAmount(t);
   return (
@@ -650,6 +627,8 @@ export function ProposalView({ proposal }: { proposal: Proposal }) {
     return <TransactionEdits preview={preview} />;
   if (proposal.kind === "commit_drafts")
     return <CommitDrafts preview={preview} />;
+  if (proposal.kind === MARK_KIND) return <MarkReimbursableView preview={preview} />;
+  if (proposal.kind === REPAYMENT_CHANGE_KIND) return <RepaymentChangeView preview={preview} />;
   if (proposal.kind === REPAYMENTS_KIND) return <RepaymentRows preview={preview} />;
   if (proposal.kind === "restage_draft" || proposal.kind === "discard_draft" || TRIP_KINDS.includes(proposal.kind))
     return <DraftChange preview={preview} />;
